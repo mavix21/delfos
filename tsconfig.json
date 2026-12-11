@@ -1,0 +1,8 @@
+{
+  "extends": "@delfos/tsconfig/base.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  "include": ["tools/**/*.ts"],
+  "exclude": ["tools/oxlint/anti-slop/**"]
+}

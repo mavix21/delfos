@@ -1,0 +1,42 @@
+{
+  "name": "delfos",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "effect": "4.2.1",
+      "typescript": "7.0.2"
+    }
+  },
+  "type": "module",
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks && effect-tsgo patch --typescript",
+    "lint": "bun tools/comments/check.ts && oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json && turbo typecheck",
+    "check": "bun run format:check && bun run lint && bun run typecheck"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@delfos/tsconfig": "workspace:*",
+    "@effect/tsgo": "0.76.2",
+    "@oxlint/plugins": "1.97.0",
+    "@types/bun": "1.4.5",
+    "oxc-parser": "0.162.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "turbo": "2.11.14",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "packageManager": "bun@1.4.5"
+}
