@@ -3,6 +3,7 @@ mod constructor;
 mod fixture;
 mod merge;
 mod payout;
+mod recovery;
 mod redeem;
 mod resolve;
 mod resolver;
