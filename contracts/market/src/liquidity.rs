@@ -30,11 +30,11 @@ pub(crate) fn seed(env: &Env, amount: i128) -> Result<(), MarketError> {
     let (book, reserves) = math::issue(state.book(), Shares::default(), liquidity)?;
     let balance = collateral::require_backed(env, &config.usdc, state.backing, 0)?;
 
-    collateral::collect(env, &config.usdc, &config.provider, amount, balance)?;
-
     if !math::covers_open_claims(book) {
         return Err(MarketError::Invariant);
     }
+
+    collateral::collect(env, &config.usdc, &config.provider, amount, balance)?;
 
     storage::set_state(env, &state.with_book(book));
     storage::set_pool(

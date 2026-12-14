@@ -1,11 +1,12 @@
 use market::{
-    MarketError, Pool, PoolRedeemed, Position, Reserves, Resolution, Seeded, State, MAX_SUPPLY,
+    MarketError, Outcome, Pool, PoolRedeemed, Position, Reserves, Resolution, Seeded, State,
+    MAX_SUPPLY,
 };
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
 use crate::fixture::CUTOFF;
-use crate::world::{outcome, Failure, World, LIQUIDITY};
+use crate::world::{outcome, Failure, Order, World, LIQUIDITY};
 
 fn refused(error: MarketError) -> Result<(), Failure> {
     Err(Failure::Market(error))
@@ -160,18 +161,25 @@ fn donations_stay_out_of_the_seed_and_its_payout() {
 }
 
 #[test]
-fn a_custody_shortfall_holds_the_liquidation() {
+fn a_fee_shortfall_holds_every_claim_until_topped_up() {
     let world = World::new();
+    let alice = world.funded(1, 10);
+
+    assert_eq!(world.buy(&alice, Order::new(Outcome::Yes, 10)), Ok(17));
 
     world.resolve_void();
     world.claw_back(&world.market, 1);
 
     assert_eq!(world.redeem_pool(), unpaid(MarketError::Invariant));
-    assert_eq!(world.client().pool(), funded(100, 100));
+    assert_eq!(
+        world.redeem_for(&alice.address),
+        unpaid(MarketError::Invariant)
+    );
 
     world.mint(&world.market, 1);
 
-    assert_eq!(world.redeem_pool(), Ok(100));
+    assert_eq!(world.redeem_pool(), Ok(101));
+    assert_eq!(world.redeem_for(&alice.address), Ok(8));
 }
 
 #[test]

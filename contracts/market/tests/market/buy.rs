@@ -338,6 +338,10 @@ fn unpaid_fees_must_stay_covered_before_more_money_moves() {
     assert_eq!(before.3, 114);
     assert_eq!(world.buy(&alice, order), refused(MarketError::Invariant));
     assert_eq!(
+        world.split(&alice, 5),
+        Err(Failure::Market(MarketError::Invariant))
+    );
+    assert_eq!(
         world.merge(&alice, 5),
         Err(Failure::Market(MarketError::Invariant))
     );
