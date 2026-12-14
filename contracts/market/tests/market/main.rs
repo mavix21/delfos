@@ -4,6 +4,7 @@ mod fixture;
 mod journal;
 mod merge;
 mod payout;
+mod pricing;
 mod recovery;
 mod redeem;
 mod resolve;
