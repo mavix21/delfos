@@ -19,6 +19,7 @@ One closed decision per file. Each record states its context, the decision and i
 | [0013](0013-generated-cargo-lock-size-exception.md) | The Cargo lockfile is exempt from the file-size hook      |
 | [0014](0014-effect-vitest-unstable-allowance.md)    | Effect test helpers are allowed although marked unstable  |
 | [0015](0015-market-state-finality.md)               | Market state reports tagged finality                      |
+| [0016](0016-omitted-restore-is-not-tested.md)       | An omitted archive restore is not tested                  |
 
 ## Format
 
@@ -33,5 +34,3 @@ Status: Accepted (YYYY-MM-DD)
 
 ## Consequences
 ```
-
-| [0016](0016-omitted-restore-is-not-tested.md) | An omitted archive restore is not tested |
