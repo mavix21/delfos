@@ -26,10 +26,10 @@ A resolverless instance is a labeled, void-only testnet exercise. Never list it 
 
 ### Who signs
 
-Use [`Address::require_auth`](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/struct.Address.html#method.require_auth) on the specified address with the complete invocation arguments. Reject Market itself, the SAC and the USDC issuer as owners. Never infer owner from a relayer, fee payer or transaction source.
+For every position mutation, reject Market itself, the SAC and the USDC issuer as owners with `101 InvalidOwner` **before** any owner authorization. On `split`, `merge` and `redeem` call [`Address::require_auth`](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/struct.Address.html#method.require_auth) on the owner with the complete invocation arguments. On `resolve` use the stored resolver as specified above. Never infer owner from a relayer, fee payer or transaction source.
 
 - A signed split binds this instance, function, owner and amount **and** its nested SAC transfer from owner to this instance for exactly that amount. The [host](https://developers.stellar.org/docs/learn/fundamentals/contract-development/authorization) checks the invocation tree and replay protection. An isolated token transfer cannot authorize split.
-- The SAC requires the sender's authorization. Market directly calling the SAC to pay from its own balance satisfies this via [direct invoker authorization](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/struct.Env.html#method.authorize_as_current_contract). No blanket delegation. The same rule lets the configured Resolver invoke Market directly.
+- The SAC requires the sender's authorization. Market directly calling the SAC to pay from its own balance satisfies this via [direct invoker authorization](https://developers.stellar.org/docs/learn/fundamentals/contract-development/authorization#contract-invoker). The same rule lets the configured Resolver invoke Market directly. Neither path needs `authorize_as_current_contract`.
 - `redeem` names the authenticated caller explicitly. `redeem_for` permits forced timing only, including clearing a worthless position. Both consume the same key. [Session policy](../decisions/0007-delegated-session-account.md) later permits only redeem, buy and sell on registered markets. Split and merge require full owner authority.
 
 ## Custody and arithmetic
@@ -59,7 +59,7 @@ Keep fixed-size Config and State in instance storage. Use persistent `Position(A
 
 On successful mutations extend [instance and code](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/storage/struct.Instance.html#method.extend_ttl) and each touched, surviving [persistent key](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/storage/struct.Persistent.html#method.extend_ttl) with threshold `max_ttl()/2` and target [`max_ttl()`](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/storage/struct.Storage.html#method.max_ttl) in ledgers. Untouched positions and SAC data age independently. [Simulate to include archived entries in the restore list](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival), fund rent via the submitter and resimulate stale footprints. If needed restore separately then simulate again. Archive failures must never be interpreted as zero or permission to reinitialize.
 
-Reserve [Market error codes](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/attr.contracterror.html) by failure. Decode errors at the failing invocation, keeping host authorization, storage and SAC failures distinct.
+Reserve [Market error codes](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/attr.contracterror.html) by failure. Decode errors at the failing invocation, keeping host authorization, storage and SAC failures distinct. A [failed constructor](https://github.com/stellar/rs-soroban-env/blob/59925c1dd67ab98446a3cfabf02b8bc233a82be6/soroban-env-host/src/host/lifecycle.rs#L126-L150) can surface as host `Context/InvalidAction`. Assert rejected creation at that boundary, not a propagated Market code.
 
 | Code                     | Condition                                                      |
 | ------------------------ | -------------------------------------------------------------- |
@@ -76,14 +76,14 @@ Reserve [Market error codes](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/attr
 | 110 Arithmetic           | Checked conversion or arithmetic failed                        |
 | 111 Invariant            | Missing books, deficit, wrong balance delta or broken coverage |
 
-Publish one [typed Market event](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/attr.contractevent.html) per successful change, separate from SAC events. Use the first symbol as topic and owner as second topic when present. Map data fields use the ABI types above, with `amount` and `paid` in `i128`. Index only successful ledger events by emitting instance.
+Publish one [typed Market event](https://docs.rs/soroban-sdk/30.0.0/soroban_sdk/attr.contractevent.html) per successful change, separate from SAC events. Use the first symbol as topic and owner as second topic when present. Map data fields use the ABI types above, with `amount` and `paid` in `i128`. Use `#[contractevent(sparse = false)]` for `created` so the fixture emits the `resolver` key with a void value. Index only successful ledger events by emitting instance.
 
-| Topics                           | Data                            |
-| -------------------------------- | ------------------------------- |
-| `created`                        | Config fields                   |
-| `split, owner` or `merge, owner` | amount                          |
-| `resolved`                       | result                          |
-| `redeemed, owner`                | yes and no burned, result, paid |
+| Topics                           | Data                                              |
+| -------------------------------- | ------------------------------------------------- |
+| `created`                        | `rules_hash`, `cutoff`, `resolver`, `usdc`        |
+| `split, owner` or `merge, owner` | `amount`                                          |
+| `resolved`                       | `result`                                          |
+| `redeemed, owner`                | `yes` and `no` (amounts burned), `result`, `paid` |
 
 ## Step 3 dependency on Market
 
