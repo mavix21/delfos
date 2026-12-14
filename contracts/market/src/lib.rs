@@ -10,6 +10,7 @@ mod redemption;
 mod resolution;
 mod sets;
 mod storage;
+mod trading;
 mod types;
 
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
@@ -17,7 +18,9 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 pub use error::MarketError;
 pub use events::{Created, Merge, PoolRedeemed, Redeemed, Resolved, Seeded, Split};
 pub use math::{MAX_FEE_BPS, MAX_SUPPLY};
-pub use types::{Config, Finality, Pool, Position, Reserves, Resolution, State};
+pub use types::{
+    BuyQuote, Config, Finality, Outcome, Pool, Position, Reserves, Resolution, SellQuote, State,
+};
 
 #[contract]
 pub struct Market;
@@ -71,6 +74,18 @@ impl Market {
 
     pub fn redeem_pool(env: Env) -> Result<i128, MarketError> {
         liquidity::redeem_pool(&env)
+    }
+
+    pub fn quote_buy(env: Env, outcome: Outcome, usdc_in: i128) -> Result<BuyQuote, MarketError> {
+        trading::quote_buy(&env, outcome, usdc_in)
+    }
+
+    pub fn quote_sell(
+        env: Env,
+        outcome: Outcome,
+        shares_in: i128,
+    ) -> Result<SellQuote, MarketError> {
+        trading::quote_sell(&env, outcome, shares_in)
     }
 
     pub fn split(env: Env, owner: Address, amount: i128) -> Result<(), MarketError> {
