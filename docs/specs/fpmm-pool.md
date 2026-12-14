@@ -6,11 +6,13 @@ Proposed v1 extension of [Market](../../contracts/market/src/lib.rs) under ADRs 
 
 Under [v1 scope](../decisions/0002-v1-scope.md) and [ADR 0004](../decisions/0004-fpmm-over-clob.md), Delfos alone funds each pool. One bound house account receives inventory proceeds and fees and bears losses. No LP shares, later liquidity deposits, early exit, fee withdrawal, sweep, redirection or public inventory transfer.
 
-**For Marcelo.** Start with **$250 per five-minute BTC round and $1,000 per event** in test USDC. Size the seed L at 10× illustrative one-way demand from 50/50, one [$25 preview order](../../apps/web/src/components/panels.tsx) for BTC or $100 over a longer event. At zero fees that flow averages 52.38¢ per share. Half-sized seeds ($125/$500) cost less but move average entry to 54.55¢. Keep these budgets off-chain. Allow for overlapping rounds and disputed events until liquidation. Informed traders can win almost L from the house. Skip openings if unfunded.
+**Proposal for Marcelo.** Seed **$250 per five-minute BTC round and $500 per event** in test USDC. Use **100 bps (1%)** for the demo so the inspector shows fees and their payout. A [$25 preview order](../../apps/web/src/components/panels.tsx) from 50/50 averages 52.89¢ per share on BTC or 51.72¢ on an event, including fees. At $125 the BTC entry rises to 55.05¢. A $1,000 event seed improves a $100 entry from 55.05¢ to 52.89¢ but doubles exposure through any dispute. Eight events and three unliquidated rounds tie up $4,750 in seeds or $8,750 with deeper events.
+
+Keep seed budgets off-chain. Skip openings if unfunded. Informed traders can win almost the whole seed L, especially near a BTC fixing or when a clear favorite opens at 50/50.
 
 For fixed trades, expected inventory loss is L minus the probability-weighted Yes, No and Void pool payouts conditional on those trades. Subtract accrued fees for net loss before network costs. A forecast needs a distribution of trades and results.
 
-Example in test dollars. One $25 YES buy against $250 and no further trades. Assume 70% Yes after that order and 30% No for illustration. At 200 bps, fees are $0.50 and reserves are (227.6867031, 274.5). Expected payout is $241.73. Inventory loss of $8.27 exceeds fees by $7.77. At zero fees the same buy leaves (227.2727273, 275) and expected loss is $8.41. Treat fees as partial cost recovery.
+Example in test dollars. One $25 YES buy against $250 and no further trades. Assume 70% Yes after that order and 30% No for illustration. At 1% the house earns $0.25 and holds (227.4795269, 274.75). Expected payout is `0.7 × 227.4795269 + 0.3 × 274.75 ≈ 241.66`. The $8.34 inventory loss leaves **$8.09 expected net loss**, versus $8.41 at zero fees or $7.77 at 2%. A single $125 buy instead at 1% and the same odds costs $19.57 in expectation despite $1.25 in fees. The smaller example is no loss ceiling.
 
 ## Opening and closing
 
