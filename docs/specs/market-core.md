@@ -1,6 +1,6 @@
 # Binary Market core
 
-Proposed contract for build step 2. [Workspace, deployment and tickets](contracts.md) cover delivery. The binding rules are [complete sets](../decisions/0003-complete-sets-and-solvency.md), [internal positions](../decisions/0010-internal-position-balances.md) and the [pool](../decisions/0004-fpmm-over-clob.md).
+Contract for build step 2. [Workspace, deployment and tickets](contracts.md) cover delivery. The binding rules are [complete sets](../decisions/0003-complete-sets-and-solvency.md), [internal positions](../decisions/0010-internal-position-balances.md) and the [pool](../decisions/0004-fpmm-over-clob.md).
 
 One instance holds the underlying USDC for one question. Only split creates claims. Merge and redeem destroy them. No position transfers, allowances, admin withdrawals, upgrades, collateral substitutions or separate fee balances in this block.
 
