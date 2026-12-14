@@ -1,6 +1,6 @@
 use soroban_sdk::{contracttype, Address, BytesN};
 
-use crate::math::{Book, Shares};
+use crate::math::{Book, Outcome, Shares};
 
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +86,16 @@ impl From<Shares> for Position {
         Self {
             yes: shares.yes,
             no: shares.no,
+        }
+    }
+}
+
+impl From<Resolution> for Outcome {
+    fn from(resolution: Resolution) -> Self {
+        match resolution {
+            Resolution::Yes => Self::Yes,
+            Resolution::No => Self::No,
+            Resolution::Void => Self::Void,
         }
     }
 }

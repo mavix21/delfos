@@ -2,6 +2,8 @@ mod authorization;
 mod constructor;
 mod fixture;
 mod merge;
+mod resolve;
+mod resolver;
 mod signing;
 mod split;
 mod world;

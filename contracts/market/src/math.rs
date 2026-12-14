@@ -13,6 +13,13 @@ pub struct Book {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Yes,
+    No,
+    Void,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MathError {
     SupplyLimit,
     InsufficientPosition,
@@ -80,4 +87,17 @@ pub fn retire(book: Book, holding: Shares, amount: u128) -> Result<(Book, Shares
 
 pub fn covers_open_claims(book: Book) -> bool {
     book.supply.yes == book.backing && book.supply.no == book.backing
+}
+
+pub fn covers_final_claims(book: Book, outcome: Outcome) -> bool {
+    let Shares { yes, no } = book.supply;
+
+    match outcome {
+        Outcome::Yes => yes <= book.backing,
+        Outcome::No => no <= book.backing,
+        Outcome::Void => yes
+            .checked_add(no)
+            .zip(book.backing.checked_mul(2))
+            .is_some_and(|(owed, held)| owed <= held),
+    }
 }
