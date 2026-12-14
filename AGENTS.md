@@ -19,8 +19,10 @@ Keep no temporary records in any tracked file: no test results, command outputs,
 Docs describe only code that exists. Keep docs minimal and update them in place; delete a doc that goes stale instead of growing it. Exceptions:
 
 - The product sections of the root `README.md` (everything before "How to run") describe the finished product and its roadmap.
-- `docs/decisions/` holds one short record per closed decision. Add a record when Marcelo closes a decision; supersede a record with a new one instead of rewriting history.
+- `docs/decisions/` holds one short record per closed product, ABI or architecture decision, never a tooling or config tweak. Add a record when Marcelo closes such a decision; supersede a record with a new one instead of rewriting history.
 - `docs/spikes/` holds the verified results of pre-hackathon validation spikes. They are frozen facts; correct them only when a fact is proven wrong.
+
+Create a new Markdown file only with Marcelo's approval. A spec file is temporary: the PR that implements it deletes it.
 
 Never write code comments, including JSDoc, inline explanations, TODOs, or commented-out code. Convey meaning through precise names, domain language from `GLOSSARY.md`, and clear code structure. Preserve executable shebangs and machine-required migration separators. Generated files are exempt from this rule and from linting and formatting; keep them exactly as their generators write them.
 
