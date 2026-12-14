@@ -2,6 +2,7 @@ use soroban_sdk::{Address, Env};
 
 use crate::collateral;
 use crate::error::MarketError;
+use crate::math::MAX_SUPPLY;
 use crate::types::{Config, Finality, Pool, Reserves, State};
 
 pub(crate) fn require_eligible_owner(env: &Env, owner: &Address) -> Result<(), MarketError> {
@@ -34,4 +35,12 @@ pub(crate) fn positive(amount: i128) -> Result<u128, MarketError> {
     }
 
     u128::try_from(amount).map_err(|_| MarketError::Arithmetic)
+}
+
+pub(crate) fn within_cap(size: u128) -> Result<u128, MarketError> {
+    if size > MAX_SUPPLY {
+        return Err(MarketError::SupplyLimit);
+    }
+
+    Ok(size)
 }

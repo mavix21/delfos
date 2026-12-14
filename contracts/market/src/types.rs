@@ -47,6 +47,31 @@ pub struct Position {
 
 #[contracttype]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Yes,
+    No,
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuyQuote {
+    pub fee: u128,
+    pub net: u128,
+    pub shares_out: u128,
+    pub expires_at: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SellQuote {
+    pub gross: u128,
+    pub fee: u128,
+    pub usdc_out: u128,
+    pub expires_at: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reserves {
     pub yes: u128,
     pub no: u128,
@@ -134,6 +159,15 @@ impl From<Resolution> for math::Resolution {
             Resolution::Yes => Self::Yes,
             Resolution::No => Self::No,
             Resolution::Void => Self::Void,
+        }
+    }
+}
+
+impl From<Outcome> for math::Outcome {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Yes => Self::Yes,
+            Outcome::No => Self::No,
         }
     }
 }

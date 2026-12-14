@@ -13,4 +13,5 @@ mod resolver;
 mod signing;
 mod solvency;
 mod split;
+mod trading;
 mod world;
