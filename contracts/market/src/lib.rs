@@ -12,7 +12,7 @@ mod types;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 
 pub use error::MarketError;
-pub use events::{Created, Split};
+pub use events::{Created, Merge, Split};
 pub use math::MAX_SUPPLY;
 pub use types::{Config, Finality, Position, Resolution, State};
 
@@ -57,6 +57,10 @@ impl Market {
 
     pub fn split(env: Env, owner: Address, amount: i128) -> Result<(), MarketError> {
         sets::split(&env, owner, amount)
+    }
+
+    pub fn merge(env: Env, owner: Address, amount: i128) -> Result<(), MarketError> {
+        sets::merge(&env, owner, amount)
     }
 
     pub fn config(env: Env) -> Result<Config, MarketError> {

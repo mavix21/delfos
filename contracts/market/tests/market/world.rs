@@ -142,4 +142,36 @@ impl World {
 
         outcome(self.client().try_split(&owner.address, &amount))
     }
+
+    pub fn merge_call(&self, owner: &Address, amount: i128) -> xdr::SorobanAuthorizedInvocation {
+        let args = (owner.clone(), amount).into_val(&self.env);
+
+        self.call(&self.market, "merge", args, std::vec![])
+    }
+
+    pub fn merge(&self, owner: &Signer, amount: i128) -> Result<(), Failure> {
+        self.sign(owner, self.merge_call(&owner.address, amount));
+
+        outcome(self.client().try_merge(&owner.address, &amount))
+    }
+
+    pub fn set_authorized(&self, holder: &Address, authorized: bool) {
+        let args = (holder.clone(), authorized).into_val(&self.env);
+
+        self.sign(
+            &self.issuer,
+            self.call(&self.usdc, "set_authorized", args, std::vec![]),
+        );
+        StellarAssetClient::new(&self.env, &self.usdc).set_authorized(holder, &authorized);
+    }
+
+    pub fn claw_back(&self, holder: &Address, amount: i128) {
+        let args = (holder.clone(), amount).into_val(&self.env);
+
+        self.sign(
+            &self.issuer,
+            self.call(&self.usdc, "clawback", args, std::vec![]),
+        );
+        StellarAssetClient::new(&self.env, &self.usdc).clawback(holder, &amount);
+    }
 }

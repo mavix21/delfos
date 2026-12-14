@@ -65,3 +65,26 @@ pub(crate) fn collect(
 
     Ok(())
 }
+
+pub(crate) fn pay(
+    env: &Env,
+    usdc: &Address,
+    to: &Address,
+    amount: u128,
+    balance_before: i128,
+) -> Result<i128, MarketError> {
+    let paid = i128::try_from(amount).map_err(|_| MarketError::Arithmetic)?;
+    let balance_after = balance_before
+        .checked_sub(paid)
+        .ok_or(MarketError::Arithmetic)?;
+
+    if paid > 0 {
+        TokenClient::new(env, usdc).transfer(&env.current_contract_address(), to, &paid);
+    }
+
+    if held(env, usdc) != balance_after {
+        return Err(MarketError::Invariant);
+    }
+
+    Ok(paid)
+}

@@ -1,8 +1,7 @@
 use market::{MarketError, Position, Split, State, MAX_SUPPLY};
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
-use soroban_sdk::token::StellarAssetClient;
-use soroban_sdk::{Event as _, IntoVal, Val};
+use soroban_sdk::{Event as _, Val};
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
 use crate::world::{outcome, Failure, World};
@@ -144,13 +143,7 @@ fn a_custody_shortfall_refuses_new_sets_until_topped_up() {
 
     assert_eq!(world.split(&alice, 50), Ok(()));
 
-    let args = (world.market.clone(), 1_i128).into_val(&world.env);
-
-    world.sign(
-        &world.issuer,
-        world.call(&world.usdc, "clawback", args, std::vec![]),
-    );
-    StellarAssetClient::new(&world.env, &world.usdc).clawback(&world.market, &1);
+    world.claw_back(&world.market, 1);
 
     assert_eq!(
         world.split(&alice, 5),
