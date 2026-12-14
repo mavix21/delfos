@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["market"]
+
+[workspace.dependencies]
+proptest = "=1.11.0"
+soroban-sdk = "=30.0.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+overflow-checks = true
+panic = "abort"

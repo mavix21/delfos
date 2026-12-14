@@ -47,7 +47,7 @@ Everything is designed to run on Stellar testnet with test USDC first. A product
 
 ## Development
 
-Use Bun 1.4.5 or newer and Node.js 22.12 or newer for the web tools.
+Use Bun 1.4.5 or newer and Node.js 22.12 or newer for the web tools. The contracts in `contracts/` also need [rustup](https://rustup.rs), which installs the pinned toolchain, and [Stellar CLI 30.0.1](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) to build.
 
 ```sh
 bun install
@@ -60,7 +60,8 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | Command                | What it does                                      |
 | ---------------------- | ------------------------------------------------- |
 | `bun run dev`          | Start the local Workers preview                   |
-| `bun run build`        | Build the UI package, client and Worker           |
+| `bun run build`        | Build the UI package, Worker and contract Wasm    |
+| `bun run test`         | Run the contract tests                            |
 | `bun run check`        | Format check, lint and typecheck                  |
 | `bun run format`       | Format with `oxfmt`                               |
 | `bun run format:check` | Verify formatting                                 |
