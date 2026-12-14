@@ -1,6 +1,6 @@
 use soroban_sdk::{contracttype, Address, BytesN};
 
-use crate::math::{Book, Outcome, Shares};
+use crate::math::{self, Book, Shares};
 
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +90,7 @@ impl From<Shares> for Position {
     }
 }
 
-impl From<Resolution> for Outcome {
+impl From<Resolution> for math::Resolution {
     fn from(resolution: Resolution) -> Self {
         match resolution {
             Resolution::Yes => Self::Yes,

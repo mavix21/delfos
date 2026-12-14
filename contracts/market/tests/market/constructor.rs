@@ -1,7 +1,9 @@
 use market::{Config, Created, Finality, Market, MarketClient, Position, State};
 use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
-use soroban_sdk::{Address, BytesN, Env, Event as _};
+use soroban_sdk::{
+    map, symbol_short, vec, Address, BytesN, Env, Event as _, IntoVal, Map, Symbol, Val,
+};
 
 use crate::fixture::{
     deploy_usdc, register_market, rules_hash, testnet, Deployer, DeployerClient, CUTOFF, NOW,
@@ -46,7 +48,8 @@ fn creates_an_empty_market_with_immutable_config() {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Rejected {
+enum Creation {
+    Valid,
     CutoffNow,
     CutoffPast,
     EmptyRules,
@@ -61,17 +64,19 @@ enum Rejected {
 
 #[test]
 fn rejects_invalid_creation() {
+    assert!(matches!(attempt(&testnet(), Creation::Valid), Ok(Ok(_))));
+
     for case in [
-        Rejected::CutoffNow,
-        Rejected::CutoffPast,
-        Rejected::EmptyRules,
-        Rejected::OtherNetwork,
-        Rejected::MissingAsset,
-        Rejected::ImpostorAsset,
-        Rejected::AccountResolver,
-        Rejected::UndeployedResolver,
-        Rejected::AssetResolver,
-        Rejected::OwnResolver,
+        Creation::CutoffNow,
+        Creation::CutoffPast,
+        Creation::EmptyRules,
+        Creation::OtherNetwork,
+        Creation::MissingAsset,
+        Creation::ImpostorAsset,
+        Creation::AccountResolver,
+        Creation::UndeployedResolver,
+        Creation::AssetResolver,
+        Creation::OwnResolver,
     ] {
         let env = testnet();
 
@@ -88,14 +93,14 @@ fn rejects_invalid_creation() {
 
 fn attempt(
     env: &Env,
-    case: Rejected,
+    case: Creation,
 ) -> Result<
     Result<Address, soroban_sdk::ConversionError>,
     Result<soroban_sdk::Error, soroban_sdk::InvokeError>,
 > {
     match case {
-        Rejected::MissingAsset => {}
-        Rejected::ImpostorAsset => {
+        Creation::MissingAsset => {}
+        Creation::ImpostorAsset => {
             env.register_at(&Address::from_str(env, USDC_SAC), Deployer, ());
         }
         _ => {
@@ -103,7 +108,7 @@ fn attempt(
         }
     }
 
-    if matches!(case, Rejected::OtherNetwork) {
+    if matches!(case, Creation::OtherNetwork) {
         env.ledger().set_network_id([1; 32]);
     }
 
@@ -114,22 +119,48 @@ fn attempt(
         .with_address(factory.clone(), salt.clone())
         .deployed_address();
     let resolver = match case {
-        Rejected::AccountResolver => Some(Address::from_str(env, USDC_ISSUER)),
-        Rejected::UndeployedResolver => Some(Address::generate(env)),
-        Rejected::AssetResolver => Some(Address::from_str(env, USDC_SAC)),
-        Rejected::OwnResolver => Some(own_address),
+        Creation::AccountResolver => Some(Address::from_str(env, USDC_ISSUER)),
+        Creation::UndeployedResolver => Some(Address::generate(env)),
+        Creation::AssetResolver => Some(Address::from_str(env, USDC_SAC)),
+        Creation::OwnResolver => Some(own_address),
         _ => None,
     };
     let cutoff = match case {
-        Rejected::CutoffNow => NOW,
-        Rejected::CutoffPast => NOW - 1,
+        Creation::CutoffNow => NOW,
+        Creation::CutoffPast => NOW - 1,
         _ => CUTOFF,
     };
     let rules = match case {
-        Rejected::EmptyRules => BytesN::from_array(env, &[0; 32]),
+        Creation::EmptyRules => BytesN::from_array(env, &[0; 32]),
         _ => rules_hash(env),
     };
     let wasm_hash = env.upload(Market);
 
     DeployerClient::new(env, &factory).try_deploy(&wasm_hash, &salt, &rules, &cutoff, &resolver)
+}
+
+#[test]
+fn the_void_only_fixture_announces_its_missing_resolver() {
+    let env = testnet();
+    let usdc = deploy_usdc(&env);
+    let id = register_market(&env, None);
+    let data: Map<Symbol, Val> = map![
+        &env,
+        (symbol_short!("cutoff"), CUTOFF.into_val(&env)),
+        (symbol_short!("resolver"), ().into_val(&env)),
+        (Symbol::new(&env, "rules_hash"), rules_hash(&env).to_val()),
+        (symbol_short!("usdc"), usdc.to_val()),
+    ];
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&id),
+        vec![
+            &env,
+            (
+                id.clone(),
+                (symbol_short!("created"),).into_val(&env),
+                data.into_val(&env),
+            )
+        ]
+    );
 }

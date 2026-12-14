@@ -1,4 +1,4 @@
-use market::math::{redeem, Book, MathError, Outcome, Shares, MAX_SUPPLY};
+use market::math::{redeem, Book, MathError, Resolution, Shares, MAX_SUPPLY};
 use proptest::prelude::*;
 
 fn partition(total: u128, cuts: &[u128]) -> std::vec::Vec<u128> {
@@ -39,7 +39,7 @@ fn holders() -> impl Strategy<Value = (u128, std::vec::Vec<Shares>)> {
         })
 }
 
-fn check(total: u128, holdings: &[Shares], outcome: Outcome) {
+fn check(total: u128, holdings: &[Shares], resolution: Resolution) {
     let mut book = Book {
         supply: Shares {
             yes: total,
@@ -53,18 +53,18 @@ fn check(total: u128, holdings: &[Shares], outcome: Outcome) {
     for holding in holdings {
         if *holding == Shares::default() {
             assert_eq!(
-                redeem(book, *holding, outcome),
+                redeem(book, *holding, resolution),
                 Err(MathError::EmptyPosition)
             );
 
             continue;
         }
 
-        let (next, paid) = redeem(book, *holding, outcome).unwrap();
-        let (entitled, won) = match outcome {
-            Outcome::Yes => (2 * holding.yes, 2 * paid),
-            Outcome::No => (2 * holding.no, 2 * paid),
-            Outcome::Void => (holding.yes + holding.no, 2 * paid),
+        let (next, paid) = redeem(book, *holding, resolution).unwrap();
+        let (entitled, won) = match resolution {
+            Resolution::Yes => (2 * holding.yes, 2 * paid),
+            Resolution::No => (2 * holding.no, 2 * paid),
+            Resolution::Void => (holding.yes + holding.no, 2 * paid),
         };
 
         assert!(won <= entitled && entitled - won < 2);
@@ -74,9 +74,9 @@ fn check(total: u128, holdings: &[Shares], outcome: Outcome) {
         book = next;
     }
 
-    let reserved = match outcome {
-        Outcome::Yes | Outcome::No => 0,
-        Outcome::Void => odd_owners / 2,
+    let reserved = match resolution {
+        Resolution::Yes | Resolution::No => 0,
+        Resolution::Void => odd_owners / 2,
     };
 
     assert_eq!(book.supply, Shares::default());
@@ -88,11 +88,11 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     #[test]
-    fn every_outcome_and_order_pays_within_the_deposits(
+    fn every_resolution_and_order_pays_within_the_deposits(
         (total, holdings) in holders()
     ) {
-        for outcome in [Outcome::Yes, Outcome::No, Outcome::Void] {
-            check(total, &holdings, outcome);
+        for resolution in [Resolution::Yes, Resolution::No, Resolution::Void] {
+            check(total, &holdings, resolution);
         }
     }
 }
