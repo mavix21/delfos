@@ -17,6 +17,13 @@ pub struct Split {
     pub amount: i128,
 }
 
+#[contractevent]
+pub struct Merge {
+    #[topic]
+    pub owner: Address,
+    pub amount: i128,
+}
+
 pub(crate) fn created(env: &Env, config: Config) {
     Created {
         rules_hash: config.rules_hash,
@@ -29,4 +36,8 @@ pub(crate) fn created(env: &Env, config: Config) {
 
 pub(crate) fn split(env: &Env, owner: Address, amount: i128) {
     Split { owner, amount }.publish(env);
+}
+
+pub(crate) fn merge(env: &Env, owner: Address, amount: i128) {
+    Merge { owner, amount }.publish(env);
 }

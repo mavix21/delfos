@@ -15,6 +15,7 @@ pub struct Book {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MathError {
     SupplyLimit,
+    InsufficientPosition,
     Arithmetic,
     Invariant,
 }
@@ -46,6 +47,32 @@ pub fn issue(book: Book, holding: Shares, amount: u128) -> Result<(Book, Shares)
             .no
             .checked_add(amount)
             .ok_or(MathError::Arithmetic)?,
+    };
+
+    Ok((book, holding))
+}
+
+fn shrink(total: u128, amount: u128) -> Result<u128, MathError> {
+    total.checked_sub(amount).ok_or(MathError::Invariant)
+}
+
+pub fn retire(book: Book, holding: Shares, amount: u128) -> Result<(Book, Shares), MathError> {
+    let holding = Shares {
+        yes: holding
+            .yes
+            .checked_sub(amount)
+            .ok_or(MathError::InsufficientPosition)?,
+        no: holding
+            .no
+            .checked_sub(amount)
+            .ok_or(MathError::InsufficientPosition)?,
+    };
+    let book = Book {
+        supply: Shares {
+            yes: shrink(book.supply.yes, amount)?,
+            no: shrink(book.supply.no, amount)?,
+        },
+        backing: shrink(book.backing, amount)?,
     };
 
     Ok((book, holding))
