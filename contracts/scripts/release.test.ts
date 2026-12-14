@@ -20,6 +20,8 @@ import { release } from "./release.ts";
 
 const CUTOFF = 1_800_000_000;
 const SALT = "ab".repeat(32);
+const PROVIDER = `G${"A".repeat(55)}`;
+const FEE_BPS = 100;
 const WASM = "release wasm";
 const RULES = `{"mode":"void-only","cutoff":${CUTOFF},"resolution":"Void"}\n`;
 const PUBLISHED = "the previously published manifest\n";
@@ -32,6 +34,8 @@ interface MarketReply {
   readonly resolver: string | null;
   readonly rules_hash: string;
   readonly usdc: string;
+  readonly provider: string;
+  readonly fee_bps: number;
 }
 
 const workspace = Effect.acquireRelease(
@@ -63,7 +67,18 @@ const argumentsFor = (mode: string) => [
   String(CUTOFF),
   "--salt",
   SALT,
+  "--provider",
+  PROVIDER,
+  "--fee-bps",
+  String(FEE_BPS),
 ];
+
+const without = (flag: string) => {
+  const args = argumentsFor("create");
+  const at = args.indexOf(flag);
+
+  return [...args.slice(0, at), ...args.slice(at + 2)];
+};
 
 const attempt = (
   root: string,
@@ -102,6 +117,8 @@ describe("testnet release", () => {
         network: "testnet",
         market,
         usdc: PINNED_USDC,
+        provider: PROVIDER,
+        fee_bps: FEE_BPS,
         resolver: null,
         wasm_sha256: digest(WASM),
         rules_hash: digest(RULES),
@@ -162,6 +179,8 @@ describe("testnet release", () => {
     resolver: null,
     rules_hash: digest(RULES),
     usdc: PINNED_USDC,
+    provider: PROVIDER,
+    fee_bps: FEE_BPS,
   };
 
   const matching = { wasm: WASM, config: JSON.stringify(config) };
@@ -186,6 +205,12 @@ describe("testnet release", () => {
       configured({ usdc: `C${"A".repeat(55)}` }),
       "DeploymentMismatch",
     ],
+    [
+      "another provider",
+      configured({ provider: `G${"B".repeat(55)}` }),
+      "DeploymentMismatch",
+    ],
+    ["another fee", configured({ fee_bps: 0 }), "DeploymentMismatch"],
     ["a malformed reply", { wasm: WASM, config: "{}" }, "DeploymentUnreadable"],
   ];
 
@@ -276,7 +301,62 @@ describe("testnet release", () => {
     ],
     ["a short salt", [...argumentsFor("create"), "--salt", "ab"]],
     ["an unknown mode", argumentsFor("replace")],
+    ["no provider", without("--provider")],
+    ["no fee", without("--fee-bps")],
+    ...[
+      `S${"A".repeat(55)}`,
+      "house",
+      PINNED_USDC,
+      "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    ].map((provider): [string, ReadonlyArray<string>] => [
+      `the provider ${provider}`,
+      [...argumentsFor("create"), "--provider", provider],
+    ]),
+    ...["", "501", "1.5", "1e2", "-1"].map(
+      (fee): [string, ReadonlyArray<string>] => [
+        `the fee "${fee}"`,
+        [...argumentsFor("create"), `--fee-bps=${fee}`],
+      ],
+    ),
   ];
+
+  it.effect.each(["0", "500"])("accepts a fee of %s", (fee) =>
+    Effect.gen(function* () {
+      const request = yield* parseRequest([
+        ...argumentsFor("create"),
+        "--fee-bps",
+        fee,
+      ]);
+
+      assert.strictEqual(request.fee_bps, Number(fee));
+    }),
+  );
+
+  it.effect("refuses to make the market its own provider", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const published: Chain = new Map();
+
+      yield* attempt(root, published, "create");
+
+      const [market] = onlyInstance(published);
+      const chain: Chain = new Map();
+
+      const failure = yield* parseRequest([
+        ...argumentsFor("create"),
+        "--provider",
+        market,
+      ]).pipe(
+        Effect.flatMap(release),
+        Effect.provide(fakeStellar(root, chain)),
+        Effect.provideService(ReleaseDirectory, root),
+        Effect.flip,
+      );
+
+      assert.strictEqual(failure._tag, "InvalidRequest");
+      assert.strictEqual(chain.size, 0);
+    }),
+  );
 
   it.effect.each(requests)("rejects %s", ([, args]) =>
     Effect.gen(function* () {

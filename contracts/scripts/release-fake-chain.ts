@@ -70,6 +70,8 @@ export const fakeStellar = (
           resolver: null,
           rules_hash: after(args, "--rules-hash"),
           usdc: PINNED_USDC,
+          provider: after(args, "--provider"),
+          fee_bps: Number(after(args, "--fee-bps")),
         }),
       });
 

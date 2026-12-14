@@ -8,6 +8,7 @@ import {
   DeploymentMismatch,
   DeploymentUnconfirmed,
   DeploymentUnreadable,
+  InvalidRequest,
   InvalidRules,
   NetworkMismatch,
 } from "./release-errors.ts";
@@ -91,6 +92,10 @@ const create = Effect.fn("create")(function* (
       rulesHash,
       "--cutoff",
       String(request.cutoff),
+      "--provider",
+      request.provider,
+      "--fee-bps",
+      String(request.fee_bps),
     ])
     .pipe(Effect.mapError(() => unconfirmed));
 
@@ -168,6 +173,12 @@ export const release = Effect.fn("release")(function* (
     request.salt,
   ]);
 
+  if (request.provider === String(market)) {
+    return yield* new InvalidRequest({
+      problem: "the provider cannot be the market",
+    });
+  }
+
   if (request.mode === "create") {
     yield* create(request, market, rulesHash);
   }
@@ -192,9 +203,20 @@ export const release = Effect.fn("release")(function* (
     cutoff: request.cutoff,
     resolver: null,
     usdc: TESTNET_USDC,
+    provider: request.provider,
+    fee_bps: request.fee_bps,
   } as const;
 
-  for (const field of ["rules_hash", "cutoff", "resolver", "usdc"] as const) {
+  const fields = [
+    "rules_hash",
+    "cutoff",
+    "resolver",
+    "usdc",
+    "provider",
+    "fee_bps",
+  ] as const;
+
+  for (const field of fields) {
     if (config[field] !== expected[field]) {
       return yield* new DeploymentMismatch({ market, field });
     }

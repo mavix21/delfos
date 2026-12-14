@@ -2,7 +2,9 @@ use market::Market;
 use soroban_ledger_snapshot::LedgerSnapshot;
 use soroban_sdk::testutils::EnvTestConfig;
 use soroban_sdk::xdr::{self, Limits, WriteXdr};
-use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, ContractExecutable, Env};
+use soroban_sdk::{
+    contract, contractimpl, Address, Bytes, BytesN, ContractExecutable, Env, Val, Vec,
+};
 
 use crate::signing::issuer_entry;
 
@@ -14,24 +16,17 @@ pub const USDC_SAC: &str = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQ
 pub const USDC_ISSUER: &str = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 pub const NOW: u64 = 1_800_000_000;
 pub const CUTOFF: u64 = NOW + 300;
+pub const FEE_BPS: u32 = 200;
 
 #[contract]
 pub struct Deployer;
 
 #[contractimpl]
 impl Deployer {
-    pub fn deploy(
-        env: Env,
-        wasm_hash: BytesN<32>,
-        salt: BytesN<32>,
-        rules_hash: BytesN<32>,
-        cutoff: u64,
-        resolver: Option<Address>,
-    ) -> Address {
-        env.deployer().with_current_contract(salt).deploy_contract(
-            ContractExecutable::Wasm(wasm_hash),
-            (rules_hash, cutoff, resolver),
-        )
+    pub fn deploy(env: Env, wasm_hash: BytesN<32>, salt: BytesN<32>, terms: Vec<Val>) -> Address {
+        env.deployer()
+            .with_current_contract(salt)
+            .deploy_contract(ContractExecutable::Wasm(wasm_hash), terms)
     }
 }
 
@@ -88,6 +83,9 @@ pub fn rules_hash(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &[7; 32])
 }
 
-pub fn register_market(env: &Env, resolver: Option<Address>) -> Address {
-    env.register(Market, (rules_hash(env), CUTOFF, resolver))
+pub fn register_market(env: &Env, resolver: Option<Address>, provider: &Address) -> Address {
+    env.register(
+        Market,
+        (rules_hash(env), CUTOFF, resolver, provider.clone(), FEE_BPS),
+    )
 }

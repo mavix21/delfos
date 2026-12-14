@@ -8,6 +8,8 @@ pub struct Created {
     pub cutoff: u64,
     pub resolver: Option<Address>,
     pub usdc: Address,
+    pub provider: Address,
+    pub fee_bps: u32,
 }
 
 #[contractevent]
@@ -45,6 +47,8 @@ pub(crate) fn created(env: &Env, config: Config) {
         cutoff: config.cutoff,
         resolver: config.resolver,
         usdc: config.usdc,
+        provider: config.provider,
+        fee_bps: config.fee_bps,
     }
     .publish(env);
 }
