@@ -15,11 +15,14 @@
   "type": "module",
   "scripts": {
     "prepare": "git config core.hooksPath .githooks && effect-tsgo patch --typescript",
-    "lint": "bun tools/comments/check.ts && oxlint",
+    "lint": "bun tools/comments/check.ts && bun tools/check-utilities.ts && oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit -p tsconfig.json && turbo typecheck",
-    "check": "bun run format:check && bun run lint && bun run typecheck"
+    "check": "bun run format:check && bun run lint && bun run typecheck",
+    "build": "turbo build",
+    "dev": "turbo dev",
+    "e2e": "bun run --cwd apps/web e2e"
   },
   "dependencies": {
     "effect": "catalog:"
