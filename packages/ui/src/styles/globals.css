@@ -1,0 +1,55 @@
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss" source(none);
+@import "./tokens.css";
+
+@source "../components";
+
+@custom-variant keyboard-tabs (&:where(:root:has([role="tab"]:focus-visible) *));
+@custom-variant entering (&:is([data-starting-style],[data-ending-style]));
+@custom-variant dark (&:where([data-theme="dark"],[data-theme="dark"] *));
+
+@font-face {
+  font-family: "Anton";
+  src: url("../../node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2")
+    format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: optional;
+}
+@font-face {
+  font-family: "Geist Variable";
+  src: url("../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: optional;
+}
+@font-face {
+  font-family: "Geist Mono Variable";
+  src: url("../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: optional;
+}
+
+@utility anchor-bounds {
+  min-width: var(--anchor-width);
+  max-height: var(--available-height);
+}
+
+@utility origin-trigger {
+  transform-origin: var(--transform-origin);
+}
+
+@utility tab-position {
+  translate: calc(var(--active-tab-left) + (var(--active-tab-width) - 100%) / 2)
+    0;
+}
+
+@utility segment-position {
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+  translate: var(--segmented-control-indicator-left)
+    var(--segmented-control-indicator-top);
+}

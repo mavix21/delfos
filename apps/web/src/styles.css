@@ -1,0 +1,10 @@
+@import "@delfos/ui/globals.css";
+
+@source "./";
+
+@layer base {
+  html,
+  body {
+    @apply bg-canvas;
+  }
+}

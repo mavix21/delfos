@@ -41,26 +41,39 @@ Stack: Bun, Turborepo, TanStack Start, Cloudflare Workers, Neon Postgres, Effect
 
 ## Status
 
-Early development. The repository currently holds the monorepo tooling, strict TypeScript and lint setup, a glossary and decision records. Application, UI and contract code are not written yet.
+The TanStack Start app in `apps/web` previews markets, trading and Cash with sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
 ## Development
 
-Requirements: Bun 1.4.5 or newer.
+Use Bun 1.4.5 or newer and Node.js 22.12 or newer for the web tools.
 
 ```sh
 bun install
 bun run check
+bun run dev
 ```
+
+Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 
 | Command                | What it does                                      |
 | ---------------------- | ------------------------------------------------- |
+| `bun run dev`          | Start the local Workers preview                   |
+| `bun run build`        | Build the UI package, client and Worker           |
 | `bun run check`        | Format check, lint and typecheck                  |
 | `bun run format`       | Format with `oxfmt`                               |
 | `bun run format:check` | Verify formatting                                 |
-| `bun run lint`         | Comment check and `oxlint`                        |
+| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint |
 | `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck` |
+
+Run the browser checks against a fresh build. Install the Chromium shell once.
+
+```sh
+bun run --cwd apps/web playwright install chromium --only-shell
+bun run build
+bun run e2e
+```
 
 ## Docs
 
