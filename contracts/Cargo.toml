@@ -4,6 +4,7 @@ members = ["market"]
 
 [workspace.dependencies]
 proptest = "=1.11.0"
+soroban-ledger-snapshot = "=30.0.0"
 soroban-sdk = "=30.0.0"
 
 [profile.release]

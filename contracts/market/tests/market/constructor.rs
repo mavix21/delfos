@@ -1,0 +1,135 @@
+use market::{Config, Created, Finality, Market, MarketClient, Position, State};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
+use soroban_sdk::{Address, BytesN, Env, Event as _};
+
+use crate::fixture::{
+    deploy_usdc, register_market, rules_hash, testnet, Deployer, DeployerClient, CUTOFF, NOW,
+    USDC_ISSUER, USDC_SAC,
+};
+
+#[test]
+fn creates_an_empty_market_with_immutable_config() {
+    let env = testnet();
+    let usdc = deploy_usdc(&env);
+    let resolver = env.register(Deployer, ());
+    let id = register_market(&env, Some(resolver.clone()));
+
+    let created = env.events().all().filter_by_contract(&id);
+    let expected = Created {
+        rules_hash: rules_hash(&env),
+        cutoff: CUTOFF,
+        resolver: Some(resolver.clone()),
+        usdc: usdc.clone(),
+    };
+    let client = MarketClient::new(&env, &id);
+
+    assert_eq!(created, std::vec![expected.to_xdr(&env, &id)]);
+    assert_eq!(
+        client.config(),
+        Config {
+            rules_hash: rules_hash(&env),
+            cutoff: CUTOFF,
+            resolver: Some(resolver),
+            usdc,
+        }
+    );
+    assert_eq!(client.state(), State::default());
+    assert_eq!(client.state().finality, Finality::Open);
+    assert_eq!(
+        client.position(&Address::generate(&env)),
+        Position::default()
+    );
+    env.as_contract(&id, || {
+        assert_eq!(env.storage().instance().get_ttl(), env.storage().max_ttl());
+    });
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Rejected {
+    CutoffNow,
+    CutoffPast,
+    EmptyRules,
+    OtherNetwork,
+    MissingAsset,
+    ImpostorAsset,
+    AccountResolver,
+    UndeployedResolver,
+    AssetResolver,
+    OwnResolver,
+}
+
+#[test]
+fn rejects_invalid_creation() {
+    for case in [
+        Rejected::CutoffNow,
+        Rejected::CutoffPast,
+        Rejected::EmptyRules,
+        Rejected::OtherNetwork,
+        Rejected::MissingAsset,
+        Rejected::ImpostorAsset,
+        Rejected::AccountResolver,
+        Rejected::UndeployedResolver,
+        Rejected::AssetResolver,
+        Rejected::OwnResolver,
+    ] {
+        let env = testnet();
+
+        assert_eq!(
+            attempt(&env, case),
+            Err(Ok(soroban_sdk::Error::from_type_and_code(
+                ScErrorType::Context,
+                ScErrorCode::InvalidAction,
+            ))),
+            "{case:?}"
+        );
+    }
+}
+
+fn attempt(
+    env: &Env,
+    case: Rejected,
+) -> Result<
+    Result<Address, soroban_sdk::ConversionError>,
+    Result<soroban_sdk::Error, soroban_sdk::InvokeError>,
+> {
+    match case {
+        Rejected::MissingAsset => {}
+        Rejected::ImpostorAsset => {
+            env.register_at(&Address::from_str(env, USDC_SAC), Deployer, ());
+        }
+        _ => {
+            deploy_usdc(env);
+        }
+    }
+
+    if matches!(case, Rejected::OtherNetwork) {
+        env.ledger().set_network_id([1; 32]);
+    }
+
+    let factory = env.register(Deployer, ());
+    let salt = BytesN::from_array(env, &[3; 32]);
+    let own_address = env
+        .deployer()
+        .with_address(factory.clone(), salt.clone())
+        .deployed_address();
+    let resolver = match case {
+        Rejected::AccountResolver => Some(Address::from_str(env, USDC_ISSUER)),
+        Rejected::UndeployedResolver => Some(Address::generate(env)),
+        Rejected::AssetResolver => Some(Address::from_str(env, USDC_SAC)),
+        Rejected::OwnResolver => Some(own_address),
+        _ => None,
+    };
+    let cutoff = match case {
+        Rejected::CutoffNow => NOW,
+        Rejected::CutoffPast => NOW - 1,
+        _ => CUTOFF,
+    };
+    let rules = match case {
+        Rejected::EmptyRules => BytesN::from_array(env, &[0; 32]),
+        _ => rules_hash(env),
+    };
+    let wasm_hash = env.upload(Market);
+
+    DeployerClient::new(env, &factory).try_deploy(&wasm_hash, &salt, &rules, &cutoff, &resolver)
+}
