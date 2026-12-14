@@ -342,12 +342,13 @@ describe("testnet release", () => {
       const [market] = onlyInstance(published);
       const chain: Chain = new Map();
 
-      const failure = yield* parseRequest([
+      const request = yield* parseRequest([
         ...argumentsFor("create"),
         "--provider",
         market,
-      ]).pipe(
-        Effect.flatMap(release),
+      ]);
+
+      const failure = yield* release(request).pipe(
         Effect.provide(fakeStellar(root, chain)),
         Effect.provideService(ReleaseDirectory, root),
         Effect.flip,

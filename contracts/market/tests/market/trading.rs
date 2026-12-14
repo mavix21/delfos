@@ -119,6 +119,14 @@ fn quotes_refuse_unusable_sizes_and_empty_pools() {
         refused(MarketError::InsufficientPosition)
     );
 
+    for size in [0, -1] {
+        assert_eq!(
+            quoted_sell(&world, Outcome::Yes, size),
+            refused(MarketError::InvalidAmount),
+            "{size}"
+        );
+    }
+
     let empty = World::unseeded();
 
     assert_eq!(

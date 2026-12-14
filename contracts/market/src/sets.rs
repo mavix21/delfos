@@ -18,11 +18,12 @@ pub(crate) fn split(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
     let (book, holding) = math::issue(state.book(), holding, sets)?;
     let balance = collateral::require_backed(env, &config.usdc, state.backing, reserves.fees)?;
 
-    collateral::collect(env, &config.usdc, &owner, amount, balance)?;
-
     if !math::covers_open_claims(book) {
         return Err(MarketError::Invariant);
     }
+
+    collateral::liabilities(book.backing, reserves.fees)?;
+    collateral::collect(env, &config.usdc, &owner, amount, balance)?;
 
     storage::set_state(env, &state.with_book(book));
     storage::set_position(env, &owner, holding.into());
