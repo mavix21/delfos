@@ -6,7 +6,7 @@ Proposed v1 extension of [Market](../../contracts/market/src/lib.rs) under ADRs 
 
 Under [v1 scope](../decisions/0002-v1-scope.md) and [ADR 0004](../decisions/0004-fpmm-over-clob.md), Delfos alone funds each pool. One bound house account receives inventory proceeds and fees and bears losses. No LP shares, later liquidity deposits, early exit, fee withdrawal, sweep, redirection or public inventory transfer.
 
-**Proposal for Marcelo.** Seed **$250 per five-minute BTC round and $500 per event** in test USDC. Use **100 bps (1%)** for the demo so the inspector shows fees and their payout. A [$25 preview order](../../apps/web/src/components/panels.tsx) from 50/50 averages 52.89¢ per share on BTC or 51.72¢ on an event, including fees. At $125 the BTC entry rises to 55.05¢. A $1,000 event seed improves a $100 entry from 55.05¢ to 52.89¢ but doubles exposure through any dispute. Eight events and three unliquidated rounds tie up $4,750 in seeds or $8,750 with deeper events.
+**Decided by Marcelo.** Seed **$250 per five-minute BTC round and $500 per event** in test USDC. The demo fee is **100 bps (1%)** so the inspector shows fees and their payout. A [$25 preview order](../../apps/web/src/components/panels.tsx) from 50/50 averages 52.89¢ per share on BTC or 51.72¢ on an event, including fees. At $125 the BTC entry rises to 55.05¢. A $1,000 event seed improves a $100 entry from 55.05¢ to 52.89¢ but doubles exposure through any dispute. Eight events and three unliquidated rounds tie up $4,750 in seeds or $8,750 with deeper events.
 
 Keep seed budgets off-chain. Skip openings if unfunded. Informed traders can win almost the whole seed L, especially near a BTC fixing or when a clear favorite opens at 50/50.
 
