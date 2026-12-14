@@ -1,0 +1,145 @@
+use std::cell::Cell;
+
+use market::{MarketClient, MarketError};
+use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
+
+use crate::fixture::{deploy_usdc, register_market, testnet};
+use crate::signing::{invocation, Signer};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Market(MarketError),
+    Contract(u32),
+    Host,
+}
+
+pub fn outcome<T, E: core::fmt::Debug>(
+    result: Result<Result<T, E>, Result<MarketError, InvokeError>>,
+) -> Result<T, Failure> {
+    match result {
+        Ok(value) => Ok(value.expect("a decodable return value")),
+        Err(Ok(error)) => Err(Failure::Market(error)),
+        Err(Err(InvokeError::Contract(code))) => Err(Failure::Contract(code)),
+        Err(Err(InvokeError::Abort)) => Err(Failure::Host),
+    }
+}
+
+pub struct World {
+    pub env: Env,
+    pub usdc: Address,
+    pub market: Address,
+    pub issuer: Signer,
+    nonce: Cell<i64>,
+}
+
+impl World {
+    pub fn new() -> Self {
+        Self::with_resolver(None)
+    }
+
+    pub fn with_resolver(resolver: Option<Address>) -> Self {
+        let env = testnet();
+        let usdc = deploy_usdc(&env);
+        let market = register_market(&env, resolver);
+        let issuer = Signer::issuer(&env);
+
+        Self {
+            env,
+            usdc,
+            market,
+            issuer,
+            nonce: Cell::new(0),
+        }
+    }
+
+    pub fn client(&self) -> MarketClient<'_> {
+        MarketClient::new(&self.env, &self.market)
+    }
+
+    pub fn call(
+        &self,
+        contract: &Address,
+        function: &str,
+        args: Vec<Val>,
+        calls: std::vec::Vec<xdr::SorobanAuthorizedInvocation>,
+    ) -> xdr::SorobanAuthorizedInvocation {
+        invocation(&self.env, contract, function, args, calls)
+    }
+
+    pub fn entry(
+        &self,
+        signer: &Signer,
+        authorized: xdr::SorobanAuthorizedInvocation,
+    ) -> xdr::SorobanAuthorizationEntry {
+        self.nonce.set(self.nonce.get() + 1);
+
+        signer.sign(self.nonce.get(), authorized)
+    }
+
+    pub fn sign(&self, signer: &Signer, authorized: xdr::SorobanAuthorizedInvocation) {
+        self.env.set_auths(&[self.entry(signer, authorized)]);
+    }
+
+    pub fn unsigned(&self) {
+        self.env.set_auths(&[]);
+    }
+
+    pub fn balance(&self, holder: &Address) -> i128 {
+        TokenClient::new(&self.env, &self.usdc).balance(holder)
+    }
+
+    pub fn mint(&self, to: &Address, amount: i128) {
+        let args = (to.clone(), amount).into_val(&self.env);
+
+        self.sign(
+            &self.issuer,
+            self.call(&self.usdc, "mint", args, std::vec![]),
+        );
+        StellarAssetClient::new(&self.env, &self.usdc).mint(to, &amount);
+    }
+
+    pub fn funded(&self, seed: u8, amount: i128) -> Signer {
+        let signer = Signer::contract(&self.env, seed);
+
+        self.mint(&signer.address, amount);
+
+        signer
+    }
+
+    pub fn transfer_call(
+        &self,
+        from: &Address,
+        to: &Address,
+        amount: i128,
+    ) -> xdr::SorobanAuthorizedInvocation {
+        let args = (from.clone(), to.clone(), amount).into_val(&self.env);
+
+        self.call(&self.usdc, "transfer", args, std::vec![])
+    }
+
+    pub fn donate(&self, from: &Signer, amount: i128) {
+        self.sign(
+            from,
+            self.transfer_call(&from.address, &self.market, amount),
+        );
+        TokenClient::new(&self.env, &self.usdc).transfer(&from.address, &self.market, &amount);
+    }
+
+    pub fn split_call(&self, owner: &Address, amount: i128) -> xdr::SorobanAuthorizedInvocation {
+        let args = (owner.clone(), amount).into_val(&self.env);
+
+        self.call(
+            &self.market,
+            "split",
+            args,
+            std::vec![self.transfer_call(owner, &self.market, amount)],
+        )
+    }
+
+    pub fn split(&self, owner: &Signer, amount: i128) -> Result<(), Failure> {
+        self.sign(owner, self.split_call(&owner.address, amount));
+
+        outcome(self.client().try_split(&owner.address, &amount))
+    }
+}

@@ -32,6 +32,23 @@ pub(crate) fn position(env: &Env, owner: &Address) -> Position {
         .unwrap_or_default()
 }
 
+pub(crate) fn set_position(env: &Env, owner: &Address, position: Position) {
+    let key = DataKey::Position(owner.clone());
+
+    if position == Position::default() {
+        env.storage().persistent().remove(&key);
+
+        return;
+    }
+
+    let max_ttl = env.storage().max_ttl();
+
+    env.storage().persistent().set(&key, &position);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, max_ttl / 2, max_ttl);
+}
+
 pub(crate) fn extend_instance(env: &Env) {
     let max_ttl = env.storage().max_ttl();
 

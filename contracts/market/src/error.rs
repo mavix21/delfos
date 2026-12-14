@@ -1,5 +1,7 @@
 use soroban_sdk::contracterror;
 
+use crate::math::MathError;
+
 #[contracterror]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -16,4 +18,14 @@ pub enum MarketError {
     EmptyPosition = 109,
     Arithmetic = 110,
     Invariant = 111,
+}
+
+impl From<MathError> for MarketError {
+    fn from(error: MathError) -> Self {
+        match error {
+            MathError::SupplyLimit => Self::SupplyLimit,
+            MathError::Arithmetic => Self::Arithmetic,
+            MathError::Invariant => Self::Invariant,
+        }
+    }
 }

@@ -1223,7 +1223,9 @@ dependencies = [
 name = "market"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
  "proptest",
+ "sha2",
  "soroban-ledger-snapshot",
  "soroban-sdk",
 ]

@@ -1,5 +1,7 @@
 use soroban_sdk::{contracttype, Address, BytesN};
 
+use crate::math::{Book, Shares};
+
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -47,4 +49,43 @@ pub(crate) enum DataKey {
     Config,
     State,
     Position(Address),
+}
+
+impl State {
+    pub(crate) fn book(&self) -> Book {
+        Book {
+            supply: Shares {
+                yes: self.yes,
+                no: self.no,
+            },
+            backing: self.backing,
+        }
+    }
+
+    pub(crate) fn with_book(self, book: Book) -> Self {
+        Self {
+            yes: book.supply.yes,
+            no: book.supply.no,
+            backing: book.backing,
+            ..self
+        }
+    }
+}
+
+impl From<Position> for Shares {
+    fn from(position: Position) -> Self {
+        Self {
+            yes: position.yes,
+            no: position.no,
+        }
+    }
+}
+
+impl From<Shares> for Position {
+    fn from(shares: Shares) -> Self {
+        Self {
+            yes: shares.yes,
+            no: shares.no,
+        }
+    }
 }

@@ -7,6 +7,7 @@ const TESTNET_NETWORK_ID: [u8; 32] = [
     0xb3, 0x3f, 0xbb, 0x7e, 0xdc, 0x19, 0x05, 0x1e, 0xa3, 0x7a, 0xbe, 0xdf, 0x28, 0xec, 0xd4, 0x72,
 ];
 const USDC_SAC: &str = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+const USDC_ISSUER: &str = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const USDC_DECIMALS: u32 = 7;
 
 pub(crate) fn pinned_usdc(env: &Env) -> Result<Address, MarketError> {
@@ -20,4 +21,47 @@ pub(crate) fn pinned_usdc(env: &Env) -> Result<Address, MarketError> {
     }
 
     Ok(usdc)
+}
+
+pub(crate) fn is_custody_address(env: &Env, address: &Address) -> bool {
+    *address == Address::from_str(env, USDC_SAC) || *address == Address::from_str(env, USDC_ISSUER)
+}
+
+fn held(env: &Env, usdc: &Address) -> i128 {
+    TokenClient::new(env, usdc).balance(&env.current_contract_address())
+}
+
+pub(crate) fn require_backed(
+    env: &Env,
+    usdc: &Address,
+    backing: u128,
+) -> Result<i128, MarketError> {
+    let balance = held(env, usdc);
+    let covered = u128::try_from(balance).map_err(|_| MarketError::Invariant)? >= backing;
+
+    if !covered {
+        return Err(MarketError::Invariant);
+    }
+
+    Ok(balance)
+}
+
+pub(crate) fn collect(
+    env: &Env,
+    usdc: &Address,
+    from: &Address,
+    amount: i128,
+    balance_before: i128,
+) -> Result<(), MarketError> {
+    let balance_after = balance_before
+        .checked_add(amount)
+        .ok_or(MarketError::Arithmetic)?;
+
+    TokenClient::new(env, usdc).transfer(from, env.current_contract_address(), &amount);
+
+    if held(env, usdc) != balance_after {
+        return Err(MarketError::Invariant);
+    }
+
+    Ok(())
 }
