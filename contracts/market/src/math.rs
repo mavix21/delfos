@@ -1,4 +1,5 @@
 pub const MAX_SUPPLY: u128 = 1 << 60;
+pub const BPS: u128 = 10_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shares {
@@ -20,12 +21,56 @@ pub enum Resolution {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Yes,
+    No,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Buy {
+    pub book: Book,
+    pub reserves: Shares,
+    pub fee: u128,
+    pub net: u128,
+    pub shares_out: u128,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MathError {
     SupplyLimit,
     InsufficientPosition,
     EmptyPosition,
     Arithmetic,
     Invariant,
+    DustTrade,
+}
+
+impl Outcome {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Yes => Self::No,
+            Self::No => Self::Yes,
+        }
+    }
+}
+
+impl Shares {
+    pub fn on(self, outcome: Outcome) -> u128 {
+        match outcome {
+            Outcome::Yes => self.yes,
+            Outcome::No => self.no,
+        }
+    }
+
+    pub fn with(self, outcome: Outcome, amount: u128) -> Self {
+        match outcome {
+            Outcome::Yes => Self {
+                yes: amount,
+                ..self
+            },
+            Outcome::No => Self { no: amount, ..self },
+        }
+    }
 }
 
 fn grow(total: u128, amount: u128) -> Result<u128, MathError> {
@@ -134,4 +179,79 @@ pub fn covers_final_claims(book: Book, resolution: Resolution) -> bool {
             .zip(book.backing.checked_mul(2))
             .is_some_and(|(owed, held)| owed <= held),
     }
+}
+
+pub fn fee(amount: u128, fee_bps: u32) -> Result<u128, MathError> {
+    let scaled = amount
+        .checked_mul(u128::from(fee_bps))
+        .ok_or(MathError::Arithmetic)?;
+
+    Ok(scaled.div_ceil(BPS))
+}
+
+fn product(reserves: Shares) -> Result<u128, MathError> {
+    reserves
+        .yes
+        .checked_mul(reserves.no)
+        .ok_or(MathError::Arithmetic)
+}
+
+fn require_pool(book: Book, reserves: Shares) -> Result<(), MathError> {
+    let within = |reserve: u128| (1..=book.backing).contains(&reserve);
+    let sound = covers_open_claims(book)
+        && book.backing <= MAX_SUPPLY
+        && within(reserves.yes)
+        && within(reserves.no);
+
+    if !sound {
+        return Err(MathError::Invariant);
+    }
+
+    Ok(())
+}
+
+fn require_trade(book: Book, reserves: Shares, floor: u128) -> Result<(), MathError> {
+    require_pool(book, reserves)?;
+
+    if product(reserves)? < floor {
+        return Err(MathError::Invariant);
+    }
+
+    Ok(())
+}
+
+pub fn buy(
+    book: Book,
+    reserves: Shares,
+    outcome: Outcome,
+    usdc_in: u128,
+    fee_bps: u32,
+) -> Result<Buy, MathError> {
+    require_pool(book, reserves)?;
+
+    let fee = fee(usdc_in, fee_bps)?;
+    let net = usdc_in.checked_sub(fee).ok_or(MathError::Arithmetic)?;
+
+    if net == 0 {
+        return Err(MathError::DustTrade);
+    }
+
+    let (book, issued) = issue(book, reserves, net)?;
+    let floor = product(reserves)?;
+    let kept = floor.div_ceil(issued.on(outcome.other()));
+    let shares_out = issued
+        .on(outcome)
+        .checked_sub(kept)
+        .ok_or(MathError::Invariant)?;
+    let reserves = issued.with(outcome, kept);
+
+    require_trade(book, reserves, floor)?;
+
+    Ok(Buy {
+        book,
+        reserves,
+        fee,
+        net,
+        shares_out,
+    })
 }

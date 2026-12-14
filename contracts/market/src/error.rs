@@ -18,6 +18,7 @@ pub enum MarketError {
     EmptyPosition = 109,
     Arithmetic = 110,
     Invariant = 111,
+    DustTrade = 114,
 }
 
 impl From<MathError> for MarketError {
@@ -28,6 +29,7 @@ impl From<MathError> for MarketError {
             MathError::EmptyPosition => Self::EmptyPosition,
             MathError::Arithmetic => Self::Arithmetic,
             MathError::Invariant => Self::Invariant,
+            MathError::DustTrade => Self::DustTrade,
         }
     }
 }
