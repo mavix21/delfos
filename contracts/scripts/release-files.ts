@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { Context, Effect } from "effect";
 
 import { ReleaseFileError } from "./release-errors.ts";
+import { Digest } from "./release-schema.ts";
 
 export class ReleaseDirectory extends Context.Service<
   ReleaseDirectory,
@@ -20,7 +21,7 @@ export class ReleaseDirectory extends Context.Service<
 >()("@delfos/contracts/ReleaseDirectory") {}
 
 export const sha256 = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
+  Digest.make(createHash("sha256").update(bytes).digest("hex"));
 
 const access = <A>(path: string, operation: () => Promise<A>) =>
   Effect.tryPromise({
@@ -28,7 +29,7 @@ const access = <A>(path: string, operation: () => Promise<A>) =>
     catch: () => new ReleaseFileError({ path }),
   });
 
-export const readRelative = Effect.fn("readRelative")(function* (path: string) {
+export const readBytes = Effect.fn("readBytes")(function* (path: string) {
   const full = resolve(yield* ReleaseDirectory, path);
 
   return yield* access(full, () => readFile(full));
