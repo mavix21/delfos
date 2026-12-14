@@ -36,6 +36,15 @@ pub struct Buy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sell {
+    pub book: Book,
+    pub reserves: Shares,
+    pub gross: u128,
+    pub fee: u128,
+    pub usdc_out: u128,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MathError {
     SupplyLimit,
     InsufficientPosition,
@@ -253,5 +262,76 @@ pub fn buy(
         fee,
         net,
         shares_out,
+    })
+}
+
+fn ceil_sqrt(value: u128) -> Result<u128, MathError> {
+    let root = value.isqrt();
+
+    if root.checked_mul(root).ok_or(MathError::Arithmetic)? < value {
+        return root.checked_add(1).ok_or(MathError::Arithmetic);
+    }
+
+    Ok(root)
+}
+
+fn largest_retirement(sum: u128, shares_in: u128, other: u128) -> Result<u128, MathError> {
+    let square = sum.checked_mul(sum).ok_or(MathError::Arithmetic)?;
+    let discriminant = shares_in
+        .checked_mul(other)
+        .and_then(|product| product.checked_mul(4))
+        .and_then(|linear| square.checked_sub(linear))
+        .ok_or(MathError::Arithmetic)?;
+
+    sum.checked_sub(ceil_sqrt(discriminant)?)
+        .and_then(|twice| twice.checked_div(2))
+        .ok_or(MathError::Invariant)
+}
+
+pub fn sell(
+    book: Book,
+    reserves: Shares,
+    outcome: Outcome,
+    shares_in: u128,
+    fee_bps: u32,
+) -> Result<Sell, MathError> {
+    require_pool(book, reserves)?;
+
+    let selected = reserves.on(outcome);
+    let other = reserves.on(outcome.other());
+    let outside = shrink(book.backing, selected)?;
+
+    if shares_in > outside {
+        return Err(MathError::InsufficientPosition);
+    }
+
+    let floor = product(reserves)?;
+    let enlarged = selected
+        .checked_add(shares_in)
+        .ok_or(MathError::Arithmetic)?;
+    let sum = enlarged.checked_add(other).ok_or(MathError::Arithmetic)?;
+    let gross = largest_retirement(sum, shares_in, other)?;
+
+    if gross == 0 {
+        return Err(MathError::DustTrade);
+    }
+
+    let (book, reserves) = retire(book, reserves.with(outcome, enlarged), gross)?;
+
+    require_trade(book, reserves, floor)?;
+
+    let fee = fee(gross, fee_bps)?;
+    let usdc_out = gross.checked_sub(fee).ok_or(MathError::Arithmetic)?;
+
+    if usdc_out == 0 {
+        return Err(MathError::DustTrade);
+    }
+
+    Ok(Sell {
+        book,
+        reserves,
+        gross,
+        fee,
+        usdc_out,
     })
 }
