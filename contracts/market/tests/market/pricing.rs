@@ -1,4 +1,4 @@
-use market::math::{buy, fee, Book, Buy, MathError, Outcome, Shares, BPS, MAX_SUPPLY};
+use market::math::{buy, fee, sell, Book, Buy, MathError, Outcome, Sell, Shares, BPS, MAX_SUPPLY};
 use proptest::prelude::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +120,79 @@ fn check_buy(
     Ok(Some(trade))
 }
 
+fn exit(pool: Pool, side: Outcome, shares_in: u128, fee_bps: u32) -> Result<Sell, MathError> {
+    sell(pool.book(), pool.reserves, side, shares_in, fee_bps)
+}
+
+fn keeps_product(pool: Pool, side: Outcome, shares_in: u128, gross: u128) -> bool {
+    let selected = pool.reserves.on(side) + shares_in;
+    let other = pool.reserves.on(side.other());
+
+    gross < selected && gross < other && (selected - gross) * (other - gross) >= pool.product()
+}
+
+fn best_gross(pool: Pool, side: Outcome, shares_in: u128) -> u128 {
+    let mut feasible = 0;
+    let mut infeasible = (pool.reserves.on(side) + shares_in).min(pool.reserves.on(side.other()));
+
+    while infeasible - feasible > 1 {
+        let middle = feasible + (infeasible - feasible) / 2;
+
+        if keeps_product(pool, side, shares_in, middle) {
+            feasible = middle;
+        } else {
+            infeasible = middle;
+        }
+    }
+
+    feasible
+}
+
+fn check_sell(
+    pool: Pool,
+    side: Outcome,
+    shares_in: u128,
+    fee_bps: u32,
+) -> Result<Option<Sell>, TestCaseError> {
+    let result = exit(pool, side, shares_in, fee_bps);
+
+    if shares_in > pool.backing - pool.reserves.on(side) {
+        prop_assert_eq!(result, Err(MathError::InsufficientPosition));
+
+        return Ok(None);
+    }
+
+    let gross = best_gross(pool, side, shares_in);
+
+    if net_of(gross, fee_bps) == 0 {
+        prop_assert_eq!(result, Err(MathError::DustTrade));
+
+        return Ok(None);
+    }
+
+    let trade = result.map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
+
+    prop_assert_eq!(trade.gross, gross);
+    prop_assert!(!keeps_product(pool, side, shares_in, gross + 1));
+    prop_assert_eq!(trade.usdc_out, net_of(gross, fee_bps));
+    prop_assert_eq!(trade.fee, gross - trade.usdc_out);
+    prop_assert_eq!(
+        trade.reserves.on(side),
+        pool.reserves.on(side) + shares_in - gross
+    );
+    prop_assert_eq!(
+        trade.reserves.on(side.other()),
+        pool.reserves.on(side.other()) - gross
+    );
+    prop_assert_eq!(trade.book, covered(pool.backing - gross));
+
+    Ok(Some(trade))
+}
+
+fn shares_of(outside: u128, pick: u128) -> u128 {
+    1 + pick % (outside + 1)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(5_000))]
 
@@ -148,6 +221,94 @@ proptest! {
 
         if let (Some(smaller), Some(larger)) = (smaller, larger) {
             prop_assert!(smaller.shares_out <= larger.shares_out);
+        }
+    }
+
+    #[test]
+    fn a_sell_pays_the_most_sets_the_reserve_product_allows(
+        pool in pool(),
+        side in outcome(),
+        first in any::<u128>(),
+        second in any::<u128>(),
+        fee_bps in rate(),
+    ) {
+        let outside = pool.backing - pool.reserves.on(side);
+        let (first, second) = (shares_of(outside, first), shares_of(outside, second));
+        let smaller = check_sell(pool, side, first.min(second), fee_bps)?;
+        let larger = check_sell(pool, side, first.max(second), fee_bps)?;
+
+        if let (Some(smaller), Some(larger)) = (smaller, larger) {
+            prop_assert!(smaller.usdc_out <= larger.usdc_out);
+        }
+    }
+
+    #[test]
+    fn selling_straight_after_buying_never_profits(
+        pool in pool(),
+        side in outcome(),
+        usdc_in in size(),
+        fee_bps in rate(),
+    ) {
+        if let Some(bought) = check_buy(pool, side, usdc_in, fee_bps)? {
+            let after = Pool {
+                backing: bought.book.backing,
+                reserves: bought.reserves,
+            };
+
+            if let Some(sold) = check_sell(after, side, bought.shares_out, fee_bps)? {
+                prop_assert!(sold.gross <= bought.net);
+                prop_assert!(sold.usdc_out <= usdc_in);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_small_sell_pays_the_largest_feasible_amount() {
+    for backing in 1..=12_u128 {
+        for yes in 1..=backing {
+            for no in 1..=backing {
+                let pool = Pool::new(backing, yes, no);
+
+                for shares_in in 1..=backing - yes {
+                    let best = (0..=backing)
+                        .filter(|gross| keeps_product(pool, Outcome::Yes, shares_in, *gross))
+                        .max()
+                        .unwrap();
+                    let expected = if best == 0 {
+                        Err(MathError::DustTrade)
+                    } else {
+                        Ok(best)
+                    };
+
+                    assert_eq!(
+                        exit(pool, Outcome::Yes, shares_in, 0).map(|trade| trade.gross),
+                        expected,
+                        "{pool:?} {shares_in}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sell_roots_are_exact_on_and_beside_perfect_squares() {
+    for half in [4, MAX_SUPPLY / 8] {
+        let cases = [
+            ("a perfect square", 2 * half, 2 * half, 3 * half, half),
+            ("one above a square", 1, half, 3 * half - 2, half - 1),
+            ("one below a square", 1, half, 3 * half - 1, half - 1),
+        ];
+
+        for (case, yes, no, shares_in, gross) in cases {
+            let pool = Pool::new(yes + shares_in, yes, no);
+
+            assert_eq!(
+                exit(pool, Outcome::Yes, shares_in, 0).map(|trade| trade.gross),
+                Ok(gross),
+                "{case} {half}"
+            );
         }
     }
 }
