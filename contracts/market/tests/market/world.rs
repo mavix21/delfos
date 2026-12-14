@@ -122,6 +122,21 @@ impl World {
         self.env.set_auths(&[self.entry(signer, authorized)]);
     }
 
+    pub fn impersonate(
+        &self,
+        signer: &Signer,
+        owner: &Address,
+        authorized: xdr::SorobanAuthorizedInvocation,
+    ) {
+        let mut entry = self.entry(signer, authorized);
+
+        if let xdr::SorobanCredentials::Address(credentials) = &mut entry.credentials {
+            credentials.address = owner.into();
+        }
+
+        self.env.set_auths(&[entry]);
+    }
+
     pub fn unsigned(&self) {
         self.env.set_auths(&[]);
     }
