@@ -13,7 +13,7 @@ pub struct Book {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub enum Resolution {
     Yes,
     No,
     Void,
@@ -86,11 +86,11 @@ pub fn retire(book: Book, holding: Shares, amount: u128) -> Result<(Book, Shares
     Ok((book, holding))
 }
 
-pub fn payout(holding: Shares, outcome: Outcome) -> Result<u128, MathError> {
-    match outcome {
-        Outcome::Yes => Ok(holding.yes),
-        Outcome::No => Ok(holding.no),
-        Outcome::Void => holding
+pub fn payout(holding: Shares, resolution: Resolution) -> Result<u128, MathError> {
+    match resolution {
+        Resolution::Yes => Ok(holding.yes),
+        Resolution::No => Ok(holding.no),
+        Resolution::Void => holding
             .yes
             .checked_add(holding.no)
             .and_then(|sum| sum.checked_div(2))
@@ -98,12 +98,16 @@ pub fn payout(holding: Shares, outcome: Outcome) -> Result<u128, MathError> {
     }
 }
 
-pub fn redeem(book: Book, holding: Shares, outcome: Outcome) -> Result<(Book, u128), MathError> {
+pub fn redeem(
+    book: Book,
+    holding: Shares,
+    resolution: Resolution,
+) -> Result<(Book, u128), MathError> {
     if holding == Shares::default() {
         return Err(MathError::EmptyPosition);
     }
 
-    let paid = payout(holding, outcome)?;
+    let paid = payout(holding, resolution)?;
     let book = Book {
         supply: Shares {
             yes: shrink(book.supply.yes, holding.yes)?,
@@ -119,13 +123,13 @@ pub fn covers_open_claims(book: Book) -> bool {
     book.supply.yes == book.backing && book.supply.no == book.backing
 }
 
-pub fn covers_final_claims(book: Book, outcome: Outcome) -> bool {
+pub fn covers_final_claims(book: Book, resolution: Resolution) -> bool {
     let Shares { yes, no } = book.supply;
 
-    match outcome {
-        Outcome::Yes => yes <= book.backing,
-        Outcome::No => no <= book.backing,
-        Outcome::Void => yes
+    match resolution {
+        Resolution::Yes => yes <= book.backing,
+        Resolution::No => no <= book.backing,
+        Resolution::Void => yes
             .checked_add(no)
             .zip(book.backing.checked_mul(2))
             .is_some_and(|(owed, held)| owed <= held),

@@ -41,6 +41,9 @@ _Avoid_: Settlement, which refers to a transaction reaching the ledger.
 
 **Arbiter**: The party named in a market's rules who decides a dispute.
 
+**Finality**: Whether a market has its final Resolution yet: open, or final with that resolution. A market never returns to open.
+_Avoid_: Settlement, status.
+
 **Void**: A resolution in which neither outcome wins and each share pays its predefined part, ½ for a binary market.
 _Avoid_: Cancel, refund.
 
