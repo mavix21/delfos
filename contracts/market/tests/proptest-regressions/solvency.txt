@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4abe2c97e5e955f50cffe34bf3c684ff20773618275a3bb7f590e473faa70189 # shrinks to operations = [Split { owner: 0, amount: 1 }, Wait { until: 1800000299 }, Wait { until: 1800000300 }, Resolve { result: Yes }, RedeemFor { owner: 0 }, RedeemFor { owner: 1 }, RedeemFor { owner: 2 }]

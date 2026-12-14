@@ -1,4 +1,3 @@
-use market::State;
 use soroban_sdk::{Address, IntoVal};
 
 use crate::fixture::register_market;
@@ -19,6 +18,7 @@ fn split_needs_a_signature_for_exactly_this_deposit() {
     let alice = world.funded(1, 100);
     let bob = world.funded(2, 100);
     let other = register_market(&world.env, None, &world.provider.address);
+    let before = world.client().state();
 
     for forgery in [
         Forgery::Amount,
@@ -46,7 +46,7 @@ fn split_needs_a_signature_for_exactly_this_deposit() {
             Err(Failure::Host),
             "{forgery:?}"
         );
-        assert_eq!(world.client().state(), State::default(), "{forgery:?}");
+        assert_eq!(world.client().state(), before, "{forgery:?}");
         assert_eq!(world.balance(&alice.address), 100, "{forgery:?}");
     }
 }
@@ -94,5 +94,5 @@ fn a_consumed_signature_cannot_split_twice() {
         outcome(world.client().try_split(&alice.address, &10)),
         Err(Failure::Host)
     );
-    assert_eq!(world.client().state().backing, 10);
+    assert_eq!(world.client().state().backing, 110);
 }

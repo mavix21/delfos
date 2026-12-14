@@ -12,10 +12,11 @@ pub(crate) fn split(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
 
     guards::require_open(env, &config, &state)?;
 
+    let reserves = guards::funded(storage::pool(env)?)?;
     let sets = guards::positive(amount)?;
     let holding = storage::position(env, &owner).into();
     let (book, holding) = math::issue(state.book(), holding, sets)?;
-    let balance = collateral::require_backed(env, &config.usdc, state.backing)?;
+    let balance = collateral::require_backed(env, &config.usdc, state.backing, reserves.fees)?;
 
     collateral::collect(env, &config.usdc, &owner, amount, balance)?;
 
@@ -40,10 +41,11 @@ pub(crate) fn merge(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
 
     guards::require_open(env, &config, &state)?;
 
+    let reserves = guards::funded(storage::pool(env)?)?;
     let sets = guards::positive(amount)?;
     let holding = storage::position(env, &owner).into();
     let (book, holding) = math::retire(state.book(), holding, sets)?;
-    let balance = collateral::require_backed(env, &config.usdc, state.backing)?;
+    let balance = collateral::require_backed(env, &config.usdc, state.backing, reserves.fees)?;
 
     if !math::covers_open_claims(book) {
         return Err(MarketError::Invariant);

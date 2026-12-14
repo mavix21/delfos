@@ -2,6 +2,7 @@ mod authorization;
 mod constructor;
 mod fixture;
 mod journal;
+mod liquidity;
 mod merge;
 mod payout;
 mod pricing;

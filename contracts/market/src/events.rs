@@ -13,6 +13,25 @@ pub struct Created {
 }
 
 #[contractevent]
+pub struct Seeded {
+    #[topic]
+    pub provider: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct PoolRedeemed {
+    #[topic]
+    pub provider: Address,
+    pub yes: u128,
+    pub no: u128,
+    pub result: Resolution,
+    pub payout: u128,
+    pub fees: u128,
+    pub paid: i128,
+}
+
+#[contractevent]
 pub struct Split {
     #[topic]
     pub owner: Address,
@@ -80,4 +99,8 @@ pub(crate) fn redeemed(
         paid,
     }
     .publish(env);
+}
+
+pub(crate) fn seeded(env: &Env, provider: Address, amount: i128) {
+    Seeded { provider, amount }.publish(env);
 }

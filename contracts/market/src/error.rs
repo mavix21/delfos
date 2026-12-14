@@ -18,7 +18,10 @@ pub enum MarketError {
     EmptyPosition = 109,
     Arithmetic = 110,
     Invariant = 111,
+    Unseeded = 112,
+    AlreadySeeded = 113,
     DustTrade = 114,
+    PoolPaid = 118,
 }
 
 impl From<MathError> for MarketError {

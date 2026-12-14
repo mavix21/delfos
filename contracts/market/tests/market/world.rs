@@ -1,13 +1,14 @@
 use std::cell::Cell;
 
-use market::{MarketClient, MarketError};
+use market::{MarketClient, MarketError, Resolution};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
 
-use crate::fixture::{deploy_usdc, register_market, testnet};
+use crate::fixture::{deploy_usdc, register_market, testnet, CUTOFF};
 use crate::signing::{invocation, Signer};
 
 const PROVIDER_SEED: u8 = 100;
+pub const LIQUIDITY: i128 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -41,7 +42,20 @@ impl World {
         Self::in_env(testnet(), None)
     }
 
+    pub fn unseeded() -> Self {
+        Self::deployed(testnet(), None)
+    }
+
     pub fn in_env(env: Env, resolver: Option<Address>) -> Self {
+        let world = Self::deployed(env, resolver);
+
+        world.mint(&world.provider.address, LIQUIDITY);
+        assert_eq!(world.seed(LIQUIDITY), Ok(()));
+
+        world
+    }
+
+    fn deployed(env: Env, resolver: Option<Address>) -> Self {
         let usdc = deploy_usdc(&env);
         let provider = Signer::contract(&env, PROVIDER_SEED);
         let market = register_market(&env, resolver, &provider.address);
@@ -128,6 +142,31 @@ impl World {
             self.transfer_call(&from.address, &self.market, amount),
         );
         TokenClient::new(&self.env, &self.usdc).transfer(&from.address, &self.market, &amount);
+    }
+
+    pub fn seed_call(&self, amount: i128) -> xdr::SorobanAuthorizedInvocation {
+        let args = (amount,).into_val(&self.env);
+        let transfer = self.transfer_call(&self.provider.address, &self.market, amount.max(0));
+
+        self.call(&self.market, "seed", args, std::vec![transfer])
+    }
+
+    pub fn seed(&self, amount: i128) -> Result<(), Failure> {
+        self.sign(&self.provider, self.seed_call(amount));
+
+        outcome(self.client().try_seed(&amount))
+    }
+
+    pub fn redeem_pool(&self) -> Result<i128, Failure> {
+        self.unsigned();
+
+        outcome(self.client().try_redeem_pool())
+    }
+
+    pub fn resolve_void(&self) {
+        soroban_sdk::testutils::Ledger::set_timestamp(&self.env.ledger(), CUTOFF);
+        self.unsigned();
+        self.client().resolve(&Resolution::Void);
     }
 
     pub fn split_call(&self, owner: &Address, amount: i128) -> xdr::SorobanAuthorizedInvocation {
