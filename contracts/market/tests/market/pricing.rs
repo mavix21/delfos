@@ -114,7 +114,7 @@ fn check_buy(
     prop_assert!((kept - 1) * (other + net) < pool.product());
     prop_assert_eq!(trade.reserves.on(side), kept);
     prop_assert_eq!(trade.reserves.on(side.other()), other + net);
-    prop_assert_eq!(trade.book, Pool::new(pool.backing + net, 0, 0).book());
+    prop_assert_eq!(trade.book, covered(pool.backing + net));
     prop_assert!(kept <= trade.book.backing && other + net <= trade.book.backing);
 
     Ok(Some(trade))
