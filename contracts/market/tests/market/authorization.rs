@@ -1,6 +1,6 @@
 use soroban_sdk::{Address, IntoVal};
 
-use crate::fixture::register_market;
+use crate::fixture::{register_market, FEE_BPS};
 use crate::world::{outcome, Failure, World};
 
 #[derive(Clone, Copy, Debug)]
@@ -17,7 +17,7 @@ fn split_needs_a_signature_for_exactly_this_deposit() {
     let world = World::new();
     let alice = world.funded(1, 100);
     let bob = world.funded(2, 100);
-    let other = register_market(&world.env, None, &world.provider.address);
+    let other = register_market(&world.env, None, &world.provider.address, FEE_BPS);
     let before = world.client().state();
 
     for forgery in [

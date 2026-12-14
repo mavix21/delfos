@@ -16,7 +16,7 @@ fn creates_an_empty_market_with_immutable_config() {
     let usdc = deploy_usdc(&env);
     let resolver = env.register(Deployer, ());
     let provider = Address::generate(&env);
-    let id = register_market(&env, Some(resolver.clone()), &provider);
+    let id = register_market(&env, Some(resolver.clone()), &provider, FEE_BPS);
 
     let created = env.events().all().filter_by_contract(&id);
     let expected = Created {
@@ -176,7 +176,7 @@ fn the_void_only_fixture_announces_its_missing_resolver() {
     let env = testnet();
     let usdc = deploy_usdc(&env);
     let provider = Address::generate(&env);
-    let id = register_market(&env, None, &provider);
+    let id = register_market(&env, None, &provider, FEE_BPS);
     let data: Map<Symbol, Val> = map![
         &env,
         (symbol_short!("cutoff"), CUTOFF.into_val(&env)),

@@ -83,9 +83,14 @@ pub fn rules_hash(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &[7; 32])
 }
 
-pub fn register_market(env: &Env, resolver: Option<Address>, provider: &Address) -> Address {
+pub fn register_market(
+    env: &Env,
+    resolver: Option<Address>,
+    provider: &Address,
+    fee_bps: u32,
+) -> Address {
     env.register(
         Market,
-        (rules_hash(env), CUTOFF, resolver, provider.clone(), FEE_BPS),
+        (rules_hash(env), CUTOFF, resolver, provider.clone(), fee_bps),
     )
 }

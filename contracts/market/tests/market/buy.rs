@@ -2,7 +2,7 @@ use market::{Bought, MarketError, Outcome, Pool, Position, Reserves, MAX_SUPPLY}
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _};
 
-use crate::fixture::{register_market, CUTOFF, NOW, USDC_ISSUER, USDC_SAC};
+use crate::fixture::{register_market, CUTOFF, FEE_BPS, NOW, USDC_ISSUER, USDC_SAC};
 use crate::signing::Signer;
 use crate::world::{outcome, Failure, Order, World};
 
@@ -93,7 +93,7 @@ fn a_buy_needs_a_signature_for_exactly_this_trade() {
     let world = World::new();
     let alice = world.funded(1, 100);
     let bob = world.funded(2, 100);
-    let other = register_market(&world.env, None, &world.provider.address);
+    let other = register_market(&world.env, None, &world.provider.address, FEE_BPS);
     let order = Order::new(Outcome::Yes, 10);
     let before = books(&world, &alice);
 
