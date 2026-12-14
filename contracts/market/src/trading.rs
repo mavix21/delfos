@@ -1,10 +1,27 @@
-use soroban_sdk::Env;
+use soroban_sdk::{Address, Env};
 
 use crate::error::MarketError;
-use crate::types::{BuyQuote, Config, Outcome, Reserves, SellQuote, State};
-use crate::{guards, math, storage};
+use crate::events::Bought;
+use crate::math::{Book, Shares};
+use crate::types::{BuyQuote, Config, Outcome, Pool, Reserves, SellQuote, State};
+use crate::{collateral, guards, math, storage};
 
 const QUOTE_SECONDS: u64 = 30;
+
+struct Limits {
+    size: u128,
+    min_out: u128,
+}
+
+impl Limits {
+    fn require_output(&self, output: u128) -> Result<(), MarketError> {
+        if output < self.min_out {
+            return Err(MarketError::Slippage);
+        }
+
+        Ok(())
+    }
+}
 
 struct OpenPool {
     config: Config,
@@ -48,6 +65,58 @@ impl OpenPool {
         )?)
     }
 
+    fn admit(
+        &self,
+        env: &Env,
+        input: i128,
+        min_out: i128,
+        expires_at: u64,
+    ) -> Result<Limits, MarketError> {
+        let size = guards::positive(input)?;
+        let min_out = guards::positive(min_out)?;
+
+        if expires_at > self.config.cutoff {
+            return Err(MarketError::InvalidExpiry);
+        }
+
+        if env.ledger().timestamp() >= expires_at {
+            return Err(MarketError::ExpiredQuote);
+        }
+
+        Ok(Limits {
+            size: guards::within_cap(size)?,
+            min_out,
+        })
+    }
+
+    fn accrued(&self, fee: u128) -> Result<u128, MarketError> {
+        self.reserves
+            .fees
+            .checked_add(fee)
+            .ok_or(MarketError::Arithmetic)
+    }
+
+    fn require_backed(&self, env: &Env) -> Result<i128, MarketError> {
+        collateral::require_backed(
+            env,
+            &self.config.usdc,
+            self.state.backing,
+            self.reserves.fees,
+        )
+    }
+
+    fn record(&self, env: &Env, book: Book, reserves: Shares, fees: u128) {
+        storage::set_state(env, &self.state.clone().with_book(book));
+        storage::set_pool(
+            env,
+            &Pool::Funded(Reserves {
+                yes: reserves.yes,
+                no: reserves.no,
+                fees,
+            }),
+        );
+    }
+
     fn quote_expiry(&self, env: &Env) -> u64 {
         env.ledger()
             .timestamp()
@@ -88,4 +157,52 @@ pub(crate) fn quote_sell(
         usdc_out: trade.usdc_out,
         expires_at: pool.quote_expiry(env),
     })
+}
+
+pub(crate) fn buy(
+    env: &Env,
+    owner: Address,
+    outcome: Outcome,
+    usdc_in: i128,
+    min_out: i128,
+    expires_at: u64,
+) -> Result<u128, MarketError> {
+    guards::require_eligible_owner(env, &owner)?;
+    owner.require_auth();
+
+    let pool = OpenPool::load(env)?;
+    let limits = pool.admit(env, usdc_in, min_out, expires_at)?;
+    let trade = pool.price_buy(outcome, limits.size)?;
+
+    limits.require_output(trade.shares_out)?;
+
+    let fees = pool.accrued(trade.fee)?;
+
+    collateral::liabilities(trade.book.backing, fees)?;
+
+    let holding: Shares = storage::position(env, &owner).into();
+    let held = holding
+        .on(outcome.into())
+        .checked_add(trade.shares_out)
+        .ok_or(MarketError::Arithmetic)?;
+    let balance = pool.require_backed(env)?;
+
+    collateral::collect(env, &pool.config.usdc, &owner, usdc_in, balance)?;
+
+    pool.record(env, trade.book, trade.reserves, fees);
+    storage::set_position(env, &owner, holding.with(outcome.into(), held).into());
+    storage::extend_instance(env);
+    Bought {
+        owner,
+        outcome,
+        usdc_in,
+        fee: trade.fee,
+        net: trade.net,
+        shares_out: trade.shares_out,
+        yes: trade.reserves.yes,
+        no: trade.reserves.no,
+    }
+    .publish(env);
+
+    Ok(trade.shares_out)
 }

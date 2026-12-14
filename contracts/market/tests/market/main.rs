@@ -1,4 +1,5 @@
 mod authorization;
+mod buy;
 mod constructor;
 mod fixture;
 mod journal;
