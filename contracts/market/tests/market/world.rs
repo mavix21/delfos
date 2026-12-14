@@ -35,11 +35,10 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
-        Self::with_resolver(None)
+        Self::in_env(testnet(), None)
     }
 
-    pub fn with_resolver(resolver: Option<Address>) -> Self {
-        let env = testnet();
+    pub fn in_env(env: Env, resolver: Option<Address>) -> Self {
         let usdc = deploy_usdc(&env);
         let market = register_market(&env, resolver);
         let issuer = Signer::issuer(&env);

@@ -1,6 +1,6 @@
 use soroban_sdk::{contractevent, Address, BytesN, Env};
 
-use crate::types::Config;
+use crate::types::{Config, Resolution};
 
 #[contractevent(sparse = false)]
 pub struct Created {
@@ -24,6 +24,11 @@ pub struct Merge {
     pub amount: i128,
 }
 
+#[contractevent]
+pub struct Resolved {
+    pub result: Resolution,
+}
+
 pub(crate) fn created(env: &Env, config: Config) {
     Created {
         rules_hash: config.rules_hash,
@@ -40,4 +45,8 @@ pub(crate) fn split(env: &Env, owner: Address, amount: i128) {
 
 pub(crate) fn merge(env: &Env, owner: Address, amount: i128) {
     Merge { owner, amount }.publish(env);
+}
+
+pub(crate) fn resolved(env: &Env, result: Resolution) {
+    Resolved { result }.publish(env);
 }
