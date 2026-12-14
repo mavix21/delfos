@@ -173,4 +173,18 @@ impl World {
         );
         StellarAssetClient::new(&self.env, &self.usdc).clawback(holder, &amount);
     }
+
+    pub fn redeem(&self, owner: &Signer) -> Result<i128, Failure> {
+        let args = (owner.address.clone(),).into_val(&self.env);
+
+        self.sign(owner, self.call(&self.market, "redeem", args, std::vec![]));
+
+        outcome(self.client().try_redeem(&owner.address))
+    }
+
+    pub fn redeem_for(&self, owner: &Address) -> Result<i128, Failure> {
+        self.unsigned();
+
+        outcome(self.client().try_redeem_for(owner))
+    }
 }
