@@ -1,6 +1,7 @@
 mod authorization;
 mod constructor;
 mod fixture;
+mod journal;
 mod merge;
 mod payout;
 mod recovery;
@@ -8,5 +9,6 @@ mod redeem;
 mod resolve;
 mod resolver;
 mod signing;
+mod solvency;
 mod split;
 mod world;

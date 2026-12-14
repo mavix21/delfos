@@ -27,23 +27,6 @@ fn voided(deposits: &[i128]) -> (World, std::vec::Vec<Signer>) {
     (world, owners)
 }
 
-fn redeem(world: &World, owner: &Signer) -> Result<i128, Failure> {
-    let args = (owner.address.clone(),).into_val(&world.env);
-
-    world.sign(
-        owner,
-        world.call(&world.market, "redeem", args, std::vec![]),
-    );
-
-    outcome(world.client().try_redeem(&owner.address))
-}
-
-fn redeem_for(world: &World, owner: &Address) -> Result<i128, Failure> {
-    world.unsigned();
-
-    outcome(world.client().try_redeem_for(owner))
-}
-
 fn empty() -> Failure {
     Failure::Market(MarketError::EmptyPosition)
 }
@@ -57,7 +40,7 @@ fn both_routes_pay_the_owner_and_burn_the_whole_position() {
 
     world.env.ledger().set_timestamp(u64::MAX);
 
-    assert_eq!(redeem_for(&world, &bob.address), Ok(70));
+    assert_eq!(world.redeem_for(&bob.address), Ok(70));
 
     let events = world.env.events().all().filter_by_contract(&world.market);
     let expected = Redeemed {
@@ -72,7 +55,7 @@ fn both_routes_pay_the_owner_and_burn_the_whole_position() {
         events,
         std::vec![expected.to_xdr(&world.env, &world.market)]
     );
-    assert_eq!(redeem(&world, alice), Ok(30));
+    assert_eq!(world.redeem(alice), Ok(30));
     assert_eq!(world.balance(&alice.address), 30);
     assert_eq!(world.balance(&bob.address), 70);
     assert_eq!(world.balance(&world.market), 0);
@@ -90,10 +73,10 @@ fn a_position_is_claimed_once_by_whichever_route_comes_first() {
         panic!("two owners")
     };
 
-    assert_eq!(redeem(&world, alice), Ok(30));
-    assert_eq!(redeem_for(&world, &alice.address), Err(empty()));
-    assert_eq!(redeem_for(&world, &bob.address), Ok(70));
-    assert_eq!(redeem(&world, bob), Err(empty()));
+    assert_eq!(world.redeem(alice), Ok(30));
+    assert_eq!(world.redeem_for(&alice.address), Err(empty()));
+    assert_eq!(world.redeem_for(&bob.address), Ok(70));
+    assert_eq!(world.redeem(bob), Err(empty()));
     assert_eq!(world.balance(&alice.address), 30);
     assert_eq!(world.balance(&bob.address), 70);
 }
@@ -106,11 +89,11 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
 
     assert_eq!(world.split(&alice, 10), Ok(()));
     assert_eq!(
-        redeem(&world, &alice),
+        world.redeem(&alice),
         Err(Failure::Market(MarketError::Unresolved))
     );
     assert_eq!(
-        redeem_for(&world, &alice.address),
+        world.redeem_for(&alice.address),
         Err(Failure::Market(MarketError::Unresolved))
     );
 
@@ -126,7 +109,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
         outcome(world.client().try_redeem(&alice.address)),
         Err(Failure::Host)
     );
-    assert_eq!(redeem_for(&world, &bob.address), Err(empty()));
+    assert_eq!(world.redeem_for(&bob.address), Err(empty()));
     assert_eq!(
         world.client().position(&alice.address),
         Position { yes: 10, no: 10 }
@@ -142,7 +125,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
         world.unsigned();
 
         assert_eq!(outcome(world.client().try_redeem(&owner)), invalid);
-        assert_eq!(redeem_for(&world, &owner), invalid);
+        assert_eq!(world.redeem_for(&owner), invalid);
     }
 }
 
@@ -155,20 +138,17 @@ fn a_blocked_payout_keeps_the_claim_until_it_can_be_paid() {
 
     world.set_authorized(&alice.address, false);
 
-    assert_eq!(
-        redeem_for(&world, &alice.address),
-        Err(Failure::Contract(11))
-    );
+    assert_eq!(world.redeem_for(&alice.address), Err(Failure::Contract(11)));
     assert_eq!(
         world.client().position(&alice.address),
         Position { yes: 30, no: 30 }
     );
     assert_eq!(world.client().state().backing, 100);
-    assert_eq!(redeem_for(&world, &bob.address), Ok(70));
+    assert_eq!(world.redeem_for(&bob.address), Ok(70));
 
     world.set_authorized(&alice.address, true);
 
-    assert_eq!(redeem_for(&world, &alice.address), Ok(30));
+    assert_eq!(world.redeem_for(&alice.address), Ok(30));
 }
 
 #[test]
@@ -181,7 +161,7 @@ fn a_custody_shortfall_keeps_every_claim_until_topped_up() {
     world.claw_back(&world.market, 1);
 
     assert_eq!(
-        redeem_for(&world, &alice.address),
+        world.redeem_for(&alice.address),
         Err(Failure::Market(MarketError::Invariant))
     );
     assert_eq!(
@@ -191,7 +171,7 @@ fn a_custody_shortfall_keeps_every_claim_until_topped_up() {
 
     world.mint(&world.market, 1);
 
-    assert_eq!(redeem_for(&world, &alice.address), Ok(30));
+    assert_eq!(world.redeem_for(&alice.address), Ok(30));
     assert_eq!(
         world.client().state(),
         State {
@@ -217,7 +197,7 @@ fn redemption_refreshes_the_market_lifetime() {
         ledger.sequence_number += max_ttl / 2 + 1;
     });
 
-    assert_eq!(redeem_for(&world, &alice.address), Ok(30));
+    assert_eq!(world.redeem_for(&alice.address), Ok(30));
 
     world.env.as_contract(&world.market, || {
         assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
