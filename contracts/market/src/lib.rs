@@ -15,8 +15,8 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 
 pub use error::MarketError;
 pub use events::{Created, Merge, Redeemed, Resolved, Split};
-pub use math::MAX_SUPPLY;
-pub use types::{Config, Finality, Position, Resolution, State};
+pub use math::{MAX_FEE_BPS, MAX_SUPPLY};
+pub use types::{Config, Finality, Pool, Position, Reserves, Resolution, State};
 
 #[contract]
 pub struct Market;
@@ -28,6 +28,8 @@ impl Market {
         rules_hash: BytesN<32>,
         cutoff: u64,
         resolver: Option<Address>,
+        provider: Address,
+        fee_bps: u32,
     ) -> Result<(), MarketError> {
         let usdc = collateral::pinned_usdc(&env)?;
         let resolver_is_usable = resolver.as_ref().is_none_or(|resolver| {
@@ -38,6 +40,8 @@ impl Market {
         if cutoff <= env.ledger().timestamp()
             || rules_hash.to_array() == [0; 32]
             || !resolver_is_usable
+            || guards::require_eligible_owner(&env, &provider).is_err()
+            || fee_bps > math::MAX_FEE_BPS
         {
             return Err(MarketError::InvalidConfig);
         }
@@ -47,10 +51,13 @@ impl Market {
             cutoff,
             resolver,
             usdc,
+            provider,
+            fee_bps,
         };
 
         storage::set_config(&env, &config);
         storage::set_state(&env, &State::default());
+        storage::set_pool(&env, &Pool::Empty);
         storage::extend_instance(&env);
         events::created(&env, config);
 
@@ -86,6 +93,10 @@ impl Market {
 
     pub fn state(env: Env) -> Result<State, MarketError> {
         storage::state(&env)
+    }
+
+    pub fn pool(env: Env) -> Result<Pool, MarketError> {
+        storage::pool(&env)
     }
 
     pub fn position(env: Env, owner: Address) -> Position {

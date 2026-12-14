@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 
-export const TESTNET_USDC_ASSET =
-  "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const TESTNET_USDC_ISSUER =
+  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+export const TESTNET_USDC_ASSET = `USDC:${TESTNET_USDC_ISSUER}`;
 
 export const TESTNET_FLAGS = [
   "--rpc-url",
@@ -32,7 +34,22 @@ export const SignerAlias = Schema.String.check(
 
 export type SignerAlias = typeof SignerAlias.Type;
 
+const CUSTODY_ADDRESSES = new Set<string>([TESTNET_USDC, TESTNET_USDC_ISSUER]);
+
+export const ProviderAddress = Schema.String.check(
+  Schema.isPattern(/^[CG][A-Z2-7]{55}$/),
+  Schema.makeFilter((address: string) => !CUSTODY_ADDRESSES.has(address)),
+).pipe(Schema.brand("ProviderAddress"));
+
+export type ProviderAddress = typeof ProviderAddress.Type;
+
 const Cutoff = Schema.Int.check(Schema.isGreaterThan(0));
+
+const FeeBps = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 }));
+
+const FeeBpsArgument = Schema.String.check(
+  Schema.isPattern(/^[0-9]{1,3}$/),
+).pipe(Schema.decodeTo(Schema.FiniteFromString.pipe(Schema.decodeTo(FeeBps))));
 
 export const ReleaseRequest = Schema.Struct({
   mode: Schema.Literals(["create", "verify"]),
@@ -40,6 +57,8 @@ export const ReleaseRequest = Schema.Struct({
   rules: Schema.NonEmptyString,
   cutoff: Schema.FiniteFromString.pipe(Schema.decodeTo(Cutoff)),
   salt: Digest,
+  provider: ProviderAddress,
+  fee_bps: FeeBpsArgument,
 });
 
 export type ReleaseRequest = typeof ReleaseRequest.Type;
@@ -59,6 +78,8 @@ export const MarketConfig = Schema.fromJsonString(
     cutoff: Cutoff,
     resolver: Schema.NullOr(ContractId),
     usdc: ContractId,
+    provider: ProviderAddress,
+    fee_bps: FeeBps,
   }),
 );
 
@@ -66,6 +87,8 @@ export const Manifest = Schema.Struct({
   network: Schema.Literal("testnet"),
   market: ContractId,
   usdc: ContractId,
+  provider: ProviderAddress,
+  fee_bps: FeeBps,
   resolver: Schema.Null,
   wasm_sha256: Digest,
   rules_hash: Digest,

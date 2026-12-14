@@ -1,7 +1,7 @@
 use soroban_sdk::{Address, Env};
 
 use crate::error::MarketError;
-use crate::types::{Config, DataKey, Position, State};
+use crate::types::{Config, DataKey, Pool, Position, State};
 
 pub(crate) fn config(env: &Env) -> Result<Config, MarketError> {
     env.storage()
@@ -23,6 +23,17 @@ pub(crate) fn state(env: &Env) -> Result<State, MarketError> {
 
 pub(crate) fn set_state(env: &Env, state: &State) {
     env.storage().instance().set(&DataKey::State, state);
+}
+
+pub(crate) fn pool(env: &Env) -> Result<Pool, MarketError> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Pool)
+        .ok_or(MarketError::Invariant)
+}
+
+pub(crate) fn set_pool(env: &Env, pool: &Pool) {
+    env.storage().instance().set(&DataKey::Pool, pool);
 }
 
 pub(crate) fn position(env: &Env, owner: &Address) -> Position {

@@ -1,5 +1,6 @@
 pub const MAX_SUPPLY: u128 = 1 << 60;
 pub const BPS: u128 = 10_000;
+pub const MAX_FEE_BPS: u32 = 500;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shares {

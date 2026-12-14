@@ -9,6 +9,8 @@ pub struct Config {
     pub cutoff: u64,
     pub resolver: Option<Address>,
     pub usdc: Address,
+    pub provider: Address,
+    pub fee_bps: u32,
 }
 
 #[contracttype]
@@ -44,10 +46,28 @@ pub struct Position {
 }
 
 #[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reserves {
+    pub yes: u128,
+    pub no: u128,
+    pub fees: u128,
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pool {
+    #[default]
+    Empty,
+    Funded(Reserves),
+    Paid,
+}
+
+#[contracttype]
 #[derive(Clone)]
 pub(crate) enum DataKey {
     Config,
     State,
+    Pool,
     Position(Address),
 }
 

@@ -7,6 +7,8 @@ use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
 use crate::fixture::{deploy_usdc, register_market, testnet};
 use crate::signing::{invocation, Signer};
 
+const PROVIDER_SEED: u8 = 100;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Market(MarketError),
@@ -30,6 +32,7 @@ pub struct World {
     pub usdc: Address,
     pub market: Address,
     pub issuer: Signer,
+    pub provider: Signer,
     nonce: Cell<i64>,
 }
 
@@ -40,7 +43,8 @@ impl World {
 
     pub fn in_env(env: Env, resolver: Option<Address>) -> Self {
         let usdc = deploy_usdc(&env);
-        let market = register_market(&env, resolver);
+        let provider = Signer::contract(&env, PROVIDER_SEED);
+        let market = register_market(&env, resolver, &provider.address);
         let issuer = Signer::issuer(&env);
 
         Self {
@@ -48,6 +52,7 @@ impl World {
             usdc,
             market,
             issuer,
+            provider,
             nonce: Cell::new(0),
         }
     }
