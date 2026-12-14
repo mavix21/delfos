@@ -1,8 +1,5 @@
 import { Schema } from "effect";
 
-export const TESTNET_USDC =
-  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-
 export const TESTNET_USDC_ASSET =
   "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
@@ -15,15 +12,31 @@ export const TESTNET_FLAGS = [
 
 export const ContractId = Schema.String.check(
   Schema.isPattern(/^C[A-Z2-7]{55}$/),
+).pipe(Schema.brand("ContractId"));
+
+export type ContractId = typeof ContractId.Type;
+
+export const Digest = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}$/),
+).pipe(Schema.brand("Digest"));
+
+export type Digest = typeof Digest.Type;
+
+export const TESTNET_USDC = ContractId.make(
+  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
 );
 
-const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export const SignerAlias = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/),
+).pipe(Schema.brand("SignerAlias"));
+
+export type SignerAlias = typeof SignerAlias.Type;
 
 const Cutoff = Schema.Int.check(Schema.isGreaterThan(0));
 
 export const ReleaseRequest = Schema.Struct({
   mode: Schema.Literals(["create", "verify"]),
-  source: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,32}$/)),
+  source: SignerAlias,
   rules: Schema.NonEmptyString,
   cutoff: Schema.FiniteFromString.pipe(Schema.decodeTo(Cutoff)),
   salt: Digest,

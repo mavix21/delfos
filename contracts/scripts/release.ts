@@ -13,7 +13,7 @@ import {
 } from "./release-errors.ts";
 import {
   publish,
-  readRelative,
+  readBytes,
   sha256,
   temporaryDirectory,
 } from "./release-files.ts";
@@ -25,12 +25,14 @@ import {
   TESTNET_FLAGS,
   TESTNET_USDC,
   TESTNET_USDC_ASSET,
+  type Digest,
   type ReleaseRequest,
+  type SignerAlias,
 } from "./release-schema.ts";
 import { StellarCli } from "./stellar-cli.ts";
 
 const readRules = Effect.fn("readRules")(function* (request: ReleaseRequest) {
-  const bytes = yield* readRelative(request.rules);
+  const bytes = yield* readBytes(request.rules);
 
   const rules = yield* Schema.decodeEffect(FixtureRules, {
     onExcessProperty: "error",
@@ -67,8 +69,8 @@ const deriveId = Effect.fn("deriveId")(function* (args: ReadonlyArray<string>) {
 
 const create = Effect.fn("create")(function* (
   request: ReleaseRequest,
-  market: string,
-  rulesHash: string,
+  market: ContractId,
+  rulesHash: Digest,
 ) {
   const stellar = yield* StellarCli;
   const unconfirmed = new DeploymentUnconfirmed({ market });
@@ -98,8 +100,8 @@ const create = Effect.fn("create")(function* (
 });
 
 const readDeployment = Effect.fn("readDeployment")(function* (
-  source: string,
-  market: string,
+  source: SignerAlias,
+  market: ContractId,
 ) {
   const stellar = yield* StellarCli;
   const downloaded = join(yield* temporaryDirectory, "market.wasm");
@@ -114,7 +116,7 @@ const readDeployment = Effect.fn("readDeployment")(function* (
     ...TESTNET_FLAGS,
   ]);
 
-  const wasm = yield* readRelative(downloaded);
+  const wasm = yield* readBytes(downloaded);
 
   const output = yield* stellar.run([
     "contract",
@@ -148,7 +150,7 @@ export const release = Effect.fn("release")(function* (
 
   yield* lockedBuild;
 
-  const wasmHash = sha256(yield* readRelative("dist/market.wasm"));
+  const wasmHash = sha256(yield* readBytes("dist/market.wasm"));
   const rulesHash = sha256(rules);
   const asset = yield* deriveId(["asset", "--asset", TESTNET_USDC_ASSET]);
 

@@ -269,6 +269,10 @@ describe("testnet release", () => {
       "a secret key as signer",
       [...argumentsFor("create"), "--source", `S${"A".repeat(55)}`],
     ],
+    [
+      "a signer that reads as a flag",
+      [...argumentsFor("create"), "--source=-h"],
+    ],
     ["a short salt", [...argumentsFor("create"), "--salt", "ab"]],
     ["an unknown mode", argumentsFor("replace")],
   ];
