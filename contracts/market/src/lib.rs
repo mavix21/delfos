@@ -16,7 +16,7 @@ mod types;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 
 pub use error::MarketError;
-pub use events::{Bought, Created, Merge, PoolRedeemed, Redeemed, Resolved, Seeded, Split};
+pub use events::{Bought, Created, Merge, PoolRedeemed, Redeemed, Resolved, Seeded, Sold, Split};
 pub use math::{MAX_FEE_BPS, MAX_SUPPLY};
 pub use types::{
     BuyQuote, Config, Finality, Outcome, Pool, Position, Reserves, Resolution, SellQuote, State,
@@ -97,6 +97,17 @@ impl Market {
         expires_at: u64,
     ) -> Result<u128, MarketError> {
         trading::buy(&env, owner, outcome, usdc_in, min_out, expires_at)
+    }
+
+    pub fn sell(
+        env: Env,
+        owner: Address,
+        outcome: Outcome,
+        shares_in: i128,
+        min_out: i128,
+        expires_at: u64,
+    ) -> Result<i128, MarketError> {
+        trading::sell(&env, owner, outcome, shares_in, min_out, expires_at)
     }
 
     pub fn split(env: Env, owner: Address, amount: i128) -> Result<(), MarketError> {

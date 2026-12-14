@@ -45,6 +45,19 @@ pub struct Bought {
 }
 
 #[contractevent]
+pub struct Sold {
+    #[topic]
+    pub owner: Address,
+    pub outcome: Outcome,
+    pub shares_in: i128,
+    pub gross: u128,
+    pub fee: u128,
+    pub usdc_out: u128,
+    pub yes: u128,
+    pub no: u128,
+}
+
+#[contractevent]
 pub struct Split {
     #[topic]
     pub owner: Address,

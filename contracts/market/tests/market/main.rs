@@ -11,6 +11,7 @@ mod recovery;
 mod redeem;
 mod resolve;
 mod resolver;
+mod sell;
 mod signing;
 mod solvency;
 mod split;

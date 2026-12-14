@@ -247,6 +247,35 @@ impl World {
         ))
     }
 
+    pub fn sell_call(&self, owner: &Address, order: Order) -> xdr::SorobanAuthorizedInvocation {
+        let args = (
+            owner.clone(),
+            order.side,
+            order.size,
+            order.min_out,
+            order.expires_at,
+        )
+            .into_val(&self.env);
+
+        self.call(&self.market, "sell", args, std::vec![])
+    }
+
+    pub fn sell(&self, owner: &Signer, order: Order) -> Result<i128, Failure> {
+        self.sign(owner, self.sell_call(&owner.address, order));
+
+        self.submit_sell(&owner.address, order)
+    }
+
+    pub fn submit_sell(&self, owner: &Address, order: Order) -> Result<i128, Failure> {
+        outcome(self.client().try_sell(
+            owner,
+            &order.side,
+            &order.size,
+            &order.min_out,
+            &order.expires_at,
+        ))
+    }
+
     pub fn set_authorized(&self, holder: &Address, authorized: bool) {
         let args = (holder.clone(), authorized).into_val(&self.env);
 
