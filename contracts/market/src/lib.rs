@@ -5,6 +5,7 @@ mod error;
 mod events;
 mod guards;
 pub mod math;
+mod redemption;
 mod resolution;
 mod sets;
 mod storage;
@@ -13,7 +14,7 @@ mod types;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 
 pub use error::MarketError;
-pub use events::{Created, Merge, Resolved, Split};
+pub use events::{Created, Merge, Redeemed, Resolved, Split};
 pub use math::MAX_SUPPLY;
 pub use types::{Config, Finality, Position, Resolution, State};
 
@@ -66,6 +67,17 @@ impl Market {
 
     pub fn resolve(env: Env, result: Resolution) -> Result<(), MarketError> {
         resolution::resolve(&env, result)
+    }
+
+    pub fn redeem(env: Env, owner: Address) -> Result<i128, MarketError> {
+        guards::require_eligible_owner(&env, &owner)?;
+        owner.require_auth();
+        redemption::redeem(&env, owner)
+    }
+
+    pub fn redeem_for(env: Env, owner: Address) -> Result<i128, MarketError> {
+        guards::require_eligible_owner(&env, &owner)?;
+        redemption::redeem(&env, owner)
     }
 
     pub fn config(env: Env) -> Result<Config, MarketError> {

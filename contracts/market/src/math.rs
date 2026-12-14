@@ -23,6 +23,7 @@ pub enum Outcome {
 pub enum MathError {
     SupplyLimit,
     InsufficientPosition,
+    EmptyPosition,
     Arithmetic,
     Invariant,
 }
@@ -83,6 +84,35 @@ pub fn retire(book: Book, holding: Shares, amount: u128) -> Result<(Book, Shares
     };
 
     Ok((book, holding))
+}
+
+pub fn payout(holding: Shares, outcome: Outcome) -> Result<u128, MathError> {
+    match outcome {
+        Outcome::Yes => Ok(holding.yes),
+        Outcome::No => Ok(holding.no),
+        Outcome::Void => holding
+            .yes
+            .checked_add(holding.no)
+            .and_then(|sum| sum.checked_div(2))
+            .ok_or(MathError::Arithmetic),
+    }
+}
+
+pub fn redeem(book: Book, holding: Shares, outcome: Outcome) -> Result<(Book, u128), MathError> {
+    if holding == Shares::default() {
+        return Err(MathError::EmptyPosition);
+    }
+
+    let paid = payout(holding, outcome)?;
+    let book = Book {
+        supply: Shares {
+            yes: shrink(book.supply.yes, holding.yes)?,
+            no: shrink(book.supply.no, holding.no)?,
+        },
+        backing: shrink(book.backing, paid)?,
+    };
+
+    Ok((book, paid))
 }
 
 pub fn covers_open_claims(book: Book) -> bool {

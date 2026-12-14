@@ -2,6 +2,8 @@ mod authorization;
 mod constructor;
 mod fixture;
 mod merge;
+mod payout;
+mod redeem;
 mod resolve;
 mod resolver;
 mod signing;
