@@ -137,7 +137,7 @@ fn a_deposit_that_would_overflow_the_custody_balance_is_refused() {
 }
 
 #[test]
-fn a_custody_shortfall_refuses_new_sets_until_topped_up() {
+fn a_custody_shortfall_refuses_split_and_merge_until_topped_up() {
     let world = World::new();
     let alice = world.funded(1, 100);
 
@@ -145,16 +145,18 @@ fn a_custody_shortfall_refuses_new_sets_until_topped_up() {
 
     world.claw_back(&world.market, 1);
 
-    assert_eq!(
-        world.split(&alice, 5),
-        Err(Failure::Market(MarketError::Invariant))
-    );
+    let shortfall = Err(Failure::Market(MarketError::Invariant));
+
+    assert_eq!(world.split(&alice, 5), shortfall);
+    assert_eq!(world.merge(&alice, 5), shortfall);
     assert_eq!(world.client().state().backing, 50);
+    assert_eq!(world.client().position(&alice.address), filled(50));
 
     world.mint(&world.market, 1);
 
     assert_eq!(world.split(&alice, 5), Ok(()));
-    assert_eq!(world.client().state().backing, 55);
+    assert_eq!(world.merge(&alice, 5), Ok(()));
+    assert_eq!(world.client().state().backing, 50);
 }
 
 #[test]
@@ -190,10 +192,10 @@ fn forbidden_owners_are_refused_before_any_signature() {
         soroban_sdk::Address::from_str(&world.env, USDC_SAC),
         soroban_sdk::Address::from_str(&world.env, USDC_ISSUER),
     ] {
-        assert_eq!(
-            outcome(world.client().try_split(&owner, &1)),
-            Err(Failure::Market(MarketError::InvalidOwner))
-        );
+        let invalid = Err(Failure::Market(MarketError::InvalidOwner));
+
+        assert_eq!(outcome(world.client().try_split(&owner, &1)), invalid);
+        assert_eq!(outcome(world.client().try_merge(&owner, &1)), invalid);
     }
 }
 
