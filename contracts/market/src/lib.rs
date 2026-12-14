@@ -4,6 +4,7 @@ mod collateral;
 mod error;
 mod events;
 mod guards;
+mod liquidity;
 pub mod math;
 mod redemption;
 mod resolution;
@@ -14,7 +15,7 @@ mod types;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
 
 pub use error::MarketError;
-pub use events::{Created, Merge, Redeemed, Resolved, Split};
+pub use events::{Created, Merge, PoolRedeemed, Redeemed, Resolved, Seeded, Split};
 pub use math::{MAX_FEE_BPS, MAX_SUPPLY};
 pub use types::{Config, Finality, Pool, Position, Reserves, Resolution, State};
 
@@ -62,6 +63,14 @@ impl Market {
         events::created(&env, config);
 
         Ok(())
+    }
+
+    pub fn seed(env: Env, amount: i128) -> Result<(), MarketError> {
+        liquidity::seed(&env, amount)
+    }
+
+    pub fn redeem_pool(env: Env) -> Result<i128, MarketError> {
+        liquidity::redeem_pool(&env)
     }
 
     pub fn split(env: Env, owner: Address, amount: i128) -> Result<(), MarketError> {

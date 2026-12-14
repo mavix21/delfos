@@ -1,4 +1,4 @@
-use market::{MarketError, Merge, Position, State};
+use market::{MarketError, Merge, Position};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
@@ -36,8 +36,8 @@ fn merge_returns_exactly_the_sets_it_burns() {
 
     let state = world.client().state();
 
-    assert_eq!((state.yes, state.no, state.backing), (40, 40, 40));
-    assert_eq!(world.balance(&world.market), 40);
+    assert_eq!((state.yes, state.no, state.backing), (140, 140, 140));
+    assert_eq!(world.balance(&world.market), 140);
 }
 
 #[test]
@@ -80,6 +80,8 @@ fn a_blocked_payout_keeps_the_sets_until_it_can_be_paid() {
     let world = World::new();
     let alice = world.funded(1, 100);
 
+    let seeded = world.client().state();
+
     assert_eq!(world.split(&alice, 100), Ok(()));
 
     world.set_authorized(&alice.address, false);
@@ -89,12 +91,12 @@ fn a_blocked_payout_keeps_the_sets_until_it_can_be_paid() {
         world.client().position(&alice.address),
         Position { yes: 100, no: 100 }
     );
-    assert_eq!(world.client().state().backing, 100);
-    assert_eq!(world.balance(&world.market), 100);
+    assert_eq!(world.client().state().backing, 200);
+    assert_eq!(world.balance(&world.market), 200);
 
     world.set_authorized(&alice.address, true);
 
     assert_eq!(world.merge(&alice, 100), Ok(()));
-    assert_eq!(world.client().state(), State::default());
+    assert_eq!(world.client().state(), seeded);
     assert_eq!(world.balance(&alice.address), 100);
 }

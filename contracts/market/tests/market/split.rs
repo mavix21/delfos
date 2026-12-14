@@ -4,7 +4,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Event as _, Val};
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
-use crate::world::{outcome, Failure, World};
+use crate::world::{outcome, Failure, World, LIQUIDITY};
 
 fn books(world: &World) -> (State, i128) {
     (world.client().state(), world.balance(&world.market))
@@ -37,10 +37,10 @@ fn split_credits_complete_sets_for_exact_deposits() {
 
     let state = world.client().state();
 
-    assert_eq!((state.yes, state.no, state.backing), (350, 350, 350));
+    assert_eq!((state.yes, state.no, state.backing), (450, 450, 450));
     assert_eq!(world.client().position(&alice.address), filled(100));
     assert_eq!(world.client().position(&bob.address), filled(250));
-    assert_eq!(world.balance(&world.market), 350);
+    assert_eq!(world.balance(&world.market), 450);
     assert_eq!(world.balance(&alice.address), 900);
     assert_eq!(world.balance(&bob.address), 750);
 }
@@ -54,8 +54,8 @@ fn donations_earn_nothing_and_stay_outside_the_books() {
 
     assert_eq!(world.client().position(&alice.address), Position::default());
     assert_eq!(world.split(&alice, 10), Ok(()));
-    assert_eq!(world.client().state().backing, 10);
-    assert_eq!(world.balance(&world.market), 50);
+    assert_eq!(world.client().state().backing, 110);
+    assert_eq!(world.balance(&world.market), 150);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -115,7 +115,7 @@ fn headroom_is_shared_by_every_owner() {
     let alice = world.funded(1, supply());
     let bob = world.funded(2, supply());
 
-    assert_eq!(world.split(&alice, supply() - 1), Ok(()));
+    assert_eq!(world.split(&alice, supply() - LIQUIDITY - 1), Ok(()));
     assert_eq!(world.split(&bob, 2), Err(supply_limit()));
     assert_eq!(world.split(&bob, 1), Ok(()));
     assert_eq!(world.split(&bob, 1), Err(supply_limit()));
@@ -127,13 +127,15 @@ fn a_deposit_that_would_overflow_the_custody_balance_is_refused() {
     let world = World::new();
     let alice = world.funded(1, 10);
 
-    world.mint(&world.market, i128::MAX - 1);
+    let before = world.client().state();
+
+    world.mint(&world.market, i128::MAX - LIQUIDITY - 1);
 
     assert_eq!(
         world.split(&alice, 2),
         Err(Failure::Market(MarketError::Arithmetic))
     );
-    assert_eq!(world.client().state(), State::default());
+    assert_eq!(world.client().state(), before);
 }
 
 #[test]
@@ -149,14 +151,14 @@ fn a_custody_shortfall_refuses_split_and_merge_until_topped_up() {
 
     assert_eq!(world.split(&alice, 5), shortfall);
     assert_eq!(world.merge(&alice, 5), shortfall);
-    assert_eq!(world.client().state().backing, 50);
+    assert_eq!(world.client().state().backing, 150);
     assert_eq!(world.client().position(&alice.address), filled(50));
 
     world.mint(&world.market, 1);
 
     assert_eq!(world.split(&alice, 5), Ok(()));
     assert_eq!(world.merge(&alice, 5), Ok(()));
-    assert_eq!(world.client().state().backing, 50);
+    assert_eq!(world.client().state().backing, 150);
 }
 
 #[test]
@@ -178,7 +180,7 @@ fn split_closes_at_the_cutoff() {
         );
     }
 
-    assert_eq!(world.client().state().backing, 1);
+    assert_eq!(world.client().state().backing, 101);
 }
 
 #[test]

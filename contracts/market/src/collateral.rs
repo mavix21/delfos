@@ -31,15 +31,22 @@ fn held(env: &Env, usdc: &Address) -> i128 {
     TokenClient::new(env, usdc).balance(&env.current_contract_address())
 }
 
+pub(crate) fn liabilities(backing: u128, fees: u128) -> Result<i128, MarketError> {
+    backing
+        .checked_add(fees)
+        .and_then(|owed| i128::try_from(owed).ok())
+        .ok_or(MarketError::Arithmetic)
+}
+
 pub(crate) fn require_backed(
     env: &Env,
     usdc: &Address,
     backing: u128,
+    fees: u128,
 ) -> Result<i128, MarketError> {
     let balance = held(env, usdc);
-    let covered = u128::try_from(balance).map_err(|_| MarketError::Invariant)? >= backing;
 
-    if !covered {
+    if balance < liabilities(backing, fees)? {
         return Err(MarketError::Invariant);
     }
 

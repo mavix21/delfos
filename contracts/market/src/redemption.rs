@@ -12,7 +12,8 @@ pub(crate) fn redeem(env: &Env, owner: Address) -> Result<i128, MarketError> {
     };
     let holding = storage::position(env, &owner);
     let (book, amount) = math::redeem(state.book(), holding.into(), result.into())?;
-    let balance = collateral::require_backed(env, &config.usdc, state.backing)?;
+    let fees = storage::pool(env)?.fees();
+    let balance = collateral::require_backed(env, &config.usdc, state.backing, fees)?;
 
     if !math::covers_final_claims(book, result.into()) {
         return Err(MarketError::Invariant);

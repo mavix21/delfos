@@ -71,6 +71,24 @@ pub(crate) enum DataKey {
     Position(Address),
 }
 
+impl Pool {
+    pub(crate) fn fees(&self) -> u128 {
+        match self {
+            Self::Funded(reserves) => reserves.fees,
+            Self::Empty | Self::Paid => 0,
+        }
+    }
+}
+
+impl From<Reserves> for Shares {
+    fn from(reserves: Reserves) -> Self {
+        Self {
+            yes: reserves.yes,
+            no: reserves.no,
+        }
+    }
+}
+
 impl State {
     pub(crate) fn book(&self) -> Book {
         Book {

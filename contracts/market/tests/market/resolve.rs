@@ -64,8 +64,8 @@ fn the_configured_resolver_records_one_final_result() {
     let state = world.client().state();
 
     assert_eq!(state.finality, Finality::Final(Resolution::Yes));
-    assert_eq!((state.yes, state.no, state.backing), (40, 40, 40));
-    assert_eq!(world.balance(&world.market), 40);
+    assert_eq!((state.yes, state.no, state.backing), (140, 140, 140));
+    assert_eq!(world.balance(&world.market), 140);
 
     let closed = Err(Failure::Market(MarketError::Closed));
 

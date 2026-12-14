@@ -58,12 +58,12 @@ fn both_routes_pay_the_owner_and_burn_the_whole_position() {
     assert_eq!(world.redeem(alice), Ok(30));
     assert_eq!(world.balance(&alice.address), 30);
     assert_eq!(world.balance(&bob.address), 70);
-    assert_eq!(world.balance(&world.market), 0);
+    assert_eq!(world.balance(&world.market), 100);
     assert_eq!(world.client().position(&bob.address), Position::default());
 
     let state = world.client().state();
 
-    assert_eq!((state.yes, state.no, state.backing), (0, 0, 0));
+    assert_eq!((state.yes, state.no, state.backing), (100, 100, 100));
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_blocked_payout_keeps_the_claim_until_it_can_be_paid() {
         world.client().position(&alice.address),
         Position { yes: 30, no: 30 }
     );
-    assert_eq!(world.client().state().backing, 100);
+    assert_eq!(world.client().state().backing, 200);
     assert_eq!(world.redeem_for(&bob.address), Ok(70));
 
     world.set_authorized(&alice.address, true);
@@ -175,9 +175,9 @@ fn a_custody_shortfall_keeps_every_claim_until_topped_up() {
     assert_eq!(
         world.client().state(),
         State {
-            yes: 70,
-            no: 70,
-            backing: 70,
+            yes: 170,
+            no: 170,
+            backing: 170,
             finality: market::Finality::Final(Resolution::Void),
         }
     );

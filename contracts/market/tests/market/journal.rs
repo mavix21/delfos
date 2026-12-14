@@ -1,9 +1,9 @@
-use market::{Finality, MarketError, Resolution, MAX_SUPPLY};
+use market::{Finality, MarketError, Pool, Reserves, Resolution, MAX_SUPPLY};
 
 use crate::fixture::{testnet, CUTOFF, NOW};
 use crate::resolver::{TestResolver, TestResolverClient};
 use crate::signing::Signer;
-use crate::world::{Failure, World};
+use crate::world::{Failure, World, LIQUIDITY};
 
 pub const OWNERS: usize = 3;
 
@@ -29,6 +29,8 @@ struct Account {
 #[derive(Debug, Default)]
 struct Ledger {
     accounts: [Account; OWNERS],
+    reserves: Account,
+    seeded: u128,
     deposited: u128,
     merged: u128,
     redeemed: u128,
@@ -38,21 +40,22 @@ struct Ledger {
 }
 
 impl Ledger {
+    fn holdings(&self) -> impl Iterator<Item = &Account> {
+        self.accounts.iter().chain([&self.reserves])
+    }
+
     fn supply(&self) -> (u128, u128) {
-        self.accounts.iter().fold((0, 0), |(yes, no), account| {
+        self.holdings().fold((0, 0), |(yes, no), account| {
             (yes + account.yes, no + account.no)
         })
     }
 
     fn backing(&self) -> u128 {
-        self.deposited - self.merged - self.redeemed
+        self.seeded + self.deposited - self.merged - self.redeemed
     }
 
     fn liability(&self, result: Resolution) -> u128 {
-        self.accounts
-            .iter()
-            .map(|account| owed(*account, result))
-            .sum()
+        self.holdings().map(|account| owed(*account, result)).sum()
     }
 }
 
@@ -86,11 +89,18 @@ impl Trace {
             .try_into()
             .ok()
             .unwrap();
+        let seed = u128::try_from(LIQUIDITY).unwrap();
         let ledger = Ledger {
             accounts: cash.map(|cash| Account {
                 cash,
                 ..Account::default()
             }),
+            reserves: Account {
+                cash: 0,
+                yes: seed,
+                no: seed,
+            },
+            seeded: seed,
             now: NOW,
             ..Ledger::default()
         };
@@ -285,6 +295,15 @@ impl Trace {
             "{operation:?}"
         );
         assert_eq!(
+            client.pool(),
+            Pool::Funded(Reserves {
+                yes: self.ledger.reserves.yes,
+                no: self.ledger.reserves.no,
+                fees: 0,
+            }),
+            "{operation:?}"
+        );
+        assert_eq!(
             state.finality,
             self.ledger.result.map_or(Finality::Open, Finality::Final),
             "{operation:?}"
@@ -300,7 +319,7 @@ impl Trace {
                 }
             }
             Some(result) => {
-                let net_deposits = self.ledger.deposited - self.ledger.merged;
+                let net_deposits = self.ledger.seeded + self.ledger.deposited - self.ledger.merged;
 
                 assert!(
                     self.ledger.redeemed + self.ledger.liability(result) <= net_deposits,
