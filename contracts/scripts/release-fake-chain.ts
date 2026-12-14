@@ -14,7 +14,7 @@ const NETWORK =
 
 export interface Instance {
   readonly wasm: string;
-  readonly config: string;
+  readonly config?: string;
 }
 
 export type Chain = Map<string, Instance>;
@@ -89,6 +89,8 @@ export const fakeStellar = (
     }
 
     if (!args.includes("--send=no")) throw new Error("would submit");
+
+    if (instance.config === undefined) throw new Error("no such function");
 
     return instance.config;
   };
