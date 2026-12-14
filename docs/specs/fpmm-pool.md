@@ -1,19 +1,28 @@
 # Step 3 · FPMM inside Market
 
-Proposed v1 extension of [Market](../../contracts/market/src/lib.rs) under ADRs 0002, 0003, 0004, 0010, 0011 and 0015. One instance, one book, one pinned USDC SAC. All amounts are integer stroops.
+Proposed v1 extension of [Market](../../contracts/market/src/lib.rs) under ADRs 0002, 0003, 0004, 0010, 0011 and 0015. One instance, one book, one pinned USDC SAC. Contract amounts are integer stroops.
+
+## House liquidity and proposed budget
+
+Under [v1 scope](../decisions/0002-v1-scope.md) and [ADR 0004](../decisions/0004-fpmm-over-clob.md), Delfos alone funds each pool. One bound house account receives inventory proceeds and fees and bears losses. No LP shares, later liquidity deposits, early exit, fee withdrawal, sweep, redirection or public inventory transfer.
+
+**For Marcelo.** Start with **$250 per five-minute BTC round and $1,000 per event** in test USDC. Size the seed L at 10× illustrative one-way demand from 50/50, one [$25 preview order](../../apps/web/src/components/panels.tsx) for BTC or $100 over a longer event. At zero fees that flow averages 52.38¢ per share. Half-sized seeds ($125/$500) cost less but move average entry to 54.55¢. Keep these budgets off-chain. Allow for overlapping rounds and disputed events until liquidation. Informed traders can win almost L from the house. Skip openings if unfunded.
+
+For fixed trades, expected inventory loss is L minus the probability-weighted Yes, No and Void pool payouts conditional on those trades. Subtract accrued fees for net loss before network costs. A forecast needs a distribution of trades and results.
+
+Example in test dollars. One $25 YES buy against $250 and no further trades. Assume 70% Yes after that order and 30% No for illustration. At 200 bps, fees are $0.50 and reserves are (227.6867031, 274.5). Expected payout is $241.73. Inventory loss of $8.27 exceeds fees by $7.77. At zero fees the same buy leaves (227.2727273, 275) and expected loss is $8.41. Treat fees as partial cost recovery.
 
 ## Opening and closing
 
-One provider funds a symmetric opening and bears the inventory risk. The provider also owns all trading fees. No LP units, later deposits, early removal, redirection, fee withdrawal, admin sweep or public inventory transfer. This avoids pricing later deposits and dividing fees or dust.
-
-1. Bind the provider and fee rate immutably at construction. Require an eligible provider (exclude this Market, SAC and issuer) and a rate of 0–500 basis points per the [spike](../spikes/04-fpmm-math.md). Propose 0 for the demo until Marcelo sets a price. The rate applies only to direct buys and sells. Split, merge, seed and redemption remain free. Alternative routes through complete sets can have different costs.
-2. Construct empty. `Open` still means unresolved. Only `seed` can open trading, before cutoff, once, with the configured provider's authorization. Collect exactly `L` from that provider, issue `L` sets into reserves, start at `(L,L)` with zero fees and no user credit. Require `0 < L < M` where `M = MAX_SUPPLY = 2^60`, leaving at least one net stroop of headroom. Donations confer no rights. Gate split and merge too until funded so a stranger cannot consume the seed's headroom.
-3. A later factory should register only successfully funded markets and arrange the [opening fixing](../decisions/0005-price-resolution.md) before seeding BTC rounds. Step 3 has no oracle, factory or session logic. The provider checks the instance, executable, terms and opening prerequisites before signing. A missing seed leaves the market unusable for trading. Cutoff and resolution still work, even empty. Preserve the resolver-free Void-only fixture.
-4. At or after cutoff reject seed, split, merge, quotes and trades. Keep resolution independent of SAC availability and provider cooperation. Only after `Final(result)` can anyone call `redeem_pool()`, before, between or after user claims. Burn the entire funded inventory once via the same `math::redeem` as a user, mark paid, zero outstanding fees and pay the fixed provider the inventory payout plus those fees in one transfer. A failed payment leaves both claims retryable. No timeout or fallback recipient. Use a provider able to receive the entire payment. Its personal position remains a separate claim, even on Void.
+1. Fix the house provider (exclude Market itself, SAC and issuer) and 0–500 bps rate at construction. Only direct buys and sells incur fees. Split and merge remain free, so alternative routes can differ in cost.
+2. Start Empty. `Open` means unresolved. Before cutoff the provider may `seed` once. Collect exactly L from it and issue L sets into reserves (L,L), with zero fees and no user credit. Require `0 < L < M`, where `M = MAX_SUPPLY = 2^60`. Gate split and merge until funded to protect seed headroom. Donations confer no rights.
+3. The house verifies the instance, code, terms and [BTC opening fixing](../decisions/0005-price-resolution.md) where applicable before signing. The future factory must register only funded markets with the designated house provider. Factory, oracle and session implementation stay out of scope.
+4. At cutoff close seed, split, merge, quotes and trades. Preserve resolution even when empty, the Void-only fixture and independence from SAC availability.
+5. After `Final(result)` anyone may `redeem_pool()` in any claim order. Require both reserves positive and within their respective outstanding supplies (`Invariant`). After user payouts a losing or Void reserve can exceed backing. Burn all inventory once via `math::redeem`, mark Paid, clear fees and pay inventory proceeds plus fees to the fixed provider in one transfer. Failure leaves both retryable. No timeout or fallback. Use a provider able to receive the entire payment. Keep its personal claim separate.
 
 ## Interface
 
-New deployments only. Existing calls stay except the constructor and Config additions. Signatures omit `Env` and show T in `Result<T, MarketError>`. Use SDK contract types at the boundary.
+New deployments only. Signatures omit `Env` and show T in `Result<T, MarketError>`.
 
 ```text
 __constructor(rules_hash: BytesN<32>, cutoff: u64, resolver: Option<Address>,
@@ -33,9 +42,9 @@ BuyQuote  = { fee: u128, net: u128, shares_out: u128, expires_at: u64 }
 SellQuote = { gross: u128, fee: u128, usdc_out: u128, expires_at: u64 }
 ```
 
-Append `provider` and `fee_bps` to `Config` and `Created`. `state()` still includes all outstanding supply and only its backing. A funded pool can await redemption after finality. `Paid` means no inventory or fees remain. Buy returns shares, sell returns net USDC and pool redemption returns total USDC paid.
+Append `provider` and `fee_bps` to `Config` and `Created`. Keep `state()` totals inclusive of inventory and backing exclusive of fees. Buy returns shares, sell returns net USDC and redeem_pool returns total USDC paid.
 
-Use the existing error codes 100–111. Invalid terms give `InvalidConfig`. Reuse core guards and custody helpers. Use `InvalidAmount` for nonpositive inputs or minima, `SupplyLimit` for seed ≥ M, input > M or issue beyond M, `InsufficientPosition` for unavailable shares, `Arithmetic` for unrepresentable values and `Invariant` for broken books, reserves, product or coverage. Preserve host and SAC failures. Add these codes:
+Keep codes 100–111 and host/SAC failures. Use `InvalidConfig` for invalid terms, `Arithmetic` for unrepresentable values and `Invariant` for broken books, product, coverage or missing pool storage. New errors follow.
 
 - 112 `Unseeded` for an operation needing funded reserves on an empty pool.
 - 113 `AlreadySeeded` for a second seed while open.
@@ -45,30 +54,36 @@ Use the existing error codes 100–111. Invalid terms give `InvalidConfig`. Reus
 - 117 `Slippage` for output below the positive minimum.
 - 118 `PoolPaid` for repeated pool redemption.
 
-Check `Closed` before pool or deadline errors on open-time paths and `Unresolved` before pool errors on redemption. A paid pool while open is corrupt. Missing pool storage always fails closed.
+Check trades in this order. Quotes skip inapplicable steps.
 
-Publish one Market event per successful operation. Keep existing topics. For new events use the SDK default name topic followed by the address in parentheses as a topic. Remaining fields form the data map. Amounts reuse the corresponding input or quote types.
+1. `InvalidOwner`, owner authorization, `Closed` (final or at/past cutoff), funded pool (Paid while open is `Invariant`).
+2. `InvalidAmount` for nonpositive input or minimum, InvalidExpiry, ExpiredQuote, `SupplyLimit` for input > M.
+3. `InsufficientPosition` for sales above outside supply or personal holdings, pricing including dust and issuance cap (`SupplyLimit`), slippage, custody.
+
+Seed, split and merge check Closed before pool status. Seed requires provider authorization, rejects nonpositive input and gives SupplyLimit at L ≥ M. Check `Unresolved` before pool status on redemption.
+
+Emit one Market event per successful mutation. New topics are the SDK event name then the indicated Address. Other fields form the data map. Use Outcome for outcome, i128 for amount, usdc_in, shares_in and paid, u128 for all other amounts (including usdc_out).
 
 - `Seeded(provider)` carries `amount`.
 - `Bought(owner)` carries `outcome, usdc_in, fee, net, shares_out, yes, no`.
 - `Sold(owner)` carries `outcome, shares_in, gross, fee, usdc_out, yes, no`.
-- `PoolRedeemed(provider)` carries burned `yes, no`, `result: Resolution`, `payout: u128`, `fees: u128` and `paid: i128`.
+- `PoolRedeemed(provider)` carries burned `yes, no`, `result: Resolution`, `payout, fees, paid`.
 
 Trade events report post-trade reserves. Never synthesize Split, Merge or user Redeemed events for private steps. Derive chart probability off-chain as `floor(10000 × no / (yes + no))` basis points while funded. [Cash-out](../decisions/0011-protocol-derived-ux-rules.md) uses the actual sell quote for that size. Count only successful ledger results.
 
 ## Quotes and authorization
 
-Quotes are public calculations against the current open, funded book. They make no writes, issue no reservation and guarantee neither ownership nor transfer success. Use the same price and cap checks as execution. Reject a sell above the outstanding quantity outside the pool for that outcome, even in a quote. Execution also checks the signer's own position.
+Public quotes use live pricing without writes, SAC calls, owner checks or reservations. Both sell paths check outside supply. Execution also checks personal holdings.
 
-Return `expires_at = now + min(30, cutoff - now)` in ledger Unix seconds after the open check. Default the client's signed `min_out` to the entire quoted output. A client allowing explicit tolerance `t` in 0–9999 bps uses `ceil(output × (10000 - t) / 10000)`. Keep the original deadline and minimum through submission. Never silently refresh either. A custom signer may choose any deadline with `now < expires_at <= cutoff`. The contract enforces this signed deadline. It cannot authenticate quote age.
+Return `expires_at = now + min(30, cutoff - now)` in ledger Unix seconds after the open check. Default signed `min_out` to quoted output. With explicit tolerance t in 0–9999 bps use `ceil(output × (10000 - t) / 10000)`. Never silently refresh either limit. Enforce `now < expires_at <= cutoff` for any signed deadline. Quote age cannot be authenticated.
 
 Require an eligible owner and `owner.require_auth()` on the exact trade, including outcome, input, minimum and deadline. Seed uses `config.provider.require_auth()`. Collecting requires the exact nested SAC transfer from signer to this instance for the full input. [Session spend](../decisions/0007-delegated-session-account.md) is gross USDC in. Seed is outside the session. Sell pays only the owner. Market directly authorizes its outbound SAC calls. Never accept a recipient argument.
 
-Reprice on live reserves at execution. Enforce the minimum on shares delivered or USDC **after** fees, accepting equality and giving improvements to the owner. Complete checks before changing balances. A preceding trade can force rejection or consume allowed tolerance. A following trade cannot change the fill. Expiry and a floor bound exposure but do not prevent transaction ordering or sandwiches.
+Reprice before mutation. Require delivered shares or net USDC ≥ minimum and give improvements to the owner. Sandwiches can consume allowed tolerance or force rejection.
 
 ## Pricing and execution
 
-Port the spike's dependency-free `no_std` arithmetic into [Market math](../../contracts/market/src/math.rs). Reuse its book, issue, retire, payout and coverage operations. Do not copy the spike's standalone Market or supply counter. No self-calls. Use checked integer operations throughout. Let `a` be the selected reserve, `b` the other, `k = ab`, and `C` the backing. Check open coverage and `1 <= a,b <= C <= M` before pricing and again on the resulting book. Require the post-trade product ≥ k on every buy and sell, never on seed or liquidation.
+Port [spike 4](../spikes/04-fpmm-math.md) into [Market math](../../contracts/market/src/math.rs). Use checked, dependency-free `no_std` arithmetic, the existing book and private set and coverage helpers. No self-calls. Let a be the selected reserve, b the other, k = ab and C backing. Check open coverage and `1 <= a,b <= C <= M` before and after pricing. Require post-trade product ≥ k only on buys and sells.
 
 For positive amounts bounded by M, `f(z) = ceil(z × fee_bps / 10000)`. Compute ceilings by quotient plus one for a nonzero remainder. Reject dust. Never round fees out of backing.
 
@@ -104,23 +119,19 @@ Land in order in one implementing PR. Each ticket must pass `bun run check`, `bu
 
 1. **Buy math.** Deliver the pure fee and buy transition, including headroom and both orientations. Prove monotonic output, positive reserves, nondecreasing product and failure at q+1 using independent product inequalities. Generate tiny, skewed and near-cap books with rates including 0, 200 and 500. Check `10000 × fee` is in `[z × fee_bps, z × fee_bps + 9999]`, including dust and exact division.
 2. **Sell math.** Deliver the checked root and sell transition with the outside-supply guard. Prove monotonicity, product and maximality at p+1 against direct products. Compare with exhaustive feasible payments on small books. Exercise perfect and adjacent squares, cap edges, dust and immediate buy/sell without profit even at zero fee. Use the spike's 5,000 cases per pricing property. Locally mutate fee ceiling, buy division and root rounding separately and require each mutation to fail a property.
-3. **Terms and storage.** Wire the constructor, Config, Created, Empty and pool read. Adapt both deployment fixtures and the void-only release scripts together. Require explicit public provider address and fee bps for create and verify, validate inputs and RPC output via Effect Schema, pass both constructor arguments, compare both fields and publish both in the manifest. Extend constructor and fake-chain conflict cases to reject invalid terms and preserve the prior manifest on mismatch. Release creates an unseeded instance without spending provider funds.
-4. **Funding and liquidation.** Implement seed, the funded gate, common fee-aware custody and redeem_pool together before enabling trades. Update World, resolver tests and the journal baseline for a real funded provider. Adjust cap and balance expectations for L. Prove unauthorized or repeated seed, pre-seed split, donations, empty expiry and failed collection cannot create inventory. Show a seed-only Void returns exactly L once, with blocked payment retry and personal claims independent.
-5. **Quotes.** Expose both read paths against funded state. Verify orientation and returned amounts with a small hand-priced fixture, using L=100 at 200 bps. Quoting 10 on YES gives fee 1, net 9 and 17 shares. Independently split 17 sets and quote selling 17 NO for gross 8, fee 1 and net 7. Check expiry clamped near cutoff, unavailable supply and the closed boundary. Confirm no book or position changes. Reuse the same fixture for fills.
-6. **Buy.** Integrate the signed trade, exact gross transfer, position, fee and Bought event. Extend authorization cases with changed trade bounds, missing transfer, wrong instance and replay. Verify quoted equality, a moved price below the minimum, expired and cutoff equality, cap shared with split, and failed debit without a committed fill. With accrued fees induce `C <= B < C+F` via clawback and prove the old backing-only check would wrongly allow movement.
-7. **Sell.** Integrate signed position debit, gross burn, net payment and Sold event. Show a gross-only minimum fails when net falls short, partial and full sales reconcile, overselling fails, and a blocked payout preserves shares and fees. Interleave another trader before and after a signed order to demonstrate rejection outside tolerance and the exact live fill inside it.
-8. **Lifecycle proof.** Extend `journal.rs` and `solvency.rs` with independent cash flows, provider as trader, reserves and fees. Mix successful and rejected trades with existing operations, donations, time jumps, all results and shuffled claims including duplicate liquidation. Reconcile every prefix against positions, custody, total supply, fees, event deltas and the proof above. Use bounded binary search on product inequalities as an independent pricing oracle. Force asymmetric reserves and odd Void claims.
+3. **Terms and storage.** Wire constructor, Config, Created, Empty, pool read and deployment fixtures. Keep FixtureRules. For void-only create and verify require `--provider` (public G/C address excluding Market, SAC and issuer, no secrets or aliases) and `--fee-bps` (integer 0–500). Validate inputs and replies via Effect Schema, forward both flags at creation, verify both fields and publish them in the manifest. Test invalid terms and fake-chain conflicts without overwriting a prior manifest. No automatic seed.
+4. **Funding and liquidation.** Implement seed, funded gate, common fee-aware custody and redeem_pool. Fund World and adjust resolver, cap, balance and journal baselines. Check Seeded, unauthorized and duplicate seed, failed collection, donations, Unseeded on split/merge and empty expiry. Prove seed-only Void pays L once after a blocked payout retries. Separately split as provider and verify independent claims.
+5. **Quotes.** Expose both read paths. Use fresh markets per example and fill (L=100, 200 bps). Buying YES for 10 quotes fee 1, net 9 and 17 shares. Split 17 sets on a fresh market and quote selling 17 NO for gross 8, fee 1 and net 7. Check unchanged state, Unseeded, expiry clamping, unavailable supply, M+1 and cutoff.
+6. **Buy.** Wire signed gross transfer, credit, fees and Bought. After ticket 5’s YES fill leaves (92,109), split 17 sets. Without further fills, quote 10 in for 16 YES or 18 NO and 17 shares out of the position for net 7 (YES) or 6 (NO). Test changed signed bounds, missing transfer, wrong instance, replay, nonpositive minima, InvalidExpiry, expiry and cutoff equality, shared cap and failed debit. Claw back to `C <= B < C+F` and require Invariant on buy and merge until restored.
+7. **Sell.** Wire signed debit, gross burn, net payment and Sold. Reject wrong signer and altered outcome, minimum or deadline with otherwise valid fills. Check InvalidOwner before auth, oversized input (M+1) before holdings, oversell, partial and full sale, gross-only minimum rejection and blocked payout rollback. Interleave another trader around a signed sale to prove rejection outside tolerance and live fill inside.
+8. **Lifecycle proof.** Extend `journal.rs` and `solvency.rs` across 0 and 1–500 bps. Mix accepted and rejected trades with existing operations, donations, provider trades, time jumps, all results and shuffled claims including duplicate liquidation. Reconcile each prefix against independent cash flows, positions, reserves, supply, fees and the proof above. Check failed operations leave no state or event changes. Price by bounded binary search on product inequalities. Force asymmetric reserves and odd Void claims. Check PoolRedeemed including nonzero fees.
 9. **Archival and close-out.** Extend `recovery.rs` past maximum TTL to restore funded inventory, fees and user claims, pay once and restore Paid without reopening. Verify trade TTL refresh below threshold and repeat liquidation rejection after a second archive. Update the existing README status and delete this spec.
 
 ## Primary references
 
-Use the locked [SDK 30.0.0 types, errors and events][sdk], [authorization][auth], [ledger time][time], [token interface][token] and [storage and TTL][storage]. The [host 30.0.1 SAC][sac] checks the sender, [direct invoker authorization][invoker] covers payouts and [frame rollback][rollback] covers failed calls. See [state archival][archive] and [CLI constructor arguments][cli].
+[SDK 30.0.0][sdk] covers types, events and errors (lib.rs), time (ledger.rs), auth (address.rs), transfers (token.rs) and TTL (storage.rs). See host 30.0.1 [SAC][sac], [invoker auth][invoker] and [rollback][rollback], [archival][archive] and [CLI arguments][cli].
 
-[sdk]: https://github.com/stellar/rs-soroban-sdk/blob/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src/lib.rs
-[auth]: https://github.com/stellar/rs-soroban-sdk/blob/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src/address.rs#L249-L264
-[time]: https://github.com/stellar/rs-soroban-sdk/blob/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src/ledger.rs#L78-L91
-[token]: https://github.com/stellar/rs-soroban-sdk/blob/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src/token.rs#L136-L160
-[storage]: https://github.com/stellar/rs-soroban-sdk/blob/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src/storage.rs
+[sdk]: https://github.com/stellar/rs-soroban-sdk/tree/414dd7dd95e6798db7d23899f94187017e41077d/soroban-sdk/src
 [sac]: https://github.com/stellar/rs-soroban-env/blob/59925c1dd67ab98446a3cfabf02b8bc233a82be6/soroban-env-host/src/builtin_contracts/stellar_asset_contract/contract.rs#L186-L226
 [invoker]: https://github.com/stellar/rs-soroban-env/blob/59925c1dd67ab98446a3cfabf02b8bc233a82be6/soroban-env-host/src/auth.rs#L1221-L1235
 [rollback]: https://github.com/stellar/rs-soroban-env/blob/59925c1dd67ab98446a3cfabf02b8bc233a82be6/soroban-env-host/src/host/frame.rs#L530-L612
