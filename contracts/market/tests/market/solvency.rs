@@ -32,7 +32,7 @@ fn stake() -> impl Strategy<Value = i128> {
     ]
 }
 
-fn side() -> impl Strategy<Value = Outcome> {
+fn outcome() -> impl Strategy<Value = Outcome> {
     prop_oneof![Just(Outcome::Yes), Just(Outcome::No)]
 }
 
@@ -73,19 +73,19 @@ fn operation() -> impl Strategy<Value = Operation> {
     let owner = || 0..OWNERS;
 
     prop_oneof![
-        8 => (owner(), side(), stake(), minimum(), deadline()).prop_map(
-            |(owner, side, size, minimum, deadline)| Operation::Buy {
+        8 => (owner(), outcome(), stake(), minimum(), deadline()).prop_map(
+            |(owner, outcome, size, minimum, deadline)| Operation::Buy {
                 owner,
-                side,
+                outcome,
                 size,
                 minimum,
                 deadline,
             }
         ),
-        8 => (owner(), side(), sell_size(), minimum(), deadline()).prop_map(
-            |(owner, side, size, minimum, deadline)| Operation::Sell {
+        8 => (owner(), outcome(), sell_size(), minimum(), deadline()).prop_map(
+            |(owner, outcome, size, minimum, deadline)| Operation::Sell {
                 owner,
-                side,
+                outcome,
                 size,
                 minimum,
                 deadline,
@@ -117,9 +117,9 @@ fn claims() -> impl Strategy<Value = std::vec::Vec<Operation>> {
 }
 
 fn opening(owner: usize) -> impl Strategy<Value = Operation> {
-    (side(), 2..=200_i128).prop_map(move |(side, size)| Operation::Buy {
+    (outcome(), 2..=200_i128).prop_map(move |(outcome, size)| Operation::Buy {
         owner,
-        side,
+        outcome,
         size,
         minimum: Minimum::Loose,
         deadline: Deadline::Live,
@@ -193,7 +193,7 @@ fn odd_void_claims_and_fees_are_each_paid_once() {
 
     trace.apply(Operation::Buy {
         owner: 0,
-        side: Outcome::Yes,
+        outcome: Outcome::Yes,
         size: 10,
         minimum: Minimum::Exact,
         deadline: Deadline::Live,

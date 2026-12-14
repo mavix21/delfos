@@ -27,14 +27,14 @@ pub enum Deadline {
 pub enum Operation {
     Buy {
         owner: usize,
-        side: Outcome,
+        outcome: Outcome,
         size: i128,
         minimum: Minimum,
         deadline: Deadline,
     },
     Sell {
         owner: usize,
-        side: Outcome,
+        outcome: Outcome,
         size: SellSize,
         minimum: Minimum,
         deadline: Deadline,

@@ -1,4 +1,4 @@
-use market::{MarketError, Outcome, Pool, Position, Reserves, Sold, State, MAX_SUPPLY};
+use market::{MarketError, Outcome, Pool, Position, Reserves, Sold, MAX_SUPPLY};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _};
 
@@ -8,16 +8,6 @@ use crate::world::{Failure, Order, World};
 
 fn refused(error: MarketError) -> Result<i128, Failure> {
     Err(Failure::Market(error))
-}
-
-fn books(world: &World, owner: &Signer) -> (State, Pool, Position, i128, i128) {
-    (
-        world.client().state(),
-        world.client().pool(),
-        world.client().position(&owner.address),
-        world.balance(&world.market),
-        world.balance(&owner.address),
-    )
 }
 
 fn holding_yes() -> (World, Signer) {
@@ -92,7 +82,7 @@ fn a_sell_needs_the_owner_signature_for_exactly_this_trade() {
     assert_eq!(world.split(&alice, 10), Ok(()));
 
     let order = Order::new(Outcome::Yes, 10);
-    let before = books(&world, &alice);
+    let before = world.books(&alice);
 
     for forgery in [
         Forgery::Size,
@@ -104,7 +94,7 @@ fn a_sell_needs_the_owner_signature_for_exactly_this_trade() {
         let signed = match forgery {
             Forgery::Size => Order { size: 9, ..order },
             Forgery::Outcome => Order {
-                side: Outcome::No,
+                outcome: Outcome::No,
                 ..order
             },
             Forgery::Minimum => Order {
@@ -129,7 +119,7 @@ fn a_sell_needs_the_owner_signature_for_exactly_this_trade() {
             Err(Failure::Host),
             "{forgery:?}"
         );
-        assert_eq!(books(&world, &alice), before, "{forgery:?}");
+        assert_eq!(world.books(&alice), before, "{forgery:?}");
     }
 
     let entry = world.entry(&alice, world.sell_call(&alice.address, order));
@@ -151,7 +141,7 @@ fn a_refused_sell_changes_nothing() {
     assert_eq!(world.split(&bob, 50), Ok(()));
     let order = Order::new(Outcome::Yes, 10);
     let over = i128::try_from(MAX_SUPPLY).unwrap() + 1;
-    let before = books(&world, &alice);
+    let before = world.books(&alice);
     let cases = [
         (
             Order { size: 0, ..order },
@@ -191,7 +181,7 @@ fn a_refused_sell_changes_nothing() {
         ),
         (
             Order {
-                side: Outcome::No,
+                outcome: Outcome::No,
                 ..order
             },
             refused(MarketError::InsufficientPosition),
@@ -208,15 +198,15 @@ fn a_refused_sell_changes_nothing() {
 
     for (case, expected) in cases {
         assert_eq!(world.sell(&alice, case), expected, "{case:?}");
-        assert_eq!(books(&world, &alice), before, "{case:?}");
+        assert_eq!(world.books(&alice), before, "{case:?}");
     }
 
     world.set_authorized(&alice.address, false);
 
-    let blocked = books(&world, &alice);
+    let blocked = world.books(&alice);
 
     assert_eq!(world.sell(&alice, order), Err(Failure::Contract(11)));
-    assert_eq!(books(&world, &alice), blocked);
+    assert_eq!(world.books(&alice), blocked);
     assert_eq!(
         world
             .env

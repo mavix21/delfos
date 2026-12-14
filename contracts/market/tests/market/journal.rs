@@ -80,18 +80,18 @@ impl Trace {
         let succeeded = match operation {
             Operation::Buy {
                 owner,
-                side,
+                outcome,
                 size,
                 minimum,
                 deadline,
-            } => self.buy(owner, side, size, minimum, deadline),
+            } => self.buy(owner, outcome, size, minimum, deadline),
             Operation::Sell {
                 owner,
-                side,
+                outcome,
                 size,
                 minimum,
                 deadline,
-            } => self.sell(owner, side, size, minimum, deadline),
+            } => self.sell(owner, outcome, size, minimum, deadline),
             Operation::Reseed { amount } => self.reseed(amount),
             Operation::Split { owner, amount } => self.split(owner, amount),
             Operation::Merge { owner, amount } => self.merge(owner, amount),
@@ -152,11 +152,11 @@ impl Trace {
         false
     }
 
-    fn fill_reserves(&mut self, side: Outcome, fill: Fill) {
+    fn fill_reserves(&mut self, outcome: Outcome, fill: Fill) {
         let product = self.ledger.reserves.yes * self.ledger.reserves.no;
 
-        self.ledger.reserves.set(side, fill.selected);
-        self.ledger.reserves.set(opposite(side), fill.other);
+        self.ledger.reserves.set(outcome, fill.selected);
+        self.ledger.reserves.set(opposite(outcome), fill.other);
         self.ledger.fees += fill.fee;
 
         assert!(self.ledger.reserves.yes * self.ledger.reserves.no >= product);
@@ -165,15 +165,15 @@ impl Trace {
     fn buy(
         &mut self,
         owner: usize,
-        side: Outcome,
+        outcome: Outcome,
         size: i128,
         minimum: Minimum,
         deadline: Deadline,
     ) -> bool {
-        let order = self.ledger.order(side, size, deadline);
+        let order = self.ledger.order(outcome, size, deadline);
         let (order, expected) = self
             .ledger
-            .settle(order, minimum, |size| self.ledger.price_buy(side, size));
+            .settle(order, minimum, |size| self.ledger.price_buy(outcome, size));
         let cash = self.ledger.accounts[owner].cash;
         let expected = expected.map_err(refusal).and_then(|fill| {
             if order.size > cash {
@@ -182,18 +182,18 @@ impl Trace {
                 Ok(fill)
             }
         });
-        let outcome = self.world.buy(&self.owners[owner], order);
+        let reply = self.world.buy(&self.owners[owner], order);
 
-        assert_eq!(outcome, expected.map(|fill| fill.output), "{order:?}");
+        assert_eq!(reply, expected.map(|fill| fill.output), "{order:?}");
 
         let Ok(fill) = expected else {
             return false;
         };
 
-        self.fill_reserves(side, fill);
+        self.fill_reserves(outcome, fill);
         self.assert_event(&Bought {
             owner: self.owners[owner].address.clone(),
-            outcome: side,
+            outcome,
             usdc_in: order.size,
             fee: fill.fee,
             net: fill.sets,
@@ -205,7 +205,7 @@ impl Trace {
         let account = &mut self.ledger.accounts[owner];
 
         account.cash -= order.size;
-        account.set(side, account.on(side) + fill.output);
+        account.set(outcome, account.on(outcome) + fill.output);
         self.ledger.backing += fill.sets;
         self.ledger.custody += u128::try_from(order.size).unwrap();
 
@@ -215,33 +215,33 @@ impl Trace {
     fn sell(
         &mut self,
         owner: usize,
-        side: Outcome,
+        outcome: Outcome,
         size: SellSize,
         minimum: Minimum,
         deadline: Deadline,
     ) -> bool {
-        let (side, size) = match size {
-            SellSize::Exact(size) => (side, size),
+        let (outcome, size) = match size {
+            SellSize::Exact(size) => (outcome, size),
             SellSize::Held(permille) => {
                 let account = self.ledger.accounts[owner];
-                let side = if account.on(side) == 0 {
-                    opposite(side)
+                let outcome = if account.on(outcome) == 0 {
+                    opposite(outcome)
                 } else {
-                    side
+                    outcome
                 };
-                let part = account.on(side) * u128::from(permille) / 1_000;
+                let part = account.on(outcome) * u128::from(permille) / 1_000;
 
-                (side, units(part.max(1)))
+                (outcome, units(part.max(1)))
             }
         };
-        let order = self.ledger.order(side, size, deadline);
+        let order = self.ledger.order(outcome, size, deadline);
         let (order, expected) = self.ledger.settle(order, minimum, |size| {
-            self.ledger.price_sell(owner, side, size)
+            self.ledger.price_sell(owner, outcome, size)
         });
-        let outcome = self.world.sell(&self.owners[owner], order);
+        let reply = self.world.sell(&self.owners[owner], order);
 
         assert_eq!(
-            outcome,
+            reply,
             expected.map(|fill| units(fill.output)).map_err(refusal),
             "{order:?}"
         );
@@ -250,10 +250,10 @@ impl Trace {
             return false;
         };
 
-        self.fill_reserves(side, fill);
+        self.fill_reserves(outcome, fill);
         self.assert_event(&Sold {
             owner: self.owners[owner].address.clone(),
-            outcome: side,
+            outcome,
             shares_in: order.size,
             gross: fill.sets,
             fee: fill.fee,
@@ -265,7 +265,10 @@ impl Trace {
         let account = &mut self.ledger.accounts[owner];
 
         account.cash += units(fill.output);
-        account.set(side, account.on(side) - u128::try_from(order.size).unwrap());
+        account.set(
+            outcome,
+            account.on(outcome) - u128::try_from(order.size).unwrap(),
+        );
         self.ledger.backing -= fill.sets;
         self.ledger.custody -= fill.output;
 
@@ -285,7 +288,7 @@ impl Trace {
     }
 
     fn split(&mut self, owner: usize, amount: i128) -> bool {
-        let outcome = self.world.split(&self.owners[owner], amount);
+        let reply = self.world.split(&self.owners[owner], amount);
         let sets = u128::try_from(amount).ok().filter(|sets| *sets > 0);
         let (yes, no) = self.ledger.supply();
         let largest = yes.max(no).max(self.ledger.backing);
@@ -299,7 +302,7 @@ impl Trace {
             .then_some(Failure::Contract(10));
         let expected = refusals.into_iter().flatten().next().map(refusal).or(debit);
 
-        assert_eq!(outcome.err(), expected, "split {amount}");
+        assert_eq!(reply.err(), expected, "split {amount}");
 
         let Some(sets) = sets.filter(|_| expected.is_none()) else {
             return false;
@@ -319,7 +322,7 @@ impl Trace {
     }
 
     fn merge(&mut self, owner: usize, amount: i128) -> bool {
-        let outcome = self.world.merge(&self.owners[owner], amount);
+        let reply = self.world.merge(&self.owners[owner], amount);
         let sets = u128::try_from(amount).ok().filter(|sets| *sets > 0);
         let account = self.ledger.accounts[owner];
         let expected = [
@@ -333,7 +336,7 @@ impl Trace {
         .next()
         .map(refusal);
 
-        assert_eq!(outcome.err(), expected, "merge {amount}");
+        assert_eq!(reply.err(), expected, "merge {amount}");
 
         let Some(sets) = sets.filter(|_| expected.is_none()) else {
             return false;
@@ -368,7 +371,7 @@ impl Trace {
         false
     }
 
-    fn redeemed(&mut self, owner: usize, outcome: Result<i128, Failure>) -> bool {
+    fn redeemed(&mut self, owner: usize, reply: Result<i128, Failure>) -> bool {
         let account = self.ledger.accounts[owner];
         let due = self.ledger.result.map(|result| owed(account, result));
         let expected = match due {
@@ -379,7 +382,7 @@ impl Trace {
             Some(due) => Ok(due),
         };
 
-        assert_eq!(outcome, expected.map(units), "redeem {owner}");
+        assert_eq!(reply, expected.map(units), "redeem {owner}");
 
         let Ok(due) = expected else {
             return false;
@@ -399,15 +402,15 @@ impl Trace {
     }
 
     fn liquidate(&mut self) -> bool {
-        let outcome = self.world.redeem_pool();
+        let reply = self.world.redeem_pool();
         let Some(result) = self.ledger.result else {
-            assert_eq!(outcome, Err(refusal(MarketError::Unresolved)));
+            assert_eq!(reply, Err(refusal(MarketError::Unresolved)));
 
             return false;
         };
 
         if self.ledger.liquidated {
-            assert_eq!(outcome, Err(refusal(MarketError::PoolPaid)));
+            assert_eq!(reply, Err(refusal(MarketError::PoolPaid)));
 
             return false;
         }
@@ -416,7 +419,7 @@ impl Trace {
         let payout = owed(reserves, result);
         let fees = self.ledger.fees;
 
-        assert_eq!(outcome, Ok(units(payout + fees)));
+        assert_eq!(reply, Ok(units(payout + fees)));
         self.assert_event(&PoolRedeemed {
             provider: self.owners[PROVIDER].address.clone(),
             yes: reserves.yes,
@@ -439,7 +442,7 @@ impl Trace {
 
     fn resolve(&mut self, result: Resolution) -> bool {
         let client = TestResolverClient::new(&self.world.env, &self.resolver);
-        let outcome = client.try_record(&self.world.market, &result);
+        let reply = client.try_record(&self.world.market, &result);
         let refusals = [
             self.ledger
                 .result
@@ -449,7 +452,7 @@ impl Trace {
         ]
         .map(|error| error.map(|error| soroban_sdk::Error::from_contract_error(error as u32)));
 
-        match outcome {
+        match reply {
             Ok(Ok(())) => {
                 assert_eq!(refusals, [None; 2]);
                 assert_eq!(self.market_events(), 1);
@@ -463,7 +466,7 @@ impl Trace {
 
                 false
             }
-            other => panic!("unexpected resolution outcome {other:?}"),
+            other => panic!("unexpected resolution reply {other:?}"),
         }
     }
 

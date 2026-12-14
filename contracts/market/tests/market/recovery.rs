@@ -4,7 +4,7 @@ use soroban_sdk::testutils::Ledger as _;
 use soroban_sdk::Val;
 
 use crate::fixture::CUTOFF;
-use crate::world::{outcome, Failure, Order, World};
+use crate::world::{decoded, Failure, Order, World};
 
 fn advance(world: &World, ledgers: u32) {
     world.env.ledger().with_mut(|ledger| {
@@ -42,7 +42,7 @@ fn an_archived_position_is_restored_and_redeemed_once() {
     });
 
     assert_eq!(
-        outcome(world.client().try_redeem_for(&alice.address)),
+        decoded(world.client().try_redeem_for(&alice.address)),
         Ok(40)
     );
 
@@ -50,7 +50,7 @@ fn an_archived_position_is_restored_and_redeemed_once() {
 
     assert!(resources.disk_read_entries > 0);
     assert_eq!(
-        outcome(world.client().try_redeem_for(&alice.address)),
+        decoded(world.client().try_redeem_for(&alice.address)),
         Err(Failure::Market(MarketError::EmptyPosition))
     );
     assert_eq!(world.balance(&alice.address), 100);
@@ -96,7 +96,7 @@ fn an_archived_pool_is_restored_and_liquidated_once() {
         Finality::Final(Resolution::Void)
     );
     assert_eq!(
-        outcome(world.client().try_quote_buy(&Outcome::Yes, &10)).map(|_| ()),
+        decoded(world.client().try_quote_buy(&Outcome::Yes, &10)).map(|_| ()),
         Err(Failure::Market(MarketError::Closed))
     );
     assert_eq!(world.balance(&world.provider.address), 101);

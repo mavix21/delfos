@@ -76,18 +76,18 @@ fn net_of(usdc_in: u128, fee_bps: u32) -> u128 {
     usdc_in - fee(usdc_in, fee_bps).unwrap()
 }
 
-fn quote(pool: Pool, side: Outcome, usdc_in: u128, fee_bps: u32) -> Result<Buy, MathError> {
-    buy(pool.book(), pool.reserves, side, usdc_in, fee_bps)
+fn quote(pool: Pool, outcome: Outcome, usdc_in: u128, fee_bps: u32) -> Result<Buy, MathError> {
+    buy(pool.book(), pool.reserves, outcome, usdc_in, fee_bps)
 }
 
 fn check_buy(
     pool: Pool,
-    side: Outcome,
+    outcome: Outcome,
     usdc_in: u128,
     fee_bps: u32,
 ) -> Result<Option<Buy>, TestCaseError> {
     let net = net_of(usdc_in, fee_bps);
-    let result = quote(pool, side, usdc_in, fee_bps);
+    let result = quote(pool, outcome, usdc_in, fee_bps);
 
     if net == 0 {
         prop_assert_eq!(result, Err(MathError::DustTrade));
@@ -102,8 +102,8 @@ fn check_buy(
     }
 
     let trade = result.map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
-    let selected = pool.reserves.on(side);
-    let other = pool.reserves.on(side.other());
+    let selected = pool.reserves.on(outcome);
+    let other = pool.reserves.on(outcome.other());
     let kept = selected + net - trade.shares_out;
 
     prop_assert_eq!(trade.net, net);
@@ -112,33 +112,34 @@ fn check_buy(
     prop_assert!(kept >= 1);
     prop_assert!(kept * (other + net) >= pool.product());
     prop_assert!((kept - 1) * (other + net) < pool.product());
-    prop_assert_eq!(trade.reserves.on(side), kept);
-    prop_assert_eq!(trade.reserves.on(side.other()), other + net);
+    prop_assert_eq!(trade.reserves.on(outcome), kept);
+    prop_assert_eq!(trade.reserves.on(outcome.other()), other + net);
     prop_assert_eq!(trade.book, covered(pool.backing + net));
     prop_assert!(kept <= trade.book.backing && other + net <= trade.book.backing);
 
     Ok(Some(trade))
 }
 
-fn exit(pool: Pool, side: Outcome, shares_in: u128, fee_bps: u32) -> Result<Sell, MathError> {
-    sell(pool.book(), pool.reserves, side, shares_in, fee_bps)
+fn exit(pool: Pool, outcome: Outcome, shares_in: u128, fee_bps: u32) -> Result<Sell, MathError> {
+    sell(pool.book(), pool.reserves, outcome, shares_in, fee_bps)
 }
 
-fn keeps_product(pool: Pool, side: Outcome, shares_in: u128, gross: u128) -> bool {
-    let selected = pool.reserves.on(side) + shares_in;
-    let other = pool.reserves.on(side.other());
+fn keeps_product(pool: Pool, outcome: Outcome, shares_in: u128, gross: u128) -> bool {
+    let selected = pool.reserves.on(outcome) + shares_in;
+    let other = pool.reserves.on(outcome.other());
 
     gross < selected && gross < other && (selected - gross) * (other - gross) >= pool.product()
 }
 
-fn best_gross(pool: Pool, side: Outcome, shares_in: u128) -> u128 {
+fn best_gross(pool: Pool, outcome: Outcome, shares_in: u128) -> u128 {
     let mut feasible = 0;
-    let mut infeasible = (pool.reserves.on(side) + shares_in).min(pool.reserves.on(side.other()));
+    let mut infeasible =
+        (pool.reserves.on(outcome) + shares_in).min(pool.reserves.on(outcome.other()));
 
     while infeasible - feasible > 1 {
         let middle = feasible + (infeasible - feasible) / 2;
 
-        if keeps_product(pool, side, shares_in, middle) {
+        if keeps_product(pool, outcome, shares_in, middle) {
             feasible = middle;
         } else {
             infeasible = middle;
@@ -150,19 +151,19 @@ fn best_gross(pool: Pool, side: Outcome, shares_in: u128) -> u128 {
 
 fn check_sell(
     pool: Pool,
-    side: Outcome,
+    outcome: Outcome,
     shares_in: u128,
     fee_bps: u32,
 ) -> Result<Option<Sell>, TestCaseError> {
-    let result = exit(pool, side, shares_in, fee_bps);
+    let result = exit(pool, outcome, shares_in, fee_bps);
 
-    if shares_in > pool.backing - pool.reserves.on(side) {
+    if shares_in > pool.backing - pool.reserves.on(outcome) {
         prop_assert_eq!(result, Err(MathError::InsufficientPosition));
 
         return Ok(None);
     }
 
-    let gross = best_gross(pool, side, shares_in);
+    let gross = best_gross(pool, outcome, shares_in);
 
     if net_of(gross, fee_bps) == 0 {
         prop_assert_eq!(result, Err(MathError::DustTrade));
@@ -173,16 +174,16 @@ fn check_sell(
     let trade = result.map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
 
     prop_assert_eq!(trade.gross, gross);
-    prop_assert!(!keeps_product(pool, side, shares_in, gross + 1));
+    prop_assert!(!keeps_product(pool, outcome, shares_in, gross + 1));
     prop_assert_eq!(trade.usdc_out, net_of(gross, fee_bps));
     prop_assert_eq!(trade.fee, gross - trade.usdc_out);
     prop_assert_eq!(
-        trade.reserves.on(side),
-        pool.reserves.on(side) + shares_in - gross
+        trade.reserves.on(outcome),
+        pool.reserves.on(outcome) + shares_in - gross
     );
     prop_assert_eq!(
-        trade.reserves.on(side.other()),
-        pool.reserves.on(side.other()) - gross
+        trade.reserves.on(outcome.other()),
+        pool.reserves.on(outcome.other()) - gross
     );
     prop_assert_eq!(trade.book, covered(pool.backing - gross));
 
@@ -211,13 +212,13 @@ proptest! {
     #[test]
     fn a_buy_takes_the_most_shares_the_reserve_product_allows(
         pool in pool(),
-        side in outcome(),
+        outcome in outcome(),
         first in size(),
         second in size(),
         fee_bps in rate(),
     ) {
-        let smaller = check_buy(pool, side, first.min(second), fee_bps)?;
-        let larger = check_buy(pool, side, first.max(second), fee_bps)?;
+        let smaller = check_buy(pool, outcome, first.min(second), fee_bps)?;
+        let larger = check_buy(pool, outcome, first.max(second), fee_bps)?;
 
         if let (Some(smaller), Some(larger)) = (smaller, larger) {
             prop_assert!(smaller.shares_out <= larger.shares_out);
@@ -227,15 +228,15 @@ proptest! {
     #[test]
     fn a_sell_pays_the_most_sets_the_reserve_product_allows(
         pool in pool(),
-        side in outcome(),
+        outcome in outcome(),
         first in any::<u128>(),
         second in any::<u128>(),
         fee_bps in rate(),
     ) {
-        let outside = pool.backing - pool.reserves.on(side);
+        let outside = pool.backing - pool.reserves.on(outcome);
         let (first, second) = (shares_of(outside, first), shares_of(outside, second));
-        let smaller = check_sell(pool, side, first.min(second), fee_bps)?;
-        let larger = check_sell(pool, side, first.max(second), fee_bps)?;
+        let smaller = check_sell(pool, outcome, first.min(second), fee_bps)?;
+        let larger = check_sell(pool, outcome, first.max(second), fee_bps)?;
 
         if let (Some(smaller), Some(larger)) = (smaller, larger) {
             prop_assert!(smaller.usdc_out <= larger.usdc_out);
@@ -245,17 +246,17 @@ proptest! {
     #[test]
     fn selling_straight_after_buying_never_profits(
         pool in pool(),
-        side in outcome(),
+        outcome in outcome(),
         usdc_in in size(),
         fee_bps in rate(),
     ) {
-        if let Some(bought) = check_buy(pool, side, usdc_in, fee_bps)? {
+        if let Some(bought) = check_buy(pool, outcome, usdc_in, fee_bps)? {
             let after = Pool {
                 backing: bought.book.backing,
                 reserves: bought.reserves,
             };
 
-            if let Some(sold) = check_sell(after, side, bought.shares_out, fee_bps)? {
+            if let Some(sold) = check_sell(after, outcome, bought.shares_out, fee_bps)? {
                 prop_assert!(sold.gross <= bought.net);
                 prop_assert!(sold.usdc_out <= usdc_in);
             }

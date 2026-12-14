@@ -1,7 +1,7 @@
 use soroban_sdk::{Address, IntoVal};
 
 use crate::fixture::{register_market, FEE_BPS};
-use crate::world::{outcome, Failure, World};
+use crate::world::{decoded, Failure, World};
 
 #[derive(Clone, Copy, Debug)]
 enum Forgery {
@@ -42,7 +42,7 @@ fn split_needs_a_signature_for_exactly_this_deposit() {
         world.env.set_auths(&[entry]);
 
         assert_eq!(
-            outcome(world.client().try_split(&alice.address, &10)),
+            decoded(world.client().try_split(&alice.address, &10)),
             Err(Failure::Host),
             "{forgery:?}"
         );
@@ -84,14 +84,14 @@ fn a_consumed_signature_cannot_split_twice() {
     world.env.set_auths(std::slice::from_ref(&entry));
 
     assert_eq!(
-        outcome(world.client().try_split(&alice.address, &10)),
+        decoded(world.client().try_split(&alice.address, &10)),
         Ok(())
     );
 
     world.env.set_auths(&[entry]);
 
     assert_eq!(
-        outcome(world.client().try_split(&alice.address, &10)),
+        decoded(world.client().try_split(&alice.address, &10)),
         Err(Failure::Host)
     );
     assert_eq!(world.client().state().backing, 110);

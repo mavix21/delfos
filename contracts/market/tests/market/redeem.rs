@@ -5,7 +5,7 @@ use soroban_sdk::{Address, Event as _, IntoVal};
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
 use crate::signing::Signer;
-use crate::world::{outcome, Failure, World};
+use crate::world::{decoded, Failure, World};
 
 fn voided(deposits: &[i128]) -> (World, std::vec::Vec<Signer>) {
     let world = World::new();
@@ -106,7 +106,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
     world.sign(&bob, world.call(&world.market, "redeem", args, std::vec![]));
 
     assert_eq!(
-        outcome(world.client().try_redeem(&alice.address)),
+        decoded(world.client().try_redeem(&alice.address)),
         Err(Failure::Host)
     );
     assert_eq!(world.redeem_for(&bob.address), Err(empty()));
@@ -124,7 +124,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
 
         world.unsigned();
 
-        assert_eq!(outcome(world.client().try_redeem(&owner)), invalid);
+        assert_eq!(decoded(world.client().try_redeem(&owner)), invalid);
         assert_eq!(world.redeem_for(&owner), invalid);
     }
 }
