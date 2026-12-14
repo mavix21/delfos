@@ -1,4 +1,4 @@
-use market::math::{redeem, Book, MathError, Resolution, Shares, MAX_SUPPLY};
+use market::math::{covers_final_claims, redeem, Book, MathError, Resolution, Shares, MAX_SUPPLY};
 use proptest::prelude::*;
 
 fn partition(total: u128, cuts: &[u128]) -> std::vec::Vec<u128> {
@@ -68,6 +68,7 @@ fn check(total: u128, holdings: &[Shares], resolution: Resolution) {
         };
 
         assert!(won <= entitled && entitled - won < 2);
+        assert!(covers_final_claims(next, resolution));
 
         odd_owners += (holding.yes + holding.no) % 2;
         paid_out += paid;
