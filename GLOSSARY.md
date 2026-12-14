@@ -18,7 +18,17 @@ _Avoid_: Ticket, token (positions are not SEP-41 tokens in v1).
 **Pool**: A market's Fixed Product Market Maker. It holds outcome shares, quotes buys and sells against them and keeps the product of its reserves from decreasing.
 _Avoid_: Order book, AMM when referring to a market's pool specifically.
 
+**Reserves**: The YES and NO shares the pool holds. Their ratio sets the pool's price, and fees are never part of them.
+
+**Provider**: The house account, named when a market is created, that alone funds its pool. It carries the pool's trading losses, and the pool's final value and fees are paid to it.
+_Avoid_: LP, liquidity provider shares (v1 issues no shares of a pool).
+
+**Seed**: The single amount of USDC the provider puts into an open market's pool, turned into complete sets so both reserves start equal. The pool cannot trade before it, and it is never topped up or taken back early.
+
 **Quote**: The pool's price for a given trade size, with a minimum output and an expiry.
+
+**Fee**: The market's fixed cut, in basis points, of the USDC going into a buy or coming out of a sell. It is kept apart from the USDC backing the shares and paid only to the provider, after resolution.
+_Avoid_: Commission; network fee, which is a different charge.
 
 **Cash-out**: Selling a position back to the pool before resolution, at the quote for that size.
 _Avoid_: Withdraw, which moves Cash off Delfos.
