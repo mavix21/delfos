@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use market::{MarketClient, MarketError, Resolution};
+use market::{MarketClient, MarketError, Outcome, Resolution};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
 
@@ -25,6 +25,25 @@ pub fn outcome<T, E: core::fmt::Debug>(
         Err(Ok(error)) => Err(Failure::Market(error)),
         Err(Err(InvokeError::Contract(code))) => Err(Failure::Contract(code)),
         Err(Err(InvokeError::Abort)) => Err(Failure::Host),
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Order {
+    pub side: Outcome,
+    pub size: i128,
+    pub min_out: i128,
+    pub expires_at: u64,
+}
+
+impl Order {
+    pub fn new(side: Outcome, size: i128) -> Self {
+        Self {
+            side,
+            size,
+            min_out: 1,
+            expires_at: CUTOFF,
+        }
     }
 }
 
@@ -196,6 +215,36 @@ impl World {
         self.sign(owner, self.merge_call(&owner.address, amount));
 
         outcome(self.client().try_merge(&owner.address, &amount))
+    }
+
+    pub fn buy_call(&self, owner: &Address, order: Order) -> xdr::SorobanAuthorizedInvocation {
+        let args = (
+            owner.clone(),
+            order.side,
+            order.size,
+            order.min_out,
+            order.expires_at,
+        )
+            .into_val(&self.env);
+        let transfer = self.transfer_call(owner, &self.market, order.size.max(0));
+
+        self.call(&self.market, "buy", args, std::vec![transfer])
+    }
+
+    pub fn buy(&self, owner: &Signer, order: Order) -> Result<u128, Failure> {
+        self.sign(owner, self.buy_call(&owner.address, order));
+
+        self.submit_buy(&owner.address, order)
+    }
+
+    pub fn submit_buy(&self, owner: &Address, order: Order) -> Result<u128, Failure> {
+        outcome(self.client().try_buy(
+            owner,
+            &order.side,
+            &order.size,
+            &order.min_out,
+            &order.expires_at,
+        ))
     }
 
     pub fn set_authorized(&self, holder: &Address, authorized: bool) {

@@ -21,6 +21,9 @@ pub enum MarketError {
     Unseeded = 112,
     AlreadySeeded = 113,
     DustTrade = 114,
+    ExpiredQuote = 115,
+    InvalidExpiry = 116,
+    Slippage = 117,
     PoolPaid = 118,
 }
 

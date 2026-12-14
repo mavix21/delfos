@@ -1,6 +1,6 @@
 use soroban_sdk::{contractevent, Address, BytesN, Env};
 
-use crate::types::{Config, Position, Resolution};
+use crate::types::{Config, Outcome, Position, Resolution};
 
 #[contractevent(sparse = false)]
 pub struct Created {
@@ -29,6 +29,19 @@ pub struct PoolRedeemed {
     pub payout: u128,
     pub fees: u128,
     pub paid: i128,
+}
+
+#[contractevent]
+pub struct Bought {
+    #[topic]
+    pub owner: Address,
+    pub outcome: Outcome,
+    pub usdc_in: i128,
+    pub fee: u128,
+    pub net: u128,
+    pub shares_out: u128,
+    pub yes: u128,
+    pub no: u128,
 }
 
 #[contractevent]
