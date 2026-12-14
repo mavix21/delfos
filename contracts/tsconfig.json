@@ -1,7 +1,13 @@
 {
   "extends": "@delfos/tsconfig/base.json",
   "compilerOptions": {
-    "types": ["bun"]
+    "types": ["bun"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": ["@effect/vitest"]
+      }
+    ]
   },
   "include": ["scripts/**/*.ts"]
 }

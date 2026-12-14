@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "bun scripts/build.ts",
-    "test": "cargo test --workspace --locked",
+    "deploy:testnet": "bun scripts/deploy-testnet.ts",
+    "test": "cargo test --workspace --locked && vitest run",
     "typecheck": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && tsc --noEmit"
   },
   "dependencies": {
@@ -13,7 +14,9 @@
   },
   "devDependencies": {
     "@delfos/tsconfig": "workspace:*",
+    "@effect/vitest": "4.2.1",
     "@types/bun": "1.4.5",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "5.1.2"
   }
 }

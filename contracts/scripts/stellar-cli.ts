@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { Context, Effect, Layer, Schema } from "effect";
 
 export const STELLAR_CLI_VERSION = "30.0.1";
@@ -28,6 +30,7 @@ export class StellarCli extends Context.Service<
         return Effect.tryPromise({
           try: async () => {
             const child = Bun.spawn(["stellar", ...args], {
+              cwd: resolve(import.meta.dirname, ".."),
               stdout: "pipe",
               stderr: "inherit",
             });
