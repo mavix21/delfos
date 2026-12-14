@@ -18,3 +18,4 @@ playwright-report
 target
 .soroban
 .stellar
+test_snapshots

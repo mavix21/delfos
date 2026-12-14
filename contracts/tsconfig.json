@@ -1,0 +1,7 @@
+{
+  "extends": "@delfos/tsconfig/base.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  "include": ["scripts/**/*.ts"]
+}

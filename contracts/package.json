@@ -1,0 +1,19 @@
+{
+  "name": "@delfos/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "test": "cargo test --workspace --locked",
+    "typecheck": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && tsc --noEmit"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@delfos/tsconfig": "workspace:*",
+    "@types/bun": "1.4.5",
+    "typescript": "catalog:"
+  }
+}

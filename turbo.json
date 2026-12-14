@@ -16,6 +16,16 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "@delfos/contracts#build": {
+      "cache": false,
+      "outputs": ["dist/**"]
+    },
+    "@delfos/contracts#test": {
+      "cache": false
+    },
+    "@delfos/contracts#typecheck": {
+      "cache": false
     }
   }
 }
