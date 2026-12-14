@@ -1,7 +1,7 @@
 use soroban_sdk::{Address, Env};
 
 use crate::error::MarketError;
-use crate::events::Bought;
+use crate::events::{Bought, Sold};
 use crate::math::{Book, Shares};
 use crate::types::{BuyQuote, Config, Outcome, Pool, Reserves, SellQuote, State};
 use crate::{collateral, guards, math, storage};
@@ -205,4 +205,53 @@ pub(crate) fn buy(
     .publish(env);
 
     Ok(trade.shares_out)
+}
+
+pub(crate) fn sell(
+    env: &Env,
+    owner: Address,
+    outcome: Outcome,
+    shares_in: i128,
+    min_out: i128,
+    expires_at: u64,
+) -> Result<i128, MarketError> {
+    guards::require_eligible_owner(env, &owner)?;
+    owner.require_auth();
+
+    let pool = OpenPool::load(env)?;
+    let limits = pool.admit(env, shares_in, min_out, expires_at)?;
+    let holding: Shares = storage::position(env, &owner).into();
+    let remaining = holding
+        .on(outcome.into())
+        .checked_sub(limits.size)
+        .ok_or(MarketError::InsufficientPosition)?;
+    let trade = pool.price_sell(outcome, limits.size)?;
+
+    limits.require_output(trade.usdc_out)?;
+
+    let fees = pool.accrued(trade.fee)?;
+
+    collateral::liabilities(trade.book.backing, fees)?;
+
+    let balance = pool.require_backed(env)?;
+
+    pool.record(env, trade.book, trade.reserves, fees);
+    storage::set_position(env, &owner, holding.with(outcome.into(), remaining).into());
+
+    let paid = collateral::pay(env, &pool.config.usdc, &owner, trade.usdc_out, balance)?;
+
+    storage::extend_instance(env);
+    Sold {
+        owner,
+        outcome,
+        shares_in,
+        gross: trade.gross,
+        fee: trade.fee,
+        usdc_out: trade.usdc_out,
+        yes: trade.reserves.yes,
+        no: trade.reserves.no,
+    }
+    .publish(env);
+
+    Ok(paid)
 }
