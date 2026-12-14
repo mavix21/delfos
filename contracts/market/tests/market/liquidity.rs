@@ -64,7 +64,7 @@ fn a_refused_seed_leaves_the_pool_empty() {
         assert_eq!(world.seed(amount), refused(error), "{amount}");
     }
 
-    world.sign(&outsider, world.seed_call(10));
+    world.impersonate(&outsider, &world.provider.address, world.seed_call(10));
 
     assert_eq!(outcome(world.client().try_seed(&10)), Err(Failure::Host));
     assert_eq!(world.seed(10), Err(Failure::Contract(10)));

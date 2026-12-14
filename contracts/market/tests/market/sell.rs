@@ -117,12 +117,12 @@ fn a_sell_needs_the_owner_signature_for_exactly_this_trade() {
             },
             Forgery::OtherSigner => order,
         };
-        let signer = match forgery {
-            Forgery::OtherSigner => &bob,
-            _ => &alice,
-        };
+        let authorized = world.sell_call(&alice.address, signed);
 
-        world.sign(signer, world.sell_call(&alice.address, signed));
+        match forgery {
+            Forgery::OtherSigner => world.impersonate(&bob, &alice.address, authorized),
+            _ => world.sign(&alice, authorized),
+        }
 
         assert_eq!(
             world.submit_sell(&alice.address, order),

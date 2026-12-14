@@ -130,12 +130,10 @@ fn a_buy_needs_a_signature_for_exactly_this_trade() {
             _ => {}
         }
 
-        let signer = match forgery {
-            Forgery::OtherSigner => &bob,
-            _ => &alice,
-        };
-
-        world.sign(signer, authorized);
+        match forgery {
+            Forgery::OtherSigner => world.impersonate(&bob, &alice.address, authorized),
+            _ => world.sign(&alice, authorized),
+        }
 
         assert_eq!(
             world.submit_buy(&alice.address, order),
