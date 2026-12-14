@@ -1224,6 +1224,7 @@ name = "market"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "soroban-ledger-snapshot",
  "soroban-sdk",
 ]
 

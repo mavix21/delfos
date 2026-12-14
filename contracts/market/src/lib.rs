@@ -1,6 +1,65 @@
 #![no_std]
 
-use soroban_sdk::contract;
+mod collateral;
+mod error;
+mod events;
+mod storage;
+mod types;
+
+use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Executable};
+
+pub use error::MarketError;
+pub use events::Created;
+pub use types::{Config, Finality, Position, Resolution, State};
 
 #[contract]
 pub struct Market;
+
+#[contractimpl]
+impl Market {
+    pub fn __constructor(
+        env: Env,
+        rules_hash: BytesN<32>,
+        cutoff: u64,
+        resolver: Option<Address>,
+    ) -> Result<(), MarketError> {
+        let usdc = collateral::pinned_usdc(&env)?;
+        let resolver_is_usable = resolver.as_ref().is_none_or(|resolver| {
+            *resolver != env.current_contract_address()
+                && matches!(resolver.executable(), Some(Executable::Wasm(_)))
+        });
+
+        if cutoff <= env.ledger().timestamp()
+            || rules_hash.to_array() == [0; 32]
+            || !resolver_is_usable
+        {
+            return Err(MarketError::InvalidConfig);
+        }
+
+        let config = Config {
+            rules_hash,
+            cutoff,
+            resolver,
+            usdc,
+        };
+
+        storage::set_config(&env, &config);
+        storage::set_state(&env, &State::default());
+        storage::extend_instance(&env);
+        events::created(&env, config);
+
+        Ok(())
+    }
+
+    pub fn config(env: Env) -> Result<Config, MarketError> {
+        storage::config(&env)
+    }
+
+    pub fn state(env: Env) -> Result<State, MarketError> {
+        storage::state(&env)
+    }
+
+    pub fn position(env: Env, owner: Address) -> Position {
+        storage::position(&env, &owner)
+    }
+}
