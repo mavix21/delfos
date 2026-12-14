@@ -10,6 +10,13 @@ pub struct Created {
     pub usdc: Address,
 }
 
+#[contractevent]
+pub struct Split {
+    #[topic]
+    pub owner: Address,
+    pub amount: i128,
+}
+
 pub(crate) fn created(env: &Env, config: Config) {
     Created {
         rules_hash: config.rules_hash,
@@ -18,4 +25,8 @@ pub(crate) fn created(env: &Env, config: Config) {
         usdc: config.usdc,
     }
     .publish(env);
+}
+
+pub(crate) fn split(env: &Env, owner: Address, amount: i128) {
+    Split { owner, amount }.publish(env);
 }

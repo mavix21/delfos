@@ -13,6 +13,8 @@ doctest = false
 soroban-sdk = { workspace = true }
 
 [dev-dependencies]
+ed25519-dalek = { workspace = true }
 proptest = { workspace = true }
+sha2 = { workspace = true }
 soroban-ledger-snapshot = { workspace = true }
 soroban-sdk = { workspace = true, features = ["testutils"] }

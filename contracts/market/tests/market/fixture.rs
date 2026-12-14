@@ -4,6 +4,8 @@ use soroban_sdk::testutils::EnvTestConfig;
 use soroban_sdk::xdr::{self, Limits, WriteXdr};
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, ContractExecutable, Env};
 
+use crate::signing::issuer_entry;
+
 pub const TESTNET_NETWORK_ID: [u8; 32] = [
     0xce, 0xe0, 0x30, 0x2d, 0x59, 0x84, 0x4d, 0x32, 0xbd, 0xca, 0x91, 0x5c, 0x82, 0x03, 0xdd, 0x44,
     0xb3, 0x3f, 0xbb, 0x7e, 0xdc, 0x19, 0x05, 0x1e, 0xa3, 0x7a, 0xbe, 0xdf, 0x28, 0xec, 0xd4, 0x72,
@@ -43,7 +45,7 @@ pub fn testnet() -> Env {
         min_persistent_entry_ttl: 120_960,
         min_temp_entry_ttl: 16,
         max_entry_ttl: 3_110_400,
-        ledger_entries: Vec::new(),
+        ledger_entries: std::vec![issuer_entry()],
     });
 
     env.set_config(EnvTestConfig {
@@ -53,8 +55,12 @@ pub fn testnet() -> Env {
     env
 }
 
-pub fn issuer_id(env: &Env) -> xdr::AccountId {
-    match xdr::ScAddress::from(&Address::from_str(env, USDC_ISSUER)) {
+pub fn issuer_id() -> xdr::AccountId {
+    let env = Env::new_with_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+
+    match xdr::ScAddress::from(&Address::from_str(&env, USDC_ISSUER)) {
         xdr::ScAddress::Account(account_id) => account_id,
         _ => panic!("the issuer is an account"),
     }
@@ -63,7 +69,7 @@ pub fn issuer_id(env: &Env) -> xdr::AccountId {
 pub fn deploy_usdc(env: &Env) -> Address {
     let asset = xdr::Asset::CreditAlphanum4(xdr::AlphaNum4 {
         asset_code: xdr::AssetCode4(*b"USDC"),
-        issuer: issuer_id(env),
+        issuer: issuer_id(),
     })
     .to_xdr(Limits::none())
     .unwrap();
