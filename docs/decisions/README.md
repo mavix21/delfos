@@ -33,3 +33,5 @@ Status: Accepted (YYYY-MM-DD)
 
 ## Consequences
 ```
+
+| [0016](0016-omitted-restore-is-not-tested.md) | An omitted archive restore is not tested |
