@@ -25,6 +25,7 @@ impl From<MathError> for MarketError {
         match error {
             MathError::SupplyLimit => Self::SupplyLimit,
             MathError::InsufficientPosition => Self::InsufficientPosition,
+            MathError::EmptyPosition => Self::EmptyPosition,
             MathError::Arithmetic => Self::Arithmetic,
             MathError::Invariant => Self::Invariant,
         }
