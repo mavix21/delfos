@@ -6,7 +6,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
 use crate::fixture::CUTOFF;
-use crate::world::{outcome, Failure, Order, World, LIQUIDITY};
+use crate::world::{decoded, Failure, Order, World, LIQUIDITY};
 
 fn refused(error: MarketError) -> Result<(), Failure> {
     Err(Failure::Market(error))
@@ -67,7 +67,7 @@ fn a_refused_seed_leaves_the_pool_empty() {
 
     world.impersonate(&outsider, &world.provider.address, world.seed_call(10));
 
-    assert_eq!(outcome(world.client().try_seed(&10)), Err(Failure::Host));
+    assert_eq!(decoded(world.client().try_seed(&10)), Err(Failure::Host));
     assert_eq!(world.seed(10), Err(Failure::Contract(10)));
     assert_eq!(world.client().pool(), Pool::Empty);
     assert_eq!(world.client().state(), State::default());

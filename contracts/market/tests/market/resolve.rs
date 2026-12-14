@@ -5,7 +5,7 @@ use soroban_sdk::{Error, Event as _, IntoVal};
 
 use crate::fixture::CUTOFF;
 use crate::resolver::{TestResolver, TestResolverClient};
-use crate::world::{outcome, Failure, World};
+use crate::world::{decoded, Failure, World};
 
 fn resolved_world() -> (World, soroban_sdk::Address) {
     let env = crate::fixture::testnet();
@@ -99,7 +99,7 @@ fn nobody_else_can_resolve_a_market_that_has_a_resolver() {
     );
 
     assert_eq!(
-        outcome(world.client().try_resolve(&Resolution::Void)),
+        decoded(world.client().try_resolve(&Resolution::Void)),
         Err(Failure::Host)
     );
     assert_eq!(world.client().state().finality, Finality::Open);
@@ -112,7 +112,7 @@ fn a_market_without_a_resolver_only_ever_voids() {
     world.unsigned();
 
     assert_eq!(
-        outcome(world.client().try_resolve(&Resolution::Void)),
+        decoded(world.client().try_resolve(&Resolution::Void)),
         Err(Failure::Market(MarketError::TooEarly))
     );
 
@@ -120,14 +120,14 @@ fn a_market_without_a_resolver_only_ever_voids() {
 
     for result in [Resolution::Yes, Resolution::No] {
         assert_eq!(
-            outcome(world.client().try_resolve(&result)),
+            decoded(world.client().try_resolve(&result)),
             Err(Failure::Market(MarketError::InvalidConfig)),
             "{result:?}"
         );
     }
 
     assert_eq!(
-        outcome(world.client().try_resolve(&Resolution::Void)),
+        decoded(world.client().try_resolve(&Resolution::Void)),
         Ok(())
     );
     assert_eq!(

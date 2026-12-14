@@ -3,7 +3,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
 use crate::fixture::CUTOFF;
-use crate::world::{outcome, Failure, World};
+use crate::world::{decoded, Failure, World};
 
 #[test]
 fn merge_returns_exactly_the_sets_it_burns() {
@@ -61,7 +61,7 @@ fn a_refused_merge_changes_nothing() {
     world.sign(&empty, world.merge_call(&alice.address, 10));
 
     assert_eq!(
-        outcome(world.client().try_merge(&alice.address, &10)),
+        decoded(world.client().try_merge(&alice.address, &10)),
         Err(Failure::Host)
     );
 

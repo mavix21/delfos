@@ -2,18 +2,18 @@ use market::{BuyQuote, MarketError, Outcome, SellQuote, MAX_SUPPLY};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 
 use crate::fixture::{CUTOFF, NOW};
-use crate::world::{outcome, Failure, World};
+use crate::world::{decoded, Failure, World};
 
-fn quoted_buy(world: &World, side: Outcome, usdc_in: i128) -> Result<BuyQuote, Failure> {
+fn quoted_buy(world: &World, outcome: Outcome, usdc_in: i128) -> Result<BuyQuote, Failure> {
     world.unsigned();
 
-    outcome(world.client().try_quote_buy(&side, &usdc_in))
+    decoded(world.client().try_quote_buy(&outcome, &usdc_in))
 }
 
-fn quoted_sell(world: &World, side: Outcome, shares_in: i128) -> Result<SellQuote, Failure> {
+fn quoted_sell(world: &World, outcome: Outcome, shares_in: i128) -> Result<SellQuote, Failure> {
     world.unsigned();
 
-    outcome(world.client().try_quote_sell(&side, &shares_in))
+    decoded(world.client().try_quote_sell(&outcome, &shares_in))
 }
 
 fn refused<T>(error: MarketError) -> Result<T, Failure> {

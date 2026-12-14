@@ -3,21 +3,10 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _};
 
 use crate::fixture::{register_market, CUTOFF, FEE_BPS, NOW, USDC_ISSUER, USDC_SAC};
-use crate::signing::Signer;
-use crate::world::{outcome, Failure, Order, World};
+use crate::world::{decoded, Failure, Order, World};
 
 fn refused(error: MarketError) -> Result<u128, Failure> {
     Err(Failure::Market(error))
-}
-
-fn books(world: &World, owner: &Signer) -> (market::State, Pool, Position, i128, i128) {
-    (
-        world.client().state(),
-        world.client().pool(),
-        world.client().position(&owner.address),
-        world.balance(&world.market),
-        world.balance(&owner.address),
-    )
 }
 
 fn pool(yes: u128, no: u128, fees: u128) -> Pool {
@@ -71,9 +60,9 @@ fn quotes_after_a_fill_follow_the_skewed_reserves() {
 
     let client = world.client();
 
-    for (side, shares_out, usdc_out) in [(Outcome::Yes, 16, 7), (Outcome::No, 18, 6)] {
-        assert_eq!(client.quote_buy(&side, &10).shares_out, shares_out);
-        assert_eq!(client.quote_sell(&side, &17).usdc_out, usdc_out);
+    for (outcome, shares_out, usdc_out) in [(Outcome::Yes, 16, 7), (Outcome::No, 18, 6)] {
+        assert_eq!(client.quote_buy(&outcome, &10).shares_out, shares_out);
+        assert_eq!(client.quote_sell(&outcome, &17).usdc_out, usdc_out);
     }
 }
 
@@ -95,7 +84,7 @@ fn a_buy_needs_a_signature_for_exactly_this_trade() {
     let bob = world.funded(2, 100);
     let other = register_market(&world.env, None, &world.provider.address, FEE_BPS);
     let order = Order::new(Outcome::Yes, 10);
-    let before = books(&world, &alice);
+    let before = world.books(&alice);
 
     for forgery in [
         Forgery::Size,
@@ -109,7 +98,7 @@ fn a_buy_needs_a_signature_for_exactly_this_trade() {
         let signed = match forgery {
             Forgery::Size => Order { size: 9, ..order },
             Forgery::Outcome => Order {
-                side: Outcome::No,
+                outcome: Outcome::No,
                 ..order
             },
             Forgery::Minimum => Order {
@@ -140,7 +129,7 @@ fn a_buy_needs_a_signature_for_exactly_this_trade() {
             Err(Failure::Host),
             "{forgery:?}"
         );
-        assert_eq!(books(&world, &alice), before, "{forgery:?}");
+        assert_eq!(world.books(&alice), before, "{forgery:?}");
     }
 }
 
@@ -174,7 +163,7 @@ fn a_refused_buy_changes_nothing() {
     let alice = world.funded(1, 100);
     let order = Order::new(Outcome::Yes, 10);
     let over = i128::try_from(MAX_SUPPLY).unwrap() + 1;
-    let before = books(&world, &alice);
+    let before = world.books(&alice);
     let cases = [
         (
             Order { size: 0, ..order },
@@ -239,7 +228,7 @@ fn a_refused_buy_changes_nothing() {
 
     for (case, expected) in cases {
         assert_eq!(world.buy(&alice, case), expected, "{case:?}");
-        assert_eq!(books(&world, &alice), before, "{case:?}");
+        assert_eq!(world.books(&alice), before, "{case:?}");
     }
 
     assert_eq!(
@@ -301,7 +290,7 @@ fn a_buy_checks_the_owner_the_market_and_the_pool_first() {
     world.unsigned();
 
     assert_eq!(
-        outcome(world.client().try_quote_buy(&Outcome::Yes, &10)).map(|_| ()),
+        decoded(world.client().try_quote_buy(&Outcome::Yes, &10)).map(|_| ()),
         Err(Failure::Market(MarketError::Closed))
     );
 }
@@ -333,7 +322,7 @@ fn unpaid_fees_must_stay_covered_before_more_money_moves() {
 
     world.claw_back(&world.market, 1);
 
-    let before = books(&world, &alice);
+    let before = world.books(&alice);
 
     assert_eq!(before.3, 114);
     assert_eq!(world.buy(&alice, order), refused(MarketError::Invariant));
@@ -345,7 +334,7 @@ fn unpaid_fees_must_stay_covered_before_more_money_moves() {
         world.merge(&alice, 5),
         Err(Failure::Market(MarketError::Invariant))
     );
-    assert_eq!(books(&world, &alice), before);
+    assert_eq!(world.books(&alice), before);
 
     world.mint(&world.market, 1);
 

@@ -4,7 +4,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Event as _, Val};
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
-use crate::world::{outcome, Failure, World, LIQUIDITY};
+use crate::world::{decoded, Failure, World, LIQUIDITY};
 
 fn books(world: &World) -> (State, i128) {
     (world.client().state(), world.balance(&world.market))
@@ -196,8 +196,8 @@ fn forbidden_owners_are_refused_before_any_signature() {
     ] {
         let invalid = Err(Failure::Market(MarketError::InvalidOwner));
 
-        assert_eq!(outcome(world.client().try_split(&owner, &1)), invalid);
-        assert_eq!(outcome(world.client().try_merge(&owner, &1)), invalid);
+        assert_eq!(decoded(world.client().try_split(&owner, &1)), invalid);
+        assert_eq!(decoded(world.client().try_merge(&owner, &1)), invalid);
     }
 }
 

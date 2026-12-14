@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use market::{MarketClient, MarketError, Outcome, Resolution};
+use market::{MarketClient, MarketError, Outcome, Pool, Position, Resolution, State};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
 
@@ -17,7 +17,7 @@ pub enum Failure {
     Host,
 }
 
-pub fn outcome<T, E: core::fmt::Debug>(
+pub fn decoded<T, E: core::fmt::Debug>(
     result: Result<Result<T, E>, Result<MarketError, InvokeError>>,
 ) -> Result<T, Failure> {
     match result {
@@ -30,16 +30,16 @@ pub fn outcome<T, E: core::fmt::Debug>(
 
 #[derive(Clone, Copy, Debug)]
 pub struct Order {
-    pub side: Outcome,
+    pub outcome: Outcome,
     pub size: i128,
     pub min_out: i128,
     pub expires_at: u64,
 }
 
 impl Order {
-    pub fn new(side: Outcome, size: i128) -> Self {
+    pub fn new(outcome: Outcome, size: i128) -> Self {
         Self {
-            side,
+            outcome,
             size,
             min_out: 1,
             expires_at: CUTOFF,
@@ -192,13 +192,13 @@ impl World {
     pub fn seed(&self, amount: i128) -> Result<(), Failure> {
         self.sign(&self.provider, self.seed_call(amount));
 
-        outcome(self.client().try_seed(&amount))
+        decoded(self.client().try_seed(&amount))
     }
 
     pub fn redeem_pool(&self) -> Result<i128, Failure> {
         self.unsigned();
 
-        outcome(self.client().try_redeem_pool())
+        decoded(self.client().try_redeem_pool())
     }
 
     pub fn resolve_void(&self) {
@@ -221,7 +221,7 @@ impl World {
     pub fn split(&self, owner: &Signer, amount: i128) -> Result<(), Failure> {
         self.sign(owner, self.split_call(&owner.address, amount));
 
-        outcome(self.client().try_split(&owner.address, &amount))
+        decoded(self.client().try_split(&owner.address, &amount))
     }
 
     pub fn merge_call(&self, owner: &Address, amount: i128) -> xdr::SorobanAuthorizedInvocation {
@@ -233,13 +233,13 @@ impl World {
     pub fn merge(&self, owner: &Signer, amount: i128) -> Result<(), Failure> {
         self.sign(owner, self.merge_call(&owner.address, amount));
 
-        outcome(self.client().try_merge(&owner.address, &amount))
+        decoded(self.client().try_merge(&owner.address, &amount))
     }
 
     pub fn buy_call(&self, owner: &Address, order: Order) -> xdr::SorobanAuthorizedInvocation {
         let args = (
             owner.clone(),
-            order.side,
+            order.outcome,
             order.size,
             order.min_out,
             order.expires_at,
@@ -257,9 +257,9 @@ impl World {
     }
 
     pub fn submit_buy(&self, owner: &Address, order: Order) -> Result<u128, Failure> {
-        outcome(self.client().try_buy(
+        decoded(self.client().try_buy(
             owner,
-            &order.side,
+            &order.outcome,
             &order.size,
             &order.min_out,
             &order.expires_at,
@@ -269,7 +269,7 @@ impl World {
     pub fn sell_call(&self, owner: &Address, order: Order) -> xdr::SorobanAuthorizedInvocation {
         let args = (
             owner.clone(),
-            order.side,
+            order.outcome,
             order.size,
             order.min_out,
             order.expires_at,
@@ -286,13 +286,23 @@ impl World {
     }
 
     pub fn submit_sell(&self, owner: &Address, order: Order) -> Result<i128, Failure> {
-        outcome(self.client().try_sell(
+        decoded(self.client().try_sell(
             owner,
-            &order.side,
+            &order.outcome,
             &order.size,
             &order.min_out,
             &order.expires_at,
         ))
+    }
+
+    pub fn books(&self, owner: &Signer) -> (State, Pool, Position, i128, i128) {
+        (
+            self.client().state(),
+            self.client().pool(),
+            self.client().position(&owner.address),
+            self.balance(&self.market),
+            self.balance(&owner.address),
+        )
     }
 
     pub fn set_authorized(&self, holder: &Address, authorized: bool) {
@@ -320,12 +330,12 @@ impl World {
 
         self.sign(owner, self.call(&self.market, "redeem", args, std::vec![]));
 
-        outcome(self.client().try_redeem(&owner.address))
+        decoded(self.client().try_redeem(&owner.address))
     }
 
     pub fn redeem_for(&self, owner: &Address) -> Result<i128, Failure> {
         self.unsigned();
 
-        outcome(self.client().try_redeem_for(owner))
+        decoded(self.client().try_redeem_for(owner))
     }
 }

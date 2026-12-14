@@ -12,15 +12,15 @@ pub struct Account {
 }
 
 impl Account {
-    pub fn on(self, side: Outcome) -> u128 {
-        match side {
+    pub fn on(self, outcome: Outcome) -> u128 {
+        match outcome {
             Outcome::Yes => self.yes,
             Outcome::No => self.no,
         }
     }
 
-    pub fn set(&mut self, side: Outcome, amount: u128) {
-        match side {
+    pub fn set(&mut self, outcome: Outcome, amount: u128) {
+        match outcome {
             Outcome::Yes => self.yes = amount,
             Outcome::No => self.no = amount,
         }
@@ -70,8 +70,8 @@ pub fn owed(account: Account, result: Resolution) -> u128 {
     }
 }
 
-pub fn opposite(side: Outcome) -> Outcome {
-    match side {
+pub fn opposite(outcome: Outcome) -> Outcome {
+    match outcome {
         Outcome::Yes => Outcome::No,
         Outcome::No => Outcome::Yes,
     }
@@ -106,7 +106,7 @@ impl Ledger {
         self.result.is_some() || self.now >= CUTOFF
     }
 
-    pub fn order(&self, side: Outcome, size: i128, deadline: Deadline) -> Order {
+    pub fn order(&self, outcome: Outcome, size: i128, deadline: Deadline) -> Order {
         let expires_at = match deadline {
             Deadline::Live => (self.now + 30).min(CUTOFF),
             Deadline::Now => self.now.min(CUTOFF),
@@ -114,7 +114,7 @@ impl Ledger {
         };
 
         Order {
-            side,
+            outcome,
             size,
             min_out: 1,
             expires_at,
@@ -142,9 +142,9 @@ impl Ledger {
         scaled / 10_000 + u128::from(!scaled.is_multiple_of(10_000))
     }
 
-    pub fn price_buy(&self, side: Outcome, size: u128) -> Result<Fill, MarketError> {
-        let selected = self.reserves.on(side);
-        let other = self.reserves.on(opposite(side));
+    pub fn price_buy(&self, outcome: Outcome, size: u128) -> Result<Fill, MarketError> {
+        let selected = self.reserves.on(outcome);
+        let other = self.reserves.on(opposite(outcome));
         let fee = self.fee(size);
         let net = size - fee;
 
@@ -169,11 +169,16 @@ impl Ledger {
         })
     }
 
-    pub fn price_sell(&self, owner: usize, side: Outcome, size: u128) -> Result<Fill, MarketError> {
-        let selected = self.reserves.on(side);
-        let other = self.reserves.on(opposite(side));
+    pub fn price_sell(
+        &self,
+        owner: usize,
+        outcome: Outcome,
+        size: u128,
+    ) -> Result<Fill, MarketError> {
+        let selected = self.reserves.on(outcome);
+        let other = self.reserves.on(opposite(outcome));
 
-        if size > self.accounts[owner].on(side) {
+        if size > self.accounts[owner].on(outcome) {
             return Err(MarketError::InsufficientPosition);
         }
 
