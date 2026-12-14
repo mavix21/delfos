@@ -1,71 +1,17 @@
-use market::{Finality, MarketError, Pool, Reserves, Resolution, MAX_SUPPLY};
+use market::{
+    Bought, Finality, MarketError, Outcome, Pool, PoolRedeemed, Reserves, Resolution, Sold,
+    MAX_SUPPLY,
+};
+use soroban_sdk::testutils::{Events as _, Ledger as _};
 
 use crate::fixture::{testnet, CUTOFF, NOW};
+use crate::ledger::{opposite, owed, refusal, units, Account, Fill, Ledger};
+use crate::operation::{Deadline, Minimum, Operation, SellSize, OWNERS};
 use crate::resolver::{TestResolver, TestResolverClient};
 use crate::signing::Signer;
-use crate::world::{Failure, World, LIQUIDITY};
+use crate::world::{Failure, World};
 
-pub const OWNERS: usize = 3;
-
-#[derive(Clone, Copy, Debug)]
-pub enum Operation {
-    Split { owner: usize, amount: i128 },
-    Merge { owner: usize, amount: i128 },
-    MergeAll { owner: usize },
-    Donate { owner: usize, amount: i128 },
-    Redeem { owner: usize },
-    RedeemFor { owner: usize },
-    Resolve { result: Resolution },
-    Wait { until: u64 },
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Account {
-    cash: i128,
-    yes: u128,
-    no: u128,
-}
-
-#[derive(Debug, Default)]
-struct Ledger {
-    accounts: [Account; OWNERS],
-    reserves: Account,
-    seeded: u128,
-    deposited: u128,
-    merged: u128,
-    redeemed: u128,
-    donated: u128,
-    result: Option<Resolution>,
-    now: u64,
-}
-
-impl Ledger {
-    fn holdings(&self) -> impl Iterator<Item = &Account> {
-        self.accounts.iter().chain([&self.reserves])
-    }
-
-    fn supply(&self) -> (u128, u128) {
-        self.holdings().fold((0, 0), |(yes, no), account| {
-            (yes + account.yes, no + account.no)
-        })
-    }
-
-    fn backing(&self) -> u128 {
-        self.seeded + self.deposited - self.merged - self.redeemed
-    }
-
-    fn liability(&self, result: Resolution) -> u128 {
-        self.holdings().map(|account| owed(*account, result)).sum()
-    }
-}
-
-fn owed(account: Account, result: Resolution) -> u128 {
-    match result {
-        Resolution::Yes => account.yes,
-        Resolution::No => account.no,
-        Resolution::Void => (account.yes + account.no) / 2,
-    }
-}
+const PROVIDER: usize = OWNERS - 1;
 
 pub struct Trace {
     world: World,
@@ -75,22 +21,24 @@ pub struct Trace {
 }
 
 impl Trace {
-    pub fn new() -> Self {
+    pub fn new(fee_bps: u32, liquidity: i128) -> Self {
         let env = testnet();
         let resolver = env.register(TestResolver, ());
-        let world = World::in_env(env, Some(resolver.clone()));
+        let world = World::seeded(env, Some(resolver.clone()), fee_bps, liquidity);
         let cap = i128::try_from(MAX_SUPPLY).unwrap();
-        let cash = [3 * cap, 3 * cap, 100];
-        let owners = [1_u8, 2, 3]
-            .into_iter()
-            .zip(cash)
-            .map(|(seed, amount)| world.funded(seed, amount))
-            .collect::<std::vec::Vec<_>>()
-            .try_into()
-            .ok()
-            .unwrap();
-        let seed = u128::try_from(LIQUIDITY).unwrap();
+        let cash = [3 * cap, 3 * cap, 100, 3 * cap];
+        let owners = [
+            world.funded(1, cash[0]),
+            world.funded(2, cash[1]),
+            world.funded(3, cash[2]),
+            world.provider.clone(),
+        ];
+
+        world.mint(&owners[PROVIDER].address, cash[PROVIDER]);
+
+        let seed = u128::try_from(liquidity).unwrap();
         let ledger = Ledger {
+            fee_bps,
             accounts: cash.map(|cash| Account {
                 cash,
                 ..Account::default()
@@ -100,9 +48,13 @@ impl Trace {
                 yes: seed,
                 no: seed,
             },
-            seeded: seed,
+            liquidated: false,
+            backing: seed,
+            fees: 0,
+            custody: seed,
+            donated: 0,
+            result: None,
             now: NOW,
-            ..Ledger::default()
         };
 
         Self {
@@ -113,133 +65,379 @@ impl Trace {
         }
     }
 
+    pub fn accrued_fees(&self) -> u128 {
+        self.ledger.fees
+    }
+
+    pub fn claim_sums(&self) -> (u128, u128) {
+        let owner = self.ledger.accounts[0];
+        let pool = self.ledger.reserves;
+
+        (owner.yes + owner.no, pool.yes + pool.no)
+    }
+
     pub fn apply(&mut self, operation: Operation) {
-        match operation {
+        let succeeded = match operation {
+            Operation::Buy {
+                owner,
+                side,
+                size,
+                minimum,
+                deadline,
+            } => self.buy(owner, side, size, minimum, deadline),
+            Operation::Sell {
+                owner,
+                side,
+                size,
+                minimum,
+                deadline,
+            } => self.sell(owner, side, size, minimum, deadline),
+            Operation::Reseed { amount } => self.reseed(amount),
             Operation::Split { owner, amount } => self.split(owner, amount),
             Operation::Merge { owner, amount } => self.merge(owner, amount),
             Operation::MergeAll { owner } => {
-                let held = self.ledger.accounts[owner].yes;
+                let held = self.ledger.accounts[owner];
 
-                self.merge(owner, i128::try_from(held).unwrap());
+                self.merge(owner, units(held.yes.min(held.no)))
             }
             Operation::Donate { owner, amount } => self.donate(owner, amount),
             Operation::Redeem { owner } => {
                 let paid = self.world.redeem(&self.owners[owner]);
 
-                self.redeemed(owner, paid);
+                self.redeemed(owner, paid)
             }
             Operation::RedeemFor { owner } => {
-                let address = &self.owners[owner].address;
-                let paid = self.world.redeem_for(address);
+                let paid = self.world.redeem_for(&self.owners[owner].address);
 
-                self.redeemed(owner, paid);
+                self.redeemed(owner, paid)
             }
+            Operation::RedeemPool => self.liquidate(),
             Operation::Resolve { result } => self.resolve(result),
-            Operation::Wait { until } => {
-                self.ledger.now = self.ledger.now.max(until);
-                soroban_sdk::testutils::Ledger::set_timestamp(
-                    &self.world.env.ledger(),
-                    self.ledger.now,
-                );
-            }
+            Operation::Advance { seconds } => self.wait(self.ledger.now + seconds),
+            Operation::Wait { until } => self.wait(until),
+        };
+
+        if !succeeded {
+            assert_eq!(self.market_events(), 0, "{operation:?}");
         }
 
         self.reconcile(operation);
     }
 
-    fn closed(&self) -> bool {
-        self.ledger.result.is_some() || self.ledger.now >= CUTOFF
+    fn market_events(&self) -> usize {
+        self.world
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&self.world.market)
+            .events()
+            .len()
     }
 
-    fn split(&mut self, owner: usize, amount: i128) {
+    fn assert_event(&self, event: &impl soroban_sdk::Event) {
+        assert_eq!(
+            self.world
+                .env
+                .events()
+                .all()
+                .filter_by_contract(&self.world.market),
+            std::vec![event.to_xdr(&self.world.env, &self.world.market)]
+        );
+    }
+
+    fn wait(&mut self, until: u64) -> bool {
+        self.ledger.now = self.ledger.now.max(until);
+        self.world.env.ledger().set_timestamp(self.ledger.now);
+
+        false
+    }
+
+    fn fill_reserves(&mut self, side: Outcome, fill: Fill) {
+        let product = self.ledger.reserves.yes * self.ledger.reserves.no;
+
+        self.ledger.reserves.set(side, fill.selected);
+        self.ledger.reserves.set(opposite(side), fill.other);
+        self.ledger.fees += fill.fee;
+
+        assert!(self.ledger.reserves.yes * self.ledger.reserves.no >= product);
+    }
+
+    fn buy(
+        &mut self,
+        owner: usize,
+        side: Outcome,
+        size: i128,
+        minimum: Minimum,
+        deadline: Deadline,
+    ) -> bool {
+        let order = self.ledger.order(side, size, deadline);
+        let (order, expected) = self
+            .ledger
+            .settle(order, minimum, |size| self.ledger.price_buy(side, size));
+        let cash = self.ledger.accounts[owner].cash;
+        let expected = expected.map_err(refusal).and_then(|fill| {
+            if order.size > cash {
+                Err(Failure::Contract(10))
+            } else {
+                Ok(fill)
+            }
+        });
+        let outcome = self.world.buy(&self.owners[owner], order);
+
+        assert_eq!(outcome, expected.map(|fill| fill.output), "{order:?}");
+
+        let Ok(fill) = expected else {
+            return false;
+        };
+
+        self.fill_reserves(side, fill);
+        self.assert_event(&Bought {
+            owner: self.owners[owner].address.clone(),
+            outcome: side,
+            usdc_in: order.size,
+            fee: fill.fee,
+            net: fill.sets,
+            shares_out: fill.output,
+            yes: self.ledger.reserves.yes,
+            no: self.ledger.reserves.no,
+        });
+
+        let account = &mut self.ledger.accounts[owner];
+
+        account.cash -= order.size;
+        account.set(side, account.on(side) + fill.output);
+        self.ledger.backing += fill.sets;
+        self.ledger.custody += u128::try_from(order.size).unwrap();
+
+        true
+    }
+
+    fn sell(
+        &mut self,
+        owner: usize,
+        side: Outcome,
+        size: SellSize,
+        minimum: Minimum,
+        deadline: Deadline,
+    ) -> bool {
+        let (side, size) = match size {
+            SellSize::Exact(size) => (side, size),
+            SellSize::Held(permille) => {
+                let account = self.ledger.accounts[owner];
+                let side = if account.on(side) == 0 {
+                    opposite(side)
+                } else {
+                    side
+                };
+                let part = account.on(side) * u128::from(permille) / 1_000;
+
+                (side, units(part.max(1)))
+            }
+        };
+        let order = self.ledger.order(side, size, deadline);
+        let (order, expected) = self.ledger.settle(order, minimum, |size| {
+            self.ledger.price_sell(owner, side, size)
+        });
+        let outcome = self.world.sell(&self.owners[owner], order);
+
+        assert_eq!(
+            outcome,
+            expected.map(|fill| units(fill.output)).map_err(refusal),
+            "{order:?}"
+        );
+
+        let Ok(fill) = expected else {
+            return false;
+        };
+
+        self.fill_reserves(side, fill);
+        self.assert_event(&Sold {
+            owner: self.owners[owner].address.clone(),
+            outcome: side,
+            shares_in: order.size,
+            gross: fill.sets,
+            fee: fill.fee,
+            usdc_out: fill.output,
+            yes: self.ledger.reserves.yes,
+            no: self.ledger.reserves.no,
+        });
+
+        let account = &mut self.ledger.accounts[owner];
+
+        account.cash += units(fill.output);
+        account.set(side, account.on(side) - u128::try_from(order.size).unwrap());
+        self.ledger.backing -= fill.sets;
+        self.ledger.custody -= fill.output;
+
+        true
+    }
+
+    fn reseed(&mut self, amount: i128) -> bool {
+        let expected = if self.ledger.closed() {
+            MarketError::Closed
+        } else {
+            MarketError::AlreadySeeded
+        };
+
+        assert_eq!(self.world.seed(amount), Err(refusal(expected)));
+
+        false
+    }
+
+    fn split(&mut self, owner: usize, amount: i128) -> bool {
         let outcome = self.world.split(&self.owners[owner], amount);
         let sets = u128::try_from(amount).ok().filter(|sets| *sets > 0);
         let (yes, no) = self.ledger.supply();
-        let largest = yes.max(no).max(self.ledger.backing());
+        let largest = yes.max(no).max(self.ledger.backing);
         let refusals = [
-            self.closed().then_some(MarketError::Closed),
+            self.ledger.closed().then_some(MarketError::Closed),
             sets.is_none().then_some(MarketError::InvalidAmount),
             sets.is_some_and(|sets| sets > MAX_SUPPLY - largest)
                 .then_some(MarketError::SupplyLimit),
-        ]
-        .map(|error| error.map(Failure::Market));
+        ];
         let debit = (sets.is_some() && amount > self.ledger.accounts[owner].cash)
             .then_some(Failure::Contract(10));
+        let expected = refusals.into_iter().flatten().next().map(refusal).or(debit);
 
-        if let Some(sets) = accepted(outcome, &refusals, debit, sets) {
-            let account = &mut self.ledger.accounts[owner];
+        assert_eq!(outcome.err(), expected, "split {amount}");
 
-            account.cash -= amount;
-            account.yes += sets;
-            account.no += sets;
-            self.ledger.deposited += sets;
-        }
+        let Some(sets) = sets.filter(|_| expected.is_none()) else {
+            return false;
+        };
+
+        assert_eq!(self.market_events(), 1);
+
+        let account = &mut self.ledger.accounts[owner];
+
+        account.cash -= amount;
+        account.yes += sets;
+        account.no += sets;
+        self.ledger.backing += sets;
+        self.ledger.custody += sets;
+
+        true
     }
 
-    fn merge(&mut self, owner: usize, amount: i128) {
+    fn merge(&mut self, owner: usize, amount: i128) -> bool {
         let outcome = self.world.merge(&self.owners[owner], amount);
         let sets = u128::try_from(amount).ok().filter(|sets| *sets > 0);
         let account = self.ledger.accounts[owner];
-        let refusals = [
-            self.closed().then_some(MarketError::Closed),
+        let expected = [
+            self.ledger.closed().then_some(MarketError::Closed),
             sets.is_none().then_some(MarketError::InvalidAmount),
             sets.is_some_and(|sets| sets > account.yes.min(account.no))
                 .then_some(MarketError::InsufficientPosition),
         ]
-        .map(|error| error.map(Failure::Market));
+        .into_iter()
+        .flatten()
+        .next()
+        .map(refusal);
 
-        if let Some(sets) = accepted(outcome, &refusals, None, sets) {
-            let account = &mut self.ledger.accounts[owner];
+        assert_eq!(outcome.err(), expected, "merge {amount}");
 
-            account.cash += amount;
-            account.yes -= sets;
-            account.no -= sets;
-            self.ledger.merged += sets;
-        }
+        let Some(sets) = sets.filter(|_| expected.is_none()) else {
+            return false;
+        };
+
+        assert_eq!(self.market_events(), 1);
+
+        let account = &mut self.ledger.accounts[owner];
+
+        account.cash += amount;
+        account.yes -= sets;
+        account.no -= sets;
+        self.ledger.backing -= sets;
+        self.ledger.custody -= sets;
+
+        true
     }
 
-    fn donate(&mut self, owner: usize, amount: i128) {
+    fn donate(&mut self, owner: usize, amount: i128) -> bool {
         if amount > self.ledger.accounts[owner].cash {
-            return;
+            return false;
         }
 
         self.world.donate(&self.owners[owner], amount);
+
+        let donation = u128::try_from(amount).unwrap();
+
         self.ledger.accounts[owner].cash -= amount;
-        self.ledger.donated += u128::try_from(amount).unwrap();
+        self.ledger.donated += donation;
+        self.ledger.custody += donation;
+
+        false
     }
 
-    fn redeemed(&mut self, owner: usize, outcome: Result<i128, Failure>) {
+    fn redeemed(&mut self, owner: usize, outcome: Result<i128, Failure>) -> bool {
         let account = self.ledger.accounts[owner];
-        let refusals = [
-            self.ledger
-                .result
-                .is_none()
-                .then_some(MarketError::Unresolved),
-            (account.yes == 0 && account.no == 0).then_some(MarketError::EmptyPosition),
-            None,
-        ]
-        .map(|error| error.map(Failure::Market));
-
-        match outcome {
-            Ok(paid) => {
-                assert_eq!(refusals, [None; 3]);
-
-                let due = owed(account, self.ledger.result.unwrap());
-
-                assert_eq!(u128::try_from(paid), Ok(due));
-
-                let account = &mut self.ledger.accounts[owner];
-
-                account.cash += paid;
-                account.yes = 0;
-                account.no = 0;
-                self.ledger.redeemed += due;
+        let due = self.ledger.result.map(|result| owed(account, result));
+        let expected = match due {
+            None => Err(refusal(MarketError::Unresolved)),
+            Some(_) if account.yes == 0 && account.no == 0 => {
+                Err(refusal(MarketError::EmptyPosition))
             }
-            Err(failure) => assert!(refusals.contains(&Some(failure))),
-        }
+            Some(due) => Ok(due),
+        };
+
+        assert_eq!(outcome, expected.map(units), "redeem {owner}");
+
+        let Ok(due) = expected else {
+            return false;
+        };
+
+        assert_eq!(self.market_events(), 1);
+
+        let account = &mut self.ledger.accounts[owner];
+
+        account.cash += units(due);
+        account.yes = 0;
+        account.no = 0;
+        self.ledger.backing -= due;
+        self.ledger.custody -= due;
+
+        true
     }
 
-    fn resolve(&mut self, result: Resolution) {
+    fn liquidate(&mut self) -> bool {
+        let outcome = self.world.redeem_pool();
+        let Some(result) = self.ledger.result else {
+            assert_eq!(outcome, Err(refusal(MarketError::Unresolved)));
+
+            return false;
+        };
+
+        if self.ledger.liquidated {
+            assert_eq!(outcome, Err(refusal(MarketError::PoolPaid)));
+
+            return false;
+        }
+
+        let reserves = self.ledger.reserves;
+        let payout = owed(reserves, result);
+        let fees = self.ledger.fees;
+
+        assert_eq!(outcome, Ok(units(payout + fees)));
+        self.assert_event(&PoolRedeemed {
+            provider: self.owners[PROVIDER].address.clone(),
+            yes: reserves.yes,
+            no: reserves.no,
+            result,
+            payout,
+            fees,
+            paid: units(payout + fees),
+        });
+
+        self.ledger.accounts[PROVIDER].cash += units(payout + fees);
+        self.ledger.reserves = Account::default();
+        self.ledger.liquidated = true;
+        self.ledger.backing -= payout;
+        self.ledger.custody -= payout + fees;
+        self.ledger.fees = 0;
+
+        true
+    }
+
+    fn resolve(&mut self, result: Resolution) -> bool {
         let client = TestResolverClient::new(&self.world.env, &self.resolver);
         let outcome = client.try_record(&self.world.market, &result);
         let refusals = [
@@ -254,10 +452,17 @@ impl Trace {
         match outcome {
             Ok(Ok(())) => {
                 assert_eq!(refusals, [None; 2]);
+                assert_eq!(self.market_events(), 1);
 
                 self.ledger.result = Some(result);
+
+                true
             }
-            Err(Ok(error)) => assert!(refusals.contains(&Some(error))),
+            Err(Ok(error)) => {
+                assert!(refusals.contains(&Some(error)));
+
+                false
+            }
             other => panic!("unexpected resolution outcome {other:?}"),
         }
     }
@@ -265,11 +470,19 @@ impl Trace {
     fn reconcile(&self, operation: Operation) {
         let client = self.world.client();
         let state = client.state();
-        let (yes, no) = self.ledger.supply();
-        let backing = self.ledger.backing();
-        let custody = self.world.balance(&self.world.market);
+        let ledger = &self.ledger;
+        let (yes, no) = ledger.supply();
+        let pool = if ledger.liquidated {
+            Pool::Paid
+        } else {
+            Pool::Funded(Reserves {
+                yes: ledger.reserves.yes,
+                no: ledger.reserves.no,
+                fees: ledger.fees,
+            })
+        };
 
-        for (owner, account) in self.owners.iter().zip(self.ledger.accounts) {
+        for (owner, account) in self.owners.iter().zip(ledger.accounts) {
             let position = client.position(&owner.address);
 
             assert_eq!(
@@ -284,72 +497,35 @@ impl Trace {
             );
         }
 
+        assert_eq!(client.pool(), pool, "{operation:?}");
         assert_eq!(
             (state.yes, state.no, state.backing),
-            (yes, no, backing),
+            (yes, no, ledger.backing),
             "{operation:?}"
         );
         assert_eq!(
-            u128::try_from(custody),
-            Ok(backing + self.ledger.donated),
+            self.world.balance(&self.world.market),
+            units(ledger.custody),
             "{operation:?}"
         );
         assert_eq!(
-            client.pool(),
-            Pool::Funded(Reserves {
-                yes: self.ledger.reserves.yes,
-                no: self.ledger.reserves.no,
-                fees: 0,
-            }),
+            ledger.custody,
+            ledger.backing + ledger.fees + ledger.donated,
             "{operation:?}"
         );
         assert_eq!(
             state.finality,
-            self.ledger.result.map_or(Finality::Open, Finality::Final),
+            ledger.result.map_or(Finality::Open, Finality::Final),
             "{operation:?}"
         );
 
-        match self.ledger.result {
-            None => {
-                for result in [Resolution::Yes, Resolution::No, Resolution::Void] {
-                    assert!(
-                        self.ledger.liability(result) <= backing,
-                        "{operation:?} {result:?}"
-                    );
-                }
-            }
+        match ledger.result {
+            None => assert_eq!((yes, no), (ledger.backing, ledger.backing), "{operation:?}"),
             Some(result) => {
-                let net_deposits = self.ledger.seeded + self.ledger.deposited - self.ledger.merged;
+                let liability: u128 = ledger.holdings().map(|held| owed(*held, result)).sum();
 
-                assert!(
-                    self.ledger.redeemed + self.ledger.liability(result) <= net_deposits,
-                    "{operation:?}"
-                );
-                assert!(self.ledger.liability(result) <= backing, "{operation:?}");
+                assert!(liability <= ledger.backing, "{operation:?}");
             }
-        }
-    }
-}
-
-fn accepted(
-    outcome: Result<(), Failure>,
-    refusals: &[Option<Failure>],
-    debit: Option<Failure>,
-    sets: Option<u128>,
-) -> Option<u128> {
-    let allowed: std::vec::Vec<Failure> =
-        refusals.iter().copied().chain([debit]).flatten().collect();
-
-    match outcome {
-        Ok(()) => {
-            assert_eq!(allowed, std::vec![]);
-
-            sets
-        }
-        Err(failure) => {
-            assert!(allowed.contains(&failure), "{failure:?} not in {allowed:?}");
-
-            None
         }
     }
 }
