@@ -99,10 +99,7 @@ const create = Effect.fn("create")(function* (
   }
 });
 
-const readDeployment = Effect.fn("readDeployment")(function* (
-  source: SignerAlias,
-  market: ContractId,
-) {
+const fetchDigest = Effect.fn("fetchDigest")(function* (market: ContractId) {
   const stellar = yield* StellarCli;
   const downloaded = join(yield* temporaryDirectory, "market.wasm");
 
@@ -116,7 +113,14 @@ const readDeployment = Effect.fn("readDeployment")(function* (
     ...TESTNET_FLAGS,
   ]);
 
-  const wasm = yield* readBytes(downloaded);
+  return sha256(yield* readBytes(downloaded));
+});
+
+const readConfig = Effect.fn("readConfig")(function* (
+  source: SignerAlias,
+  market: ContractId,
+) {
+  const stellar = yield* StellarCli;
 
   const output = yield* stellar.run([
     "contract",
@@ -131,9 +135,7 @@ const readDeployment = Effect.fn("readDeployment")(function* (
     "config",
   ]);
 
-  const config = yield* Schema.decodeEffect(MarketConfig)(output);
-
-  return { wasm_sha256: sha256(wasm), ...config };
+  return yield* Schema.decodeEffect(MarketConfig)(output);
 });
 
 export const release = Effect.fn("release")(function* (
@@ -170,27 +172,30 @@ export const release = Effect.fn("release")(function* (
     yield* create(request, market, rulesHash);
   }
 
-  const deployed = yield* readDeployment(request.source, market).pipe(
+  const unreadable = () => new DeploymentUnreadable({ market });
+
+  const deployedHash = yield* fetchDigest(market).pipe(
     Effect.scoped,
-    Effect.mapError(() => new DeploymentUnreadable({ market })),
+    Effect.mapError(unreadable),
+  );
+
+  if (deployedHash !== wasmHash) {
+    return yield* new DeploymentMismatch({ market, field: "wasm_sha256" });
+  }
+
+  const config = yield* readConfig(request.source, market).pipe(
+    Effect.mapError(unreadable),
   );
 
   const expected = {
-    wasm_sha256: wasmHash,
     rules_hash: rulesHash,
     cutoff: request.cutoff,
     resolver: null,
     usdc: TESTNET_USDC,
   } as const;
 
-  for (const field of [
-    "wasm_sha256",
-    "rules_hash",
-    "cutoff",
-    "resolver",
-    "usdc",
-  ] as const) {
-    if (deployed[field] !== expected[field]) {
+  for (const field of ["rules_hash", "cutoff", "resolver", "usdc"] as const) {
+    if (config[field] !== expected[field]) {
       return yield* new DeploymentMismatch({ market, field });
     }
   }
@@ -198,6 +203,7 @@ export const release = Effect.fn("release")(function* (
   const manifest: Manifest = {
     network: "testnet",
     market,
+    wasm_sha256: wasmHash,
     ...expected,
     mode: "void-only",
   };

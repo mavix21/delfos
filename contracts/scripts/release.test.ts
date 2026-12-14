@@ -173,6 +173,7 @@ describe("testnet release", () => {
 
   const conflicts: ReadonlyArray<[string, Instance, string]> = [
     ["other code", { ...matching, wasm: "other" }, "DeploymentMismatch"],
+    ["a contract without config()", { wasm: "other" }, "DeploymentMismatch"],
     ["other cutoff", configured({ cutoff: 1 }), "DeploymentMismatch"],
     [
       "other rules",
