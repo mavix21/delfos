@@ -16,13 +16,16 @@ export class StellarCliError extends Schema.TaggedError<StellarCliError>()(
 export class StellarCli extends Context.Service<
   StellarCli,
   {
-    run(args: ReadonlyArray<string>): Effect.Effect<string, StellarCliError>;
+    run(
+      args: ReadonlyArray<string>,
+      input?: string,
+    ): Effect.Effect<string, StellarCliError>;
   }
 >()("@delfos/contracts/StellarCli") {
   static readonly layer = Layer.succeed(
     StellarCli,
     StellarCli.of({
-      run: (args) => {
+      run: (args, input) => {
         const failure = new StellarCliError({
           command: args.slice(0, 3).join(" "),
         });
@@ -31,6 +34,10 @@ export class StellarCli extends Context.Service<
           try: async () => {
             const child = Bun.spawn(["stellar", ...args], {
               cwd: resolve(import.meta.dirname, ".."),
+              stdin:
+                input === undefined
+                  ? "ignore"
+                  : new TextEncoder().encode(input),
               stdout: "pipe",
               stderr: "inherit",
             });
