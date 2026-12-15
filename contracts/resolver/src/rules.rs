@@ -63,6 +63,28 @@ pub fn diverges(primary: u128, check: u128) -> Option<bool> {
     Some(primary.abs_diff(check) > tolerance)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Freshness {
+    Fresh,
+    Future,
+    Stale,
+    Late,
+}
+
+pub fn freshness(observed: u128, at: u64, now: u64, units_per_second: u128) -> Freshness {
+    let scaled = |seconds: u128| seconds.saturating_mul(units_per_second);
+
+    if observed > scaled(u128::from(now)) {
+        Freshness::Future
+    } else if observed < scaled(u128::from(at.saturating_sub(LOOKBACK))) {
+        Freshness::Stale
+    } else if observed >= scaled(u128::from(at) + u128::from(OPENING_WINDOW)) {
+        Freshness::Late
+    } else {
+        Freshness::Fresh
+    }
+}
+
 pub fn closed_higher(opening: i128, closing: i128) -> bool {
     closing > opening
 }

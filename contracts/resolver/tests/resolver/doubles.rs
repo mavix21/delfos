@@ -3,7 +3,7 @@ mod redstone;
 mod reflector;
 
 use soroban_sdk::{
-    contracttype, panic_with_error, symbol_short, Address, Env, Error, IntoVal, Symbol, Val,
+    contracttype, panic_with_error, symbol_short, Address, Env, Error, IntoVal, Symbol, Val, U256,
 };
 
 pub use chainlink::{ChainlinkDouble, Round};
@@ -123,6 +123,14 @@ impl Feeds {
 
     pub fn redstone(&self, data: &PriceData) {
         self.set(&self.redstone, &Slot::Value(symbol_short!("data")), data);
+    }
+
+    pub fn redstone_record(&self, raw: u128, package_timestamp: u64, write_timestamp: u64) {
+        self.redstone(&PriceData {
+            price: U256::from_u128(&self.env, raw),
+            package_timestamp,
+            write_timestamp,
+        });
     }
 
     pub fn redstone_decimals(&self, decimals: u64) {
