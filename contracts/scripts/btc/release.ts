@@ -24,6 +24,7 @@ import {
   ensureCode,
   ensureContract,
   publicKey,
+  verifyDeployedFactory,
   verifyDeployment,
 } from "./deployment.ts";
 import {
@@ -209,6 +210,7 @@ const create = Effect.fn("create")(function* (request: CreateRequest) {
       String(RELEASE_FEE_BPS),
     ],
   });
+  yield* verifyDeployedFactory(release);
   yield* ensureContract({
     source: request.source,
     contract: ids.resolver,
@@ -269,6 +271,10 @@ const verify = Effect.fn("verify")(function* () {
     if (code[field] !== manifest[field]) {
       return yield* new ReleaseDrift({ field: `local build of ${field}` });
     }
+  }
+
+  if (!isDeepStrictEqual(manifest.feeds, PINNED_FEEDS)) {
+    return yield* new ReleaseDrift({ field: "recorded feeds" });
   }
 
   yield* assertUsdc;

@@ -22,10 +22,10 @@ import {
   instanceKey,
   ledgerState,
 } from "./ledger.ts";
-import { Rehearsal, RESOURCES, type Usage } from "./rehearsal-service.ts";
+import { Rehearsal, type Usage } from "./rehearsal-service.ts";
 import { TestnetRpc } from "./rpc.ts";
 import type { Dependency } from "./schema.ts";
-import type { Limits, NetworkSettings } from "./settings.ts";
+import { withinLimits, type NetworkSettings } from "./settings.ts";
 import { simulate } from "./stellar.ts";
 
 const BASE_RESERVE = 5_000_000;
@@ -118,23 +118,6 @@ const collect = Effect.fn("collect")(function* (close: number) {
       left.contract.localeCompare(right.contract),
     ),
   };
-});
-
-const withinLimits = Effect.fn("withinLimits")(function* (
-  path: string,
-  usage: Pick<Usage, (typeof RESOURCES)[number]>,
-  limits: Limits,
-) {
-  for (const resource of RESOURCES) {
-    if (usage[resource] > limits[resource]) {
-      return yield* new LimitExceeded({
-        path,
-        resource,
-        used: usage[resource],
-        limit: limits[resource],
-      });
-    }
-  }
 });
 
 export const houseFee = (usage: Usage, settings: NetworkSettings) =>

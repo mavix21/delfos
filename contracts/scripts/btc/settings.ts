@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 
 import { TESTNET_FLAGS } from "../release-schema.ts";
+import { LimitExceeded } from "./errors.ts";
+import { RESOURCES, type Usage } from "./rehearsal-service.ts";
 import { decodeOutput } from "./stellar.ts";
 
 const Amount = Schema.Union([Schema.Int, Schema.FiniteFromString]);
@@ -159,3 +161,22 @@ export const networkSettings = Effect.gen(function* () {
 export type NetworkSettings = Effect.Success<typeof networkSettings>;
 
 export type Limits = NetworkSettings["limits"];
+
+export const withinLimits = Effect.fn("withinLimits")(function* (
+  path: string,
+  usage: Partial<Pick<Usage, (typeof RESOURCES)[number]>>,
+  limits: Limits,
+) {
+  for (const resource of RESOURCES) {
+    const used = usage[resource];
+
+    if (used !== undefined && used > limits[resource]) {
+      return yield* new LimitExceeded({
+        path,
+        resource,
+        used,
+        limit: limits[resource],
+      });
+    }
+  }
+});

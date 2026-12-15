@@ -2,10 +2,9 @@ import { Effect, Schema } from "effect";
 
 import { MISSING_FIXING } from "../house/chain.ts";
 import type { ContractId } from "../release-schema.ts";
-import { LimitExceeded } from "./errors.ts";
 import { openGridTimes, reflectorPrice } from "./feeds.ts";
 import { read, simulate } from "./stellar.ts";
-import type { Limits } from "./settings.ts";
+import { withinLimits, type Limits } from "./settings.ts";
 
 const isRecorded = (resolver: ContractId, at: number) =>
   read(resolver, Schema.Json, ["fixing", "--t", String(at)]).pipe(
@@ -24,7 +23,7 @@ export const liveCapture = Effect.fn("liveCapture")(function* (
   const { times } = yield* openGridTimes;
 
   for (const at of times) {
-    if ((yield* reflectorPrice(at)) === null) continue;
+    if ((yield* reflectorPrice(at))?.timestamp !== at) continue;
 
     if (yield* isRecorded(resolver, at)) continue;
 
@@ -39,22 +38,7 @@ export const liveCapture = Effect.fn("liveCapture")(function* (
       write_bytes: simulated.write_bytes,
     };
 
-    for (const resource of [
-      "instructions",
-      "footprint_entries",
-      "write_entries",
-      "disk_read_bytes",
-      "write_bytes",
-    ] as const) {
-      if (usage[resource] > limits[resource]) {
-        return yield* new LimitExceeded({
-          path: "live capture",
-          resource,
-          used: usage[resource],
-          limit: limits[resource],
-        });
-      }
-    }
+    yield* withinLimits("live capture", usage, limits);
 
     return { at, ...usage, resource_fee_stroops: simulated.resource_fee };
   }

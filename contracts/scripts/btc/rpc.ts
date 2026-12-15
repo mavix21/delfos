@@ -3,7 +3,6 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { RpcUnavailable } from "./errors.ts";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
-const KEYS_PER_CALL = 200;
 
 const LatestLedger = Schema.Struct({
   sequence: Schema.Int,
@@ -41,12 +40,7 @@ export class TestnetRpc extends Context.Service<
     TestnetRpc,
     TestnetRpc.of({
       latestLedger: call("getLatestLedger", null, LatestLedger),
-      entries: (keys) =>
-        call(
-          "getLedgerEntries",
-          { keys: keys.slice(0, KEYS_PER_CALL) },
-          Entries,
-        ),
+      entries: (keys) => call("getLedgerEntries", { keys }, Entries),
     }),
   );
 }

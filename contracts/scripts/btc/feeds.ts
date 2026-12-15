@@ -262,12 +262,12 @@ const newestPrice = Effect.gen(function* () {
   for (const at of times) {
     const recorded = yield* reflectorPrice(at);
 
-    if (recorded !== null) return { now, at, recorded };
+    if (recorded?.timestamp === at) return { now, at, recorded };
   }
 
   return yield* new FeedMismatch({
     feed: "reflector",
-    field: "a BTC price inside the capture window",
+    field: "a BTC price on the grid inside the capture window",
   });
 });
 
@@ -282,6 +282,7 @@ const matchUnits = Effect.gen(function* () {
     Schema.Struct({
       price: Schema.BigIntFromString,
       package_timestamp: Schema.Int,
+      write_timestamp: Schema.Int,
     }),
     ["read_price_data"],
   );
@@ -300,14 +301,10 @@ const matchUnits = Effect.gen(function* () {
   const comparable = (price: bigint) =>
     price > 0n && price * 2n > primary && primary * 2n > price;
 
-  if (recorded.timestamp !== at) {
-    return yield* new FeedMismatch({
-      feed: "reflector",
-      field: "timestamp units",
-    });
-  }
-
-  if (!plausible(redstone.package_timestamp / 1000)) {
+  if (
+    !plausible(redstone.package_timestamp / 1000) ||
+    !plausible(redstone.write_timestamp / 1000)
+  ) {
     return yield* new FeedMismatch({
       feed: "redstone",
       field: "timestamp units",
