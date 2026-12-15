@@ -17,6 +17,7 @@ One closed decision per file. Each record states its context, the decision and i
 | [0011](0011-protocol-derived-ux-rules.md)  | UX rules derived from the protocol                        |
 | [0012](0012-stack-and-services.md)         | Stack and off-chain services                              |
 | [0015](0015-market-state-finality.md)      | Market state reports tagged finality                      |
+| [0017](0017-price-round-resolution.md)     | Price rounds resolve from shared fixings via the factory  |
 
 ## Format
 
