@@ -14,7 +14,7 @@ Football, sports, crypto and news fans outside the United States who live on the
 
 | Problem         | Delfos                                                                                                                                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Crypto friction | Local-currency deposits and withdrawals through SEP-24 anchors, USDC underneath and "dollars" on screen. Confirm each trade with a passkey. Delfos covers network fees. Checking Cash needs no prompt.     |
+| Crypto friction | Use local currency through SEP-24 anchors. See dollars and confirm each trade with a passkey. Delfos covers network fees. Once the browser remembers your account, checking Cash needs no prompt.          |
 | Cold start      | Each market runs a Fixed Product Market Maker over complete sets backed 1:1 by USDC: instant prices, early cash-out and provable solvency.                                                                 |
 | Weak oracles    | On-chain resolution anyone can audit. Price rounds use Reflector with RedStone and Chainlink as sanity checks, staleness and divergence guards and automatic void. Events use bonded optimistic proposals. |
 | Dead feeds      | Live 5-minute BTC rounds that resolve in front of you, plus football matches.                                                                                                                              |

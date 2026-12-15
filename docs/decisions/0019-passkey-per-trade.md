@@ -9,7 +9,8 @@ People want to confirm a purchase or cash-out with their device, just as they wo
 ## Decision
 
 - Every buy and cash-out requires a fresh signature from the owner’s passkey over that exact trade. No delegated trading authority or user spending or selling limits.
-- Show amounts in dollars. Reopening an account, refreshing and viewing positions never request a signature.
+- Show amounts in dollars. A browser that remembers the account shows Cash and positions without a prompt, even after a reload.
+- On a browser that remembers no account, “Sign in with my passkey” uses one discoverable assertion to find the account. Sign-in cannot authorize a trade.
 - Delfos sponsors network fees. The sponsor controls its own fee budget and faucet inventory independently of trade amounts.
 
 ## Consequences
