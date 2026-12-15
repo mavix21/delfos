@@ -5,7 +5,10 @@ members = ["factory", "market", "resolver"]
 [workspace.dependencies]
 ed25519-dalek = "=2.2.0"
 proptest = "=1.11.0"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 sha2 = "=0.10.9"
+soroban-env-host = "=30.0.1"
 soroban-ledger-snapshot = "=30.0.0"
 soroban-sdk = "=30.0.0"
 

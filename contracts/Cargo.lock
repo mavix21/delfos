@@ -766,7 +766,10 @@ dependencies = [
  "ed25519-dalek",
  "market",
  "resolver",
+ "serde",
+ "serde_json",
  "sha2",
+ "soroban-env-host",
  "soroban-ledger-snapshot",
  "soroban-sdk",
 ]
