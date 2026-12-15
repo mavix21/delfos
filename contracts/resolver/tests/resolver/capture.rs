@@ -323,8 +323,13 @@ fn only_a_contract_error_lets_a_fixing_go_on_without_a_check() {
             "{case}"
         );
         assert_eq!(
-            world.client().try_fixing(&AT).is_ok(),
-            outcome.is_ok(),
+            world
+                .client()
+                .try_fixing(&AT)
+                .ok()
+                .and_then(Result::ok)
+                .as_ref(),
+            captured.as_ref().ok(),
             "{case}"
         );
         assert!(!captured.is_ok_and(|fixing| fixing.divergent()), "{case}");

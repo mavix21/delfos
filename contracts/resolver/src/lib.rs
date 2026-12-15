@@ -57,7 +57,7 @@ impl Resolver {
     }
 
     pub fn round(env: Env, market: Address) -> Result<RoundTerms, ResolverError> {
-        storage::round(&env, &market).ok_or(ResolverError::Unbound)
+        opening::round(&env, &market)
     }
 
     pub fn resolve(env: Env, market: Address) -> Result<Resolution, ResolverError> {

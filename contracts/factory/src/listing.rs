@@ -1,3 +1,4 @@
+use soroban_sdk::deploy::DeployerWithAddress;
 use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
     contracttype, symbol_short, Address, BytesN, ContractExecutable, ContractExecutableRef, Env,
@@ -35,7 +36,9 @@ pub(crate) fn list_round(env: &Env, start: u64, amount: i128) -> Result<Address,
 
     let cutoff = round_end(start).ok_or(FactoryError::InvalidStart)?;
 
-    if storage::market_at(env, start).is_some() {
+    let deployer = deployment(env, start);
+
+    if storage::is_listed(env, &deployer.deployed_address()) {
         return Err(FactoryError::AlreadyListed);
     }
 
@@ -54,7 +57,7 @@ pub(crate) fn list_round(env: &Env, start: u64, amount: i128) -> Result<Address,
     }
 
     let listing = Listing::new(env, &config, start, cutoff, amount);
-    let market = create(env, &listing);
+    let market = create(env, deployer, &listing);
 
     env.invoke_contract::<()>(
         &config.resolver,
@@ -63,14 +66,33 @@ pub(crate) fn list_round(env: &Env, start: u64, amount: i128) -> Result<Address,
     );
     env.invoke_contract::<()>(&market, &symbol_short!("seed"), (amount,).into_val(env));
 
-    storage::record(env, &market, &listing);
+    storage::record(env, &market, start, amount)?;
     events::listed(env, market.clone(), listing);
 
     Ok(market)
 }
 
+pub(crate) fn market_at(env: &Env, start: u64) -> Option<Address> {
+    let market = deployment(env, start).deployed_address();
+
+    storage::is_listed(env, &market).then_some(market)
+}
+
+pub(crate) fn listing(env: &Env, market: &Address) -> Result<Listing, FactoryError> {
+    let (start, amount) = storage::listing(env, market)?;
+    let cutoff = round_end(start).ok_or(FactoryError::Invariant)?;
+
+    Ok(Listing::new(
+        env,
+        &storage::config(env)?,
+        start,
+        cutoff,
+        amount,
+    ))
+}
+
 impl Listing {
-    pub(crate) fn new(env: &Env, config: &Config, start: u64, cutoff: u64, amount: i128) -> Self {
+    fn new(env: &Env, config: &Config, start: u64, cutoff: u64, amount: i128) -> Self {
         Self {
             question: Symbol::new(env, QUESTION),
             start,
@@ -84,7 +106,7 @@ impl Listing {
     }
 }
 
-pub(crate) fn round_end(start: u64) -> Option<u64> {
+fn round_end(start: u64) -> Option<u64> {
     if start == 0 || !start.is_multiple_of(GRID) {
         return None;
     }
@@ -110,7 +132,7 @@ fn rules_hash(env: &Env, config: &Config, start: u64, end: u64) -> BytesN<32> {
     env.crypto().sha256(&preimage).to_bytes()
 }
 
-pub(crate) fn deployment(env: &Env, start: u64) -> soroban_sdk::deploy::DeployerWithAddress {
+fn deployment(env: &Env, start: u64) -> DeployerWithAddress {
     let salt = env
         .crypto()
         .sha256(&(Symbol::new(env, MARKET_SALT), start).to_xdr(env))
@@ -119,13 +141,13 @@ pub(crate) fn deployment(env: &Env, start: u64) -> soroban_sdk::deploy::Deployer
     env.deployer().with_current_contract(salt)
 }
 
-fn create(env: &Env, listing: &Listing) -> Address {
+fn create(env: &Env, deployer: DeployerWithAddress, listing: &Listing) -> Address {
     let shared_code = ContractExecutable::ExternalRef(ContractExecutableRef {
         owner: env.current_contract_address(),
         tag: storage::market_code_tag(env),
     });
 
-    deployment(env, listing.start).deploy_contract(
+    deployer.deploy_contract(
         shared_code,
         (
             listing.rules_hash.clone(),
