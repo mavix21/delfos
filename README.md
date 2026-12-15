@@ -1,6 +1,6 @@
 # Delfos
 
-Delfos is a peer-to-peer prediction market for everyday people, built on Stellar and settled in USDC. You add money in your local currency, trade with one tap and cash out whenever you want. Every result can be checked on Stellar.
+Delfos is a peer-to-peer prediction market for everyday people, built on Stellar and settled in USDC. You add money in your local currency and confirm each buy and cash-out with your passkey. Every result can be checked on Stellar.
 
 ## Who it is for
 
@@ -14,7 +14,7 @@ Football, sports, crypto and news fans who live on their phones, starting with L
 
 | Problem         | Delfos                                                                                                                                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Crypto friction | Local-currency deposits and withdrawals through SEP-24 anchors, USDC underneath and "dollars" on screen. A passkey smart account with sponsored fees: one tap to trade or cash out, no wallet popups.      |
+| Crypto friction | Local-currency deposits and withdrawals through SEP-24 anchors, USDC underneath and "dollars" on screen. Confirm each trade with a passkey. Delfos covers network fees. Checking Cash needs no prompt.     |
 | Cold start      | Each market runs a Fixed Product Market Maker over complete sets backed 1:1 by USDC: instant prices, early cash-out and provable solvency.                                                                 |
 | Weak oracles    | On-chain resolution anyone can audit. Price rounds use Reflector with RedStone and Chainlink as sanity checks, staleness and divergence guards and automatic void. Events use bonded optimistic proposals. |
 | Dead feeds      | Live 5-minute BTC rounds that resolve in front of you, plus football matches.                                                                                                                              |
@@ -33,7 +33,7 @@ Stellar (Soroban) ◄─────┘
   MarketFactory ─ creates each Market from one shared executable
   Market        ─ USDC SAC collateral, complete sets, FPMM pool, redeem
   Resolver      ─ price mode (Reflector + RedStone/Chainlink guard) and event mode (bond, challenge, arbiter)
-  Smart account ─ OpenZeppelin Smart Account Kit with a custom session policy
+  Smart account ─ OpenZeppelin account with one owner passkey and Smart Account Kit
 Anchors ─ SEP-24 deposit and withdrawal, SEP-45 web auth for C-addresses
 ```
 

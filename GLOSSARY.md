@@ -59,10 +59,5 @@ _Avoid_: Cancel, refund.
 
 **Redeem**: Exchanging shares for USDC after resolution.
 
-**Session grant**: The limited permission a user's passkey gives a session key, letting it trade without a passkey prompt until it expires.
-_Avoid_: Approval, allowance.
-
-**Daily limit**: The most USDC a session grant can spend on trades in one day.
-
 **Cash**: The single dollar balance a user sees: USDC in their account that no unsettled trade has spent.
 _Avoid_: Balance, wallet, USDC in copy.

@@ -6,7 +6,7 @@
 
 Use `GLOSSARY.md` terminology in code, contracts, events and tests.
 
-Contracts own every rule that moves money: complete sets, pool pricing, cutoff, resolution and redemption. Off-chain services (relayer, keeper, indexer) only submit, observe and display; none can change an outcome or move a user's funds without the user's session or passkey. A market's total payout in every possible resolution must fit inside the USDC it holds.
+Contracts own every rule that moves money: complete sets, pool pricing, cutoff, resolution and redemption. Off-chain services (relayer, keeper, indexer) only submit, observe and display; none can change an outcome or move a user's funds without the owner's passkey authorization. A market's total payout in every possible resolution must fit inside the USDC it holds.
 
 Contract math uses integer stroops, checked arithmetic and rounding that always favors the pool. Bound supply so intermediates fit in `u128`. Keep pure math in `no_std` modules with no runtime dependencies so it can be property-tested off-chain.
 
@@ -24,7 +24,7 @@ A test is worth keeping while it catches a behavior change that no other case ca
 
 Start with the existing case nearest the public boundary. Describe a change to the behavior that must fail it and a change to the implementation that must still pass it. Derive expected results independently from the requirement. Cover each failure at one layer.
 
-Prioritize fund safety: solvency across every outcome and void, pool invariants under rounding, cutoff enforcement, oracle staleness and divergence guards, session policy limits and targets, and double redemption. Contract tests exercise real authorization (`__check_auth`), not `mock_all_auths`, wherever a policy or signer is the behavior under test. Use property tests for pricing and solvency math.
+Prioritize fund safety: solvency across every outcome and void, pool invariants under rounding, cutoff enforcement, oracle staleness and divergence guards, exact owner-signed trade amounts and targets, and double redemption. Contract tests exercise real authorization (`__check_auth`), not `mock_all_auths`, wherever a policy or signer is the behavior under test. Use property tests for pricing and solvency math.
 
 | Rule                                                                                                                                                                                                                                  | Enforcing mechanism                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
