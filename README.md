@@ -4,7 +4,7 @@ Delfos is a peer-to-peer prediction market for everyday people, built on Stellar
 
 ## Who it is for
 
-Football, sports, crypto and news fans outside the United States who live on their phones, starting with Latin America and other emerging markets. Their options today:
+Football, sports, crypto and news fans who live on their phones, starting with Latin America and other emerging markets. Their options today:
 
 - Sportsbooks take the other side of every bet and limit the people who win.
 - Kalshi serves only the United States and requires KYC.
