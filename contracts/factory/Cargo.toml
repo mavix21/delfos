@@ -16,6 +16,9 @@ soroban-sdk = { workspace = true }
 ed25519-dalek = { workspace = true }
 market = { path = "../market" }
 resolver = { path = "../resolver" }
+serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
+soroban-env-host = { workspace = true }
 soroban-ledger-snapshot = { workspace = true }
 soroban-sdk = { workspace = true, features = ["testutils"] }

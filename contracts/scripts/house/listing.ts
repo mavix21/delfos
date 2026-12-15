@@ -86,7 +86,9 @@ const readRelease = Effect.fn("readRelease")(function* (path: string) {
   ).pipe(Effect.mapError(() => new InvalidRelease({ path })));
 });
 
-const verifyRelease = Effect.fn("verifyRelease")(function* (release: Release) {
+export const verifyRelease = Effect.fn("verifyRelease")(function* (
+  release: Release,
+) {
   const chain = yield* HouseChain;
 
   if ((yield* chain.directCode(release.factory)) !== release.factory_wasm) {

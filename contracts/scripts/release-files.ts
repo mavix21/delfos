@@ -35,6 +35,18 @@ export const readBytes = Effect.fn("readBytes")(function* (path: string) {
   return yield* access(full, () => readFile(full));
 });
 
+export const readOptional = Effect.fn("readOptional")(function* (path: string) {
+  const full = resolve(yield* ReleaseDirectory, path);
+
+  return yield* access(full, () =>
+    readFile(full).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+
+      throw error;
+    }),
+  );
+});
+
 export const publish = Effect.fn("publish")(function* (
   name: string,
   contents: Uint8Array | string,
