@@ -2,12 +2,11 @@ use resolver::feeds::chainlink::ChainlinkRound;
 use resolver::feeds::redstone::RedStonePrice;
 use resolver::feeds::reflector::ReflectorPrice;
 use resolver::{ChainlinkCheck, Fixed, Fixing, RedStoneCheck, ResolverError, Verdict};
-use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::Events as _;
 use soroban_sdk::{Event as _, I256, U256};
 
 use crate::doubles::Behavior;
-use crate::world::{refused, World, CENT, START};
+use crate::world::{refused, renewed_records, World, CENT, START};
 
 const AT: u64 = START;
 const DOLLAR: u128 = 100 * CENT;
@@ -59,16 +58,7 @@ fn a_fixing_keeps_every_observation_and_is_never_replaced() {
         }
         .to_xdr(&world.env, &world.resolver)]
     );
-    world.env.as_contract(&world.resolver, || {
-        let persistent = world.env.storage().persistent();
-        let max_ttl = world.env.storage().max_ttl();
-
-        assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
-
-        for key in persistent.all().keys() {
-            assert_eq!(persistent.get_ttl(&key), max_ttl);
-        }
-    });
+    assert_eq!(renewed_records(&world), 1);
 
     world.at(AT + 5_000);
     world.primary(AT, 20_000);

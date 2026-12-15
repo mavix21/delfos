@@ -11,6 +11,7 @@ mod doubles;
 mod factory;
 mod feeds;
 mod opening;
+mod recovery;
 mod rules;
 mod stub_market;
 mod verdicts;
