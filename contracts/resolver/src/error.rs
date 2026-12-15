@@ -1,0 +1,11 @@
+use soroban_sdk::contracterror;
+
+#[contracterror]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ResolverError {
+    InvalidConfig = 200,
+    PrimaryUnavailable = 205,
+    CheckReadFailed = 206,
+    Invariant = 212,
+}
