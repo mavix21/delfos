@@ -24,6 +24,7 @@ import { Attempts } from "./journal.ts";
 import { listRound, ListingOutcome } from "./listing.ts";
 import {
   BTC_SEED,
+  FEE_CAP_STROOPS,
   HouseAccount,
   roundOf,
   type ListingRequest,
@@ -147,6 +148,11 @@ describe("house listing", () => {
     {
       name: "a transfer redirected away from the Market",
       ledger: (ledger) => ({ ...ledger, redirect: RELEASE.resolver }),
+      outcome: "EnvelopeRejected",
+    },
+    {
+      name: "a fee above the house cap",
+      ledger: (ledger) => ({ ...ledger, fee: FEE_CAP_STROOPS + 1 }),
       outcome: "EnvelopeRejected",
     },
     {

@@ -2,7 +2,9 @@ use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::Ledger as _;
 use soroban_sdk::Val;
 
-use crate::world::{World, START};
+use factory::FactoryError;
+
+use crate::world::{World, SEED, START};
 
 #[test]
 fn a_listing_renews_the_registry_and_survives_archival() {
@@ -32,4 +34,8 @@ fn a_listing_renews_the_registry_and_survives_archival() {
     assert!(world.client().is_market(&market));
     assert_eq!(world.client().market_at(&START), Some(market.clone()));
     assert_eq!(world.client().listing(&market).start, START);
+    assert_eq!(
+        world.list(START, SEED),
+        Err(FactoryError::AlreadyListed.into())
+    );
 }

@@ -6,10 +6,10 @@ export const STELLAR_CLI_VERSION = "30.0.1";
 
 export class StellarCliError extends Schema.TaggedError<StellarCliError>()(
   "StellarCliError",
-  { command: Schema.String },
+  { command: Schema.String, detail: Schema.String },
 ) {
   override get message() {
-    return `stellar ${this.command} failed`;
+    return `stellar ${this.command} failed: ${this.detail}`;
   }
 }
 
@@ -26,9 +26,7 @@ export class StellarCli extends Context.Service<
     StellarCli,
     StellarCli.of({
       run: (args, input) => {
-        const failure = new StellarCliError({
-          command: args.slice(0, 3).join(" "),
-        });
+        const command = args.slice(0, 3).join(" ");
 
         return Effect.tryPromise({
           try: async () => {
@@ -39,18 +37,23 @@ export class StellarCli extends Context.Service<
                   ? "ignore"
                   : new TextEncoder().encode(input),
               stdout: "pipe",
-              stderr: "inherit",
+              stderr: "pipe",
             });
 
-            const stdout = await new Response(child.stdout).text();
+            const [stdout, stderr] = await Promise.all([
+              new Response(child.stdout).text(),
+              new Response(child.stderr).text(),
+            ]);
 
-            return { stdout, exitCode: await child.exited };
+            return { stdout, stderr, exitCode: await child.exited };
           },
-          catch: () => failure,
+          catch: (cause) =>
+            new StellarCliError({ command, detail: String(cause) }),
         }).pipe(
           Effect.filterOrFail(
             ({ exitCode }) => exitCode === 0,
-            () => failure,
+            ({ stderr }) =>
+              new StellarCliError({ command, detail: stderr.trim() }),
           ),
           Effect.map(({ stdout }) => stdout.trim()),
         );
