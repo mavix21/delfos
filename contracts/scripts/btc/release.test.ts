@@ -102,6 +102,8 @@ describe("BTC testnet release", () => {
       const root = yield* workspace;
       const testnet = emptyTestnet();
 
+      testnet.publishing = true;
+
       const report = yield* attempt(root, testnet, create);
 
       assert.deepStrictEqual(
