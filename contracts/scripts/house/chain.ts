@@ -274,7 +274,13 @@ export class HouseChain extends Context.Service<
 
               const simulated = yield* run(
                 "simulate the listing",
-                ["tx", "simulate", ...TESTNET_FLAGS],
+                [
+                  "tx",
+                  "simulate",
+                  "--source-account",
+                  call.signer,
+                  ...TESTNET_FLAGS,
+                ],
                 built,
               );
 
@@ -323,36 +329,41 @@ export class HouseChain extends Context.Service<
                   new SubmissionUnknown({ transaction: listing.transaction }),
               ),
             ),
-          status: (transaction) =>
-            lookup(
-              `read transaction ${transaction}`,
-              TransactionResult,
-              [
-                "tx",
-                "fetch",
-                "result",
-                "--hash",
-                transaction,
-                "--output",
-                "json",
-                ...TESTNET_FLAGS,
-              ],
-              `transaction ${transaction} not found`,
-            ).pipe(
-              Effect.map((recorded): TransactionStatus => {
-                if (recorded === null) return "missing";
+          status: (transaction) => {
+            const operation = `read transaction ${transaction}`;
 
-                return Schema.is(Succeeded)(recorded.found.result)
-                  ? "success"
-                  : "failed";
+            return run(operation, [
+              "tx",
+              "fetch",
+              "result",
+              "--hash",
+              transaction,
+              "--output",
+              "json",
+              ...TESTNET_FLAGS,
+            ]).pipe(
+              Effect.flatMap((output) => {
+                if (output === "") {
+                  return Effect.succeed<TransactionStatus>("missing");
+                }
+
+                return decode(
+                  operation,
+                  TransactionResult,
+                )(output).pipe(
+                  Effect.map(({ result }): TransactionStatus =>
+                    Schema.is(Succeeded)(result) ? "success" : "failed",
+                  ),
+                );
               }),
-            ),
+            );
+          },
         });
       }),
     );
 }
 
-const MISSING_FIXING = "Error(Contract, #204)";
+export const MISSING_FIXING = "Error(Contract, #204)";
 
 const DirectWasm = Schema.Struct({ wasm: Digest });
 
