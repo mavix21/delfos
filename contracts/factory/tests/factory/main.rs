@@ -12,6 +12,7 @@ mod world;
 
 mod archival;
 mod config;
+mod identity;
 mod listing;
 mod resources;
 mod rollback;
