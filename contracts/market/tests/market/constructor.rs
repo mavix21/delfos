@@ -1,5 +1,5 @@
 use market::{Config, Created, Finality, Market, MarketClient, Pool, Position, State, MAX_FEE_BPS};
-use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{
     map, symbol_short, vec, Address, BytesN, Env, Event as _, IntoVal, Map, Symbol, Val,
@@ -48,9 +48,6 @@ fn creates_an_empty_market_with_immutable_config() {
         client.position(&Address::generate(&env)),
         Position::default()
     );
-    env.as_contract(&id, || {
-        assert_eq!(env.storage().instance().get_ttl(), env.storage().max_ttl());
-    });
 }
 
 #[derive(Clone, Copy, Debug)]

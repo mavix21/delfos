@@ -4,7 +4,6 @@ use market::{MarketClient, Outcome};
 use resolver::market::Resolution;
 use resolver::{Finalized, Fixing, Reason, Resolver, ResolverClient, ResolverError};
 use sha2::{Digest, Sha256};
-use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::xdr::{self, Limits, WriteXdr};
@@ -297,23 +296,4 @@ impl World {
             "{reason:?}"
         );
     }
-}
-
-pub fn renewed_records(world: &World) -> usize {
-    world.env.as_contract(&world.resolver, || {
-        let persistent = world.env.storage().persistent();
-        let max_ttl = world.env.storage().max_ttl();
-        let lifetimes: std::vec::Vec<u32> = persistent
-            .all()
-            .keys()
-            .iter()
-            .filter(|key| persistent.has(key))
-            .map(|key: Val| persistent.get_ttl(&key))
-            .collect();
-
-        assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
-        assert!(lifetimes.iter().all(|ttl| *ttl == max_ttl), "{lifetimes:?}");
-
-        lifetimes.len()
-    })
 }

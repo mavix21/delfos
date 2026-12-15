@@ -6,7 +6,7 @@ use soroban_sdk::testutils::Events as _;
 use soroban_sdk::{symbol_short, Event as _, I256, U256};
 
 use crate::doubles::{Asset, Behavior, PriceData, Round};
-use crate::world::{refused, renewed_records, World, START};
+use crate::world::{refused, World, START};
 
 const AT: u64 = START;
 
@@ -60,7 +60,6 @@ fn a_fixing_keeps_every_observation_and_is_never_replaced() {
         }
         .to_xdr(&world.env, &world.resolver)]
     );
-    assert_eq!(renewed_records(&world), 1);
 
     world.at(AT + 5_000);
     world.primary(AT, 20_000);

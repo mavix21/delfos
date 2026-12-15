@@ -52,8 +52,6 @@ pub(crate) fn bind(env: &Env, market: Address, start: u64) -> Result<(), Resolve
     };
 
     storage::set_round(env, &market, &terms);
-    storage::extend_fixing(env, start);
-    storage::extend_instance(env);
     events::bound(env, market, terms);
 
     Ok(())

@@ -27,7 +27,6 @@ pub(crate) fn split(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
 
     storage::set_state(env, &state.with_book(book));
     storage::set_position(env, &owner, holding.into());
-    storage::extend_instance(env);
     events::split(env, owner, amount);
 
     Ok(())
@@ -55,7 +54,6 @@ pub(crate) fn merge(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
     storage::set_state(env, &state.with_book(book));
     storage::set_position(env, &owner, holding.into());
     collateral::pay(env, &config.usdc, &owner, sets, balance)?;
-    storage::extend_instance(env);
     events::merge(env, owner, amount);
 
     Ok(())

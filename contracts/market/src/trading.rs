@@ -191,7 +191,6 @@ pub(crate) fn buy(
 
     pool.record(env, trade.book, trade.reserves, fees);
     storage::set_position(env, &owner, holding.with(outcome.into(), held).into());
-    storage::extend_instance(env);
     Bought {
         owner,
         outcome,
@@ -240,7 +239,6 @@ pub(crate) fn sell(
 
     let paid = collateral::pay(env, &pool.config.usdc, &owner, trade.usdc_out, balance)?;
 
-    storage::extend_instance(env);
     Sold {
         owner,
         outcome,

@@ -45,7 +45,6 @@ pub(crate) fn seed(env: &Env, amount: i128) -> Result<(), MarketError> {
             fees: 0,
         }),
     );
-    storage::extend_instance(env);
     events::seeded(env, config.provider, amount);
 
     Ok(())
@@ -84,7 +83,6 @@ pub(crate) fn redeem_pool(env: &Env) -> Result<i128, MarketError> {
 
     let paid = collateral::pay(env, &config.usdc, &config.provider, owed, balance)?;
 
-    storage::extend_instance(env);
     PoolRedeemed {
         provider: config.provider,
         yes: reserves.yes,
