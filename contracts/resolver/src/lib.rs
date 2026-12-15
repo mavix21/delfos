@@ -1,5 +1,6 @@
 #![no_std]
 
+mod closing;
 mod config;
 mod error;
 mod events;
@@ -12,9 +13,12 @@ mod storage;
 
 use soroban_sdk::{contract, contractimpl, Address, Env};
 
+use crate::market::Resolution;
+
+pub use closing::Reason;
 pub use config::Config;
 pub use error::ResolverError;
-pub use events::{Bound, Fixed};
+pub use events::{Bound, Finalized, Fixed};
 pub use fixing::{ChainlinkCheck, Fixing, RedStoneCheck, Verdict};
 pub use opening::RoundTerms;
 
@@ -55,5 +59,9 @@ impl Resolver {
 
     pub fn round(env: Env, market: Address) -> Result<RoundTerms, ResolverError> {
         storage::round(&env, &market).ok_or(ResolverError::Unbound)
+    }
+
+    pub fn resolve(env: Env, market: Address) -> Result<Resolution, ResolverError> {
+        closing::resolve(&env, market)
     }
 }

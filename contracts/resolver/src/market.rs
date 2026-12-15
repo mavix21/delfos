@@ -56,4 +56,5 @@ pub trait Market {
     fn config(env: Env) -> Result<MarketConfig, Error>;
     fn state(env: Env) -> Result<MarketState, Error>;
     fn pool(env: Env) -> Result<Pool, Error>;
+    fn resolve(env: Env, result: Resolution) -> Result<(), Error>;
 }

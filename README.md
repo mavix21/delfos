@@ -43,7 +43,7 @@ Stack: Bun, Turborepo, TanStack Start, Cloudflare Workers, Neon Postgres, Effect
 
 The TanStack Start app in `apps/web` previews markets, trading and Cash with sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
 
-The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The factory and the resolver are not built yet, and nothing is deployed.
+The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The factory and event resolution are not built yet, and nothing is deployed.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 

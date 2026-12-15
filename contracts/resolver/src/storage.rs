@@ -45,6 +45,10 @@ pub(crate) fn round(env: &Env, market: &Address) -> Option<RoundTerms> {
         .get(&DataKey::Round(market.clone()))
 }
 
+pub(crate) fn extend_round(env: &Env, market: &Address) {
+    extend_persistent(env, &DataKey::Round(market.clone()));
+}
+
 pub(crate) fn set_round(env: &Env, market: &Address, terms: &RoundTerms) {
     let key = DataKey::Round(market.clone());
 
