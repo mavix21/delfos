@@ -238,6 +238,12 @@ impl World {
     }
 
     pub fn checked_fixing(&self, at: u64, cents: i128, check_cents: i128) {
+        self.quote(at, cents, check_cents);
+        self.env.set_auths(&[]);
+        self.resolver().fix(&at);
+    }
+
+    pub fn quote(&self, at: u64, cents: i128, check_cents: i128) {
         self.feeds.primary(at, cents * 1_000_000_000_000, at);
         self.feeds
             .redstone_record(check_cents as u128 * 1_000_000, at * 1_000, at * 1_000);
@@ -246,8 +252,6 @@ impl World {
             round_id: 7,
             timestamp: at,
         });
-        self.env.set_auths(&[]);
-        self.resolver().fix(&at);
     }
 
     pub fn open(&self, at: u64) {
