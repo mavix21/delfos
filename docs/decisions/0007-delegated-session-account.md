@@ -1,6 +1,6 @@
 # 0007. Smart Account Kit with a custom session policy
 
-Status: Accepted (2026-12-11). Policy details from [spike 2](../spikes/02-delegated-session-policy.md).
+Status: Superseded by [0019](0019-passkey-per-trade.md) (2026-12-15). Policy details from [spike 2](../spikes/02-delegated-session-policy.md).
 
 ## Context
 
