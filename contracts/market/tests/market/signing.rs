@@ -10,7 +10,6 @@ use soroban_sdk::{
 use crate::fixture::{issuer_id, TESTNET_NETWORK_ID, USDC_ISSUER};
 
 const ISSUER_SEED: [u8; 32] = [9; 32];
-const EXPIRATION_LEDGER: u32 = 3_000_000;
 
 #[contracttype]
 enum AccountKey {
@@ -60,7 +59,7 @@ impl CustomAccountInterface for TestAccount {
 }
 
 #[derive(Clone, Copy)]
-enum Scheme {
+pub(crate) enum Scheme {
     Contract,
     Classic,
 }
@@ -68,8 +67,8 @@ enum Scheme {
 #[derive(Clone)]
 pub struct Signer {
     pub address: Address,
-    key: SigningKey,
-    scheme: Scheme,
+    pub(crate) key: SigningKey,
+    pub(crate) scheme: Scheme,
 }
 
 impl Signer {
@@ -115,13 +114,14 @@ impl Signer {
     pub fn sign(
         &self,
         nonce: i64,
+        expiration_ledger: u32,
         invocation: xdr::SorobanAuthorizedInvocation,
     ) -> xdr::SorobanAuthorizationEntry {
         let preimage =
             xdr::HashIdPreimage::SorobanAuthorization(xdr::HashIdPreimageSorobanAuthorization {
                 network_id: xdr::Hash(TESTNET_NETWORK_ID),
                 nonce,
-                signature_expiration_ledger: EXPIRATION_LEDGER,
+                signature_expiration_ledger: expiration_ledger,
                 invocation: invocation.clone(),
             });
         let payload = Sha256::digest(preimage.to_xdr(Limits::none()).unwrap()).into();
@@ -130,7 +130,7 @@ impl Signer {
             credentials: xdr::SorobanCredentials::Address(xdr::SorobanAddressCredentials {
                 address: (&self.address).into(),
                 nonce,
-                signature_expiration_ledger: EXPIRATION_LEDGER,
+                signature_expiration_ledger: expiration_ledger,
                 signature: self.signature(&payload),
             }),
             root_invocation: invocation,
@@ -168,31 +168,46 @@ pub fn invocation(
     }
 }
 
-pub fn issuer_entry() -> (
+pub type LedgerEntry = (
     std::boxed::Box<xdr::LedgerKey>,
     (std::boxed::Box<xdr::LedgerEntry>, Option<u32>),
-) {
-    let account_id = issuer_id();
+);
+
+pub fn issuer_entry() -> LedgerEntry {
     let key = SigningKey::from_bytes(&ISSUER_SEED);
+    let signer = xdr::Signer {
+        key: xdr::SignerKey::Ed25519(xdr::Uint256(key.verifying_key().to_bytes())),
+        weight: 1,
+    };
     let revocable_and_clawback = 0b1010;
+
+    account_entry(
+        issuer_id(),
+        [0, 1, 1, 1],
+        std::vec![signer],
+        revocable_and_clawback,
+    )
+}
+
+pub fn account_entry(
+    account_id: xdr::AccountId,
+    thresholds: [u8; 4],
+    signers: std::vec::Vec<xdr::Signer>,
+    flags: u32,
+) -> LedgerEntry {
     let entry = xdr::LedgerEntry {
         last_modified_ledger_seq: 0,
         ext: xdr::LedgerEntryExt::V0,
         data: xdr::LedgerEntryData::Account(xdr::AccountEntry {
             account_id: account_id.clone(),
             balance: 0,
-            flags: revocable_and_clawback,
+            flags,
             home_domain: Default::default(),
             inflation_dest: None,
-            num_sub_entries: 1,
+            num_sub_entries: signers.len() as u32,
             seq_num: xdr::SequenceNumber(0),
-            thresholds: xdr::Thresholds([0, 1, 1, 1]),
-            signers: std::vec![xdr::Signer {
-                key: xdr::SignerKey::Ed25519(xdr::Uint256(key.verifying_key().to_bytes())),
-                weight: 1,
-            }]
-            .try_into()
-            .unwrap(),
+            thresholds: xdr::Thresholds(thresholds),
+            signers: signers.try_into().unwrap(),
             ext: xdr::AccountEntryExt::V0,
         }),
     };

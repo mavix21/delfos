@@ -19,6 +19,7 @@ pub const START: u64 = NOW;
 pub const END: u64 = CUTOFF;
 pub const SEED: i128 = 2_500_000_000;
 const PROVIDER_SEED: u8 = 100;
+const SIGNATURE_EXPIRATION: u32 = 3_000_000;
 
 pub fn refused<T, E>(
     result: Result<Result<T, E>, Result<ResolverError, InvokeError>>,
@@ -116,7 +117,7 @@ impl World {
     pub fn sign(&self, signer: &Signer, authorized: xdr::SorobanAuthorizedInvocation) {
         self.nonce.set(self.nonce.get() + 1);
         self.env
-            .set_auths(&[signer.sign(self.nonce.get(), authorized)]);
+            .set_auths(&[signer.sign(self.nonce.get(), SIGNATURE_EXPIRATION, authorized)]);
     }
 
     pub fn unsigned(&self) {

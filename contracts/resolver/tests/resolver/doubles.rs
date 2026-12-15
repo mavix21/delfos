@@ -47,10 +47,10 @@ fn reply<T: IntoVal<Env, Val>>(env: &Env, function: &str, answer: impl FnOnce() 
 }
 
 pub struct Feeds {
-    env: Env,
-    reflector: Address,
-    redstone: Address,
-    chainlink: Address,
+    pub(crate) env: Env,
+    pub(crate) reflector: Address,
+    pub(crate) redstone: Address,
+    pub(crate) chainlink: Address,
 }
 
 impl Feeds {
@@ -76,27 +76,9 @@ impl Feeds {
         feeds
     }
 
-    fn set<T: IntoVal<Env, Val>>(&self, feed: &Address, slot: &Slot, value: &T) {
+    pub(crate) fn set<T: IntoVal<Env, Val>>(&self, feed: &Address, slot: &Slot, value: &T) {
         self.env
             .as_contract(feed, || self.env.storage().instance().set(slot, value));
-    }
-
-    fn behave(&self, feed: &Address, function: &str, behavior: Behavior) {
-        let slot = Slot::Behavior(Symbol::new(&self.env, function));
-
-        self.set(feed, &slot, &behavior);
-    }
-
-    pub fn reflector_behaves(&self, function: &str, behavior: Behavior) {
-        self.behave(&self.reflector, function, behavior);
-    }
-
-    pub fn redstone_behaves(&self, function: &str, behavior: Behavior) {
-        self.behave(&self.redstone, function, behavior);
-    }
-
-    pub fn chainlink_behaves(&self, behavior: Behavior) {
-        self.behave(&self.chainlink, "latest_round", behavior);
     }
 
     pub fn reflector_metadata(&self, base: Asset, decimals: u32, resolution: u32) {

@@ -1,0 +1,21 @@
+[package]
+name = "factory"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+ed25519-dalek = { workspace = true }
+market = { path = "../market" }
+resolver = { path = "../resolver" }
+sha2 = { workspace = true }
+soroban-ledger-snapshot = { workspace = true }
+soroban-sdk = { workspace = true, features = ["testutils"] }

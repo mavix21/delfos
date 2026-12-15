@@ -9,6 +9,7 @@ mod config;
 mod deadlines;
 mod doubles;
 mod factory;
+mod faults;
 mod opening;
 mod receipt;
 mod recovery;

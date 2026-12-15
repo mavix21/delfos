@@ -9,6 +9,7 @@ use crate::signing::{invocation, Signer};
 
 const PROVIDER_SEED: u8 = 100;
 pub const LIQUIDITY: i128 = 100;
+const SIGNATURE_EXPIRATION: u32 = 3_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -115,7 +116,7 @@ impl World {
     ) -> xdr::SorobanAuthorizationEntry {
         self.nonce.set(self.nonce.get() + 1);
 
-        signer.sign(self.nonce.get(), authorized)
+        signer.sign(self.nonce.get(), SIGNATURE_EXPIRATION, authorized)
     }
 
     pub fn sign(&self, signer: &Signer, authorized: xdr::SorobanAuthorizedInvocation) {

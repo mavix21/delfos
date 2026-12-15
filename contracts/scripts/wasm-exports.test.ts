@@ -31,3 +31,16 @@ it.effect("the resolver Wasm exposes no entry point beyond its own", () =>
     ]);
   }),
 );
+
+it.effect("the factory Wasm exposes no entry point beyond its own", () =>
+  Effect.gen(function* () {
+    assert.deepStrictEqual(yield* exportedFunctions("factory"), [
+      "__constructor",
+      "config",
+      "is_market",
+      "list_round",
+      "listing",
+      "market_at",
+    ]);
+  }),
+);
