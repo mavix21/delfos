@@ -23,6 +23,8 @@ it.effect("the resolver Wasm exposes no entry point beyond its own", () =>
     assert.deepStrictEqual(yield* exportedFunctions("resolver"), [
       "__constructor",
       "config",
+      "fix",
+      "fixing",
     ]);
   }),
 );

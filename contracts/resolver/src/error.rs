@@ -5,6 +5,10 @@ use soroban_sdk::contracterror;
 #[repr(u32)]
 pub enum ResolverError {
     InvalidConfig = 200,
+    InvalidTime = 201,
+    TooEarly = 202,
+    WindowClosed = 203,
+    MissingFixing = 204,
     PrimaryUnavailable = 205,
     CheckReadFailed = 206,
     Invariant = 212,
