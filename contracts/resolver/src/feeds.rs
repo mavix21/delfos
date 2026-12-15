@@ -14,7 +14,7 @@ pub enum Reading<T> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Quote {
+pub enum Normalized {
     Unusable,
     AboveRange,
     At(u128),

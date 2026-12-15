@@ -2,7 +2,7 @@ use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env, Error, I25
 
 use crate::error::ResolverError;
 
-use super::{check_reply, Quote, Reading};
+use super::{check_reply, Normalized, Reading};
 
 pub const DECIMALS: u32 = 18;
 
@@ -26,15 +26,15 @@ pub trait Chainlink {
 }
 
 impl ChainlinkRound {
-    pub fn quote(&self) -> Quote {
+    pub fn normalized(&self) -> Normalized {
         if self.answer <= I256::from_i32(self.answer.env(), 0) {
-            return Quote::Unusable;
+            return Normalized::Unusable;
         }
 
         self.answer
             .to_i128()
             .and_then(|units| u128::try_from(units).ok())
-            .map_or(Quote::AboveRange, Quote::At)
+            .map_or(Normalized::AboveRange, Normalized::At)
     }
 }
 

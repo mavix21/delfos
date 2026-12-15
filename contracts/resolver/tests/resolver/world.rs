@@ -20,8 +20,6 @@ pub const END: u64 = CUTOFF;
 pub const SEED: i128 = 2_500_000_000;
 const PROVIDER_SEED: u8 = 100;
 
-pub const CENT: u128 = 10_000_000_000_000_000;
-
 pub fn refused<T, E>(
     result: Result<Result<T, E>, Result<ResolverError, InvokeError>>,
 ) -> Option<ResolverError> {

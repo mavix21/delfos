@@ -62,7 +62,7 @@ fn the_factory_lists_a_bound_and_seeded_round_that_trades() {
 
     let trader = world.trader(1, 1_000);
 
-    assert!(world.buy(&market, &trader, Outcome::Yes, 1_000) > 1_000);
+    assert_eq!(world.buy(&market, &trader, Outcome::Yes, 1_000), 1_959);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn a_failed_seed_leaves_no_binding_or_registration() {
     let listing = world.listing(START);
     let market = world.predicted_market(1);
 
-    assert!(world.list(1, &listing).is_err());
+    assert_eq!(world.list(1, &listing), Err(Error::from_contract_error(10)));
     assert_eq!(market.executable(), None::<Executable>);
     assert_eq!(
         refused(world.client().try_round(&market)),

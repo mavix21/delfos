@@ -97,7 +97,7 @@ fn keeps_its_terms_and_pinned_sources_for_its_whole_life() {
 
 #[test]
 fn refuses_to_be_created_outside_its_terms() {
-    assert!(attempt(&testnet(), Creation::Valid).is_ok());
+    assert_eq!(attempt(&testnet(), Creation::Valid).map(|_| ()), Ok(()));
 
     for case in [
         Creation::OtherNetwork,

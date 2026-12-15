@@ -2,7 +2,7 @@ use soroban_sdk::{contractclient, contracttype, Address, Env, Error, U256};
 
 use crate::error::ResolverError;
 
-use super::{check_reply, Quote, Reading};
+use super::{check_reply, Normalized, Reading};
 
 pub const DECIMALS: u32 = 8;
 
@@ -33,17 +33,17 @@ pub trait RedStone {
 }
 
 impl RedStonePrice {
-    pub fn quote(&self) -> Quote {
+    pub fn normalized(&self) -> Normalized {
         let zero = U256::from_u32(self.price.env(), 0);
 
         if self.decimals != u64::from(DECIMALS) || self.price == zero {
-            return Quote::Unusable;
+            return Normalized::Unusable;
         }
 
         self.price
             .to_u128()
             .and_then(|raw| raw.checked_mul(UNITS_PER_RAW))
-            .map_or(Quote::AboveRange, Quote::At)
+            .map_or(Normalized::AboveRange, Normalized::At)
     }
 }
 

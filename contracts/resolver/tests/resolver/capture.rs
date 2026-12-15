@@ -3,13 +3,15 @@ use resolver::feeds::redstone::RedStonePrice;
 use resolver::feeds::reflector::ReflectorPrice;
 use resolver::{ChainlinkCheck, Fixed, Fixing, RedStoneCheck, ResolverError, Verdict};
 use soroban_sdk::testutils::Events as _;
-use soroban_sdk::{Event as _, I256, U256};
+use soroban_sdk::{symbol_short, Event as _, I256, U256};
 
-use crate::doubles::Behavior;
-use crate::world::{refused, renewed_records, World, CENT, START};
+use crate::doubles::{Asset, Behavior, PriceData, Round};
+use crate::world::{refused, renewed_records, World, START};
 
 const AT: u64 = START;
-const DOLLAR: u128 = 100 * CENT;
+
+type Arrangement = fn(&World);
+type Outcome = Result<(Option<u32>, Option<u32>), ResolverError>;
 
 #[test]
 fn a_fixing_keeps_every_observation_and_is_never_replaced() {
@@ -102,52 +104,110 @@ fn a_new_fixing_is_captured_only_inside_its_grace_window() {
 
 #[test]
 fn an_unusable_primary_leaves_the_slot_open_for_a_retry() {
-    let world = World::new();
+    let breakages: [(&str, Arrangement); 13] = [
+        ("no price at that time", |_| {}),
+        ("previous tick", |world| {
+            world.feeds.primary(AT, 1, AT - 300);
+        }),
+        ("next tick", |world| world.feeds.primary(AT, 1, AT + 300)),
+        ("zero", |world| world.primary(AT, 0)),
+        ("negative", |world| world.primary(AT, -1)),
+        ("too large to compare", |world| {
+            world.feeds.primary(AT, i128::MAX, AT);
+        }),
+        ("price refused", |world| {
+            world.feeds.reflector_behaves("price", Behavior::Refuse(2));
+        }),
+        ("price traps", |world| {
+            world.feeds.reflector_behaves("price", Behavior::Panic);
+        }),
+        ("price is malformed", |world| {
+            world.feeds.reflector_behaves("price", Behavior::Garble);
+        }),
+        ("metadata refused", |world| {
+            world.feeds.reflector_behaves("base", Behavior::Refuse(2));
+        }),
+        ("another base", |world| {
+            let euro = Asset::Other(symbol_short!("EUR"));
 
-    world.at(AT + 30);
-    world.agreeing_checks(AT);
+            world.primary(AT, 10_000);
+            world.feeds.reflector_metadata(euro, 14, 300);
+        }),
+        ("another scale", |world| {
+            let dollar = Asset::Other(symbol_short!("USD"));
 
-    for (case, price, timestamp) in [
-        ("previous tick", 1, AT - 300),
-        ("next tick", 1, AT + 300),
-        ("zero", 0, AT),
-        ("negative", -1, AT),
-        ("too large to compare", i128::MAX, AT),
-    ] {
-        world.feeds.primary(AT, price, timestamp);
+            world.primary(AT, 10_000);
+            world.feeds.reflector_metadata(dollar, 18, 300);
+        }),
+        ("another grid", |world| {
+            let dollar = Asset::Other(symbol_short!("USD"));
+
+            world.primary(AT, 10_000);
+            world.feeds.reflector_metadata(dollar, 14, 60);
+        }),
+    ];
+
+    for (case, breaking) in breakages {
+        let world = World::new();
+
+        world.at(AT + 30);
+        world.agreeing_checks(AT);
+        breaking(&world);
 
         assert_eq!(
             refused(world.client().try_fix(&AT)),
             Some(ResolverError::PrimaryUnavailable),
             "{case}"
         );
+
+        for function in ["base", "price"] {
+            world.feeds.reflector_behaves(function, Behavior::Answer);
+        }
+
+        let dollar = Asset::Other(symbol_short!("USD"));
+
+        world.feeds.reflector_metadata(dollar, 14, 300);
+        world.primary(AT, 10_000);
+
+        assert_eq!(world.fix(AT).primary.timestamp, AT, "{case}");
     }
-
-    world.primary(AT, 10_000);
-
-    assert_eq!(world.fix(AT).primary.timestamp, AT);
 }
 
 #[test]
 fn either_fresh_check_alone_seals_the_fixing_as_divergent() {
-    let past_the_band = 10_150 * CENT + 1;
-    let units = |dollars: u128| i128::try_from(dollars * DOLLAR).expect("fits");
+    let breakages: [(&str, Arrangement); 5] = [
+        ("redstone", |world| {
+            world.redstone(10_150_000_001, AT * 1_000);
+        }),
+        ("chainlink", |world| {
+            world.chainlink(101_500_000_000_000_000_001, AT);
+        }),
+        ("redstone too large to scale", |world| {
+            world.redstone(u128::MAX, AT * 1_000);
+        }),
+        ("redstone too large to narrow", |world| {
+            world.feeds.redstone(&PriceData {
+                price: U256::from_u32(&world.env, 1).shl(200),
+                package_timestamp: AT * 1_000,
+                write_timestamp: AT * 1_000,
+            });
+        }),
+        ("chainlink too large to narrow", |world| {
+            world.feeds.chainlink(&Round {
+                answer: I256::from_i32(&world.env, 1).shl(200),
+                round_id: 7,
+                timestamp: AT,
+            });
+        }),
+    ];
 
-    for (case, redstone, chainlink) in [
-        ("redstone", 10_150_000_001, units(100)),
-        (
-            "chainlink",
-            10_000_000_000,
-            i128::try_from(past_the_band).expect("fits"),
-        ),
-        ("redstone beyond range", u128::MAX, units(100)),
-    ] {
+    for (case, breaking) in breakages {
         let world = World::new();
 
         world.at(AT + 5);
         world.primary(AT, 10_000);
-        world.redstone(redstone, AT * 1_000);
-        world.chainlink(chainlink, AT);
+        world.agreeing_checks(AT);
+        breaking(&world);
 
         let fixing = world.fix(AT);
 
@@ -159,36 +219,115 @@ fn either_fresh_check_alone_seals_the_fixing_as_divergent() {
     }
 }
 
+fn unavailable(fixing: &Fixing) -> (Option<u32>, Option<u32>) {
+    let redstone = match fixing.redstone {
+        RedStoneCheck::Unavailable(code) => Some(code),
+        RedStoneCheck::Read(..) => None,
+    };
+    let chainlink = match fixing.chainlink {
+        ChainlinkCheck::Unavailable(code) => Some(code),
+        ChainlinkCheck::Read(..) => None,
+    };
+
+    (redstone, chainlink)
+}
+
 #[test]
-fn a_failing_check_is_recorded_only_when_it_answers_with_a_contract_error() {
-    let world = World::new();
-
-    world.at(AT + 5);
-    world.primary(AT, 10_000);
-    world.agreeing_checks(AT);
-    world.feeds.chainlink_behaves(Behavior::Panic);
-
-    assert_eq!(
-        refused(world.client().try_fix(&AT)),
-        Some(ResolverError::CheckReadFailed)
-    );
-    assert_eq!(
-        refused(world.client().try_fixing(&AT)),
-        Some(ResolverError::MissingFixing)
-    );
-
-    world
-        .feeds
-        .redstone_behaves("read_price_data", Behavior::Refuse(7));
-    world.feeds.chainlink_behaves(Behavior::Refuse(50));
-
-    let fixing = world.fix(AT);
-
-    assert_eq!(
-        (fixing.redstone, fixing.chainlink),
+fn only_a_contract_error_lets_a_fixing_go_on_without_a_check() {
+    let unreadable = Err(ResolverError::CheckReadFailed);
+    let breakages: [(&str, Arrangement, Outcome); 9] = [
         (
-            RedStoneCheck::Unavailable(7),
-            ChainlinkCheck::Unavailable(50)
-        )
-    );
+            "redstone data refused before its scale is read",
+            |world| {
+                world
+                    .feeds
+                    .redstone_behaves("read_price_data", Behavior::Refuse(7));
+                world.feeds.redstone_behaves("decimals", Behavior::Panic);
+            },
+            Ok((Some(7), None)),
+        ),
+        (
+            "redstone scale refused",
+            |world| {
+                world
+                    .feeds
+                    .redstone_behaves("decimals", Behavior::Refuse(9));
+            },
+            Ok((Some(9), None)),
+        ),
+        (
+            "both refused",
+            |world| {
+                world
+                    .feeds
+                    .redstone_behaves("read_price_data", Behavior::Refuse(7));
+                world.feeds.chainlink_behaves(Behavior::Refuse(50));
+            },
+            Ok((Some(7), Some(50))),
+        ),
+        (
+            "redstone data traps",
+            |world| {
+                world
+                    .feeds
+                    .redstone_behaves("read_price_data", Behavior::Panic);
+            },
+            unreadable,
+        ),
+        (
+            "redstone data is malformed",
+            |world| {
+                world
+                    .feeds
+                    .redstone_behaves("read_price_data", Behavior::Garble);
+            },
+            unreadable,
+        ),
+        (
+            "redstone scale traps",
+            |world| world.feeds.redstone_behaves("decimals", Behavior::Panic),
+            unreadable,
+        ),
+        (
+            "redstone scale is malformed",
+            |world| world.feeds.redstone_behaves("decimals", Behavior::Garble),
+            unreadable,
+        ),
+        (
+            "chainlink traps",
+            |world| world.feeds.chainlink_behaves(Behavior::Panic),
+            unreadable,
+        ),
+        (
+            "chainlink is malformed",
+            |world| world.feeds.chainlink_behaves(Behavior::Garble),
+            unreadable,
+        ),
+    ];
+
+    for (case, breaking, outcome) in breakages {
+        let world = World::new();
+
+        world.at(AT + 5);
+        world.primary(AT, 10_000);
+        world.agreeing_checks(AT);
+        breaking(&world);
+
+        let captured = match world.client().try_fix(&AT) {
+            Ok(fixing) => Ok(fixing.expect("a fixing")),
+            Err(error) => Err(error.expect("a resolver error")),
+        };
+
+        assert_eq!(
+            captured.as_ref().map(unavailable).map_err(|error| *error),
+            outcome,
+            "{case}"
+        );
+        assert_eq!(
+            world.client().try_fixing(&AT).is_ok(),
+            outcome.is_ok(),
+            "{case}"
+        );
+        assert!(!captured.is_ok_and(|fixing| fixing.divergent()), "{case}");
+    }
 }
