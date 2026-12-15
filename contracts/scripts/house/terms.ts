@@ -12,7 +12,7 @@ export const ROUND_LENGTH = 300;
 export const OPENING_WINDOW = 90;
 export const RELEASE_FEE_BPS = 100;
 export const BTC_SEED = 2_500_000_000n;
-export const FEE_CAP_STROOPS = 100_000_000;
+export const FEE_CAP_STROOPS = 3_000_000;
 const QUESTION = "btc_higher_v1";
 
 export const HouseAccount = Schema.String.check(

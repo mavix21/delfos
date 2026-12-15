@@ -37,7 +37,6 @@ impl MarketFactory {
 
         storage::set_config(&env, &config);
         storage::publish_market_code(&env, &config.market_hash);
-        storage::extend_instance(&env);
 
         Ok(())
     }
@@ -55,7 +54,7 @@ impl MarketFactory {
     }
 
     pub fn listing(env: Env, market: Address) -> Result<Listing, FactoryError> {
-        storage::listing(&env, &market).ok_or(FactoryError::NotListed)
+        storage::listing(&env, &market)
     }
 
     pub fn is_market(env: Env, market: Address) -> bool {
