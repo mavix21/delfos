@@ -5,7 +5,7 @@ use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{Address, BytesN, Env, IntoVal};
 
 use crate::doubles::{CHAINLINK, REDSTONE, REFLECTOR};
-use crate::world::{testnet, Factory, FactoryClient, USDC_ISSUER, USDC_SAC};
+use crate::fixture::{testnet, Deployer, DeployerClient, USDC_ISSUER, USDC_SAC};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Creation {
@@ -22,7 +22,7 @@ enum Creation {
 }
 
 fn attempt(env: &Env, case: Creation) -> Result<Address, soroban_sdk::Error> {
-    let deployer = env.register(Factory, ());
+    let deployer = env.register(Deployer, ());
     let salt = BytesN::from_array(env, &[3; 32]);
     let own_address = env
         .deployer()
@@ -37,7 +37,7 @@ fn attempt(env: &Env, case: Creation) -> Result<Address, soroban_sdk::Error> {
         Creation::OwnFactory => own_address.clone(),
         Creation::AccountFactory => Address::from_str(env, USDC_ISSUER),
         Creation::UndeployedFactory => Address::generate(env),
-        _ => env.register(Factory, ()),
+        _ => env.register(Deployer, ()),
     };
     let provider = match case {
         Creation::OwnProvider => own_address,
@@ -53,7 +53,7 @@ fn attempt(env: &Env, case: Creation) -> Result<Address, soroban_sdk::Error> {
     let wasm_hash = env.upload(Resolver);
     let terms = (factory, provider, length).into_val(env);
 
-    FactoryClient::new(env, &deployer)
+    DeployerClient::new(env, &deployer)
         .try_deploy(&wasm_hash, &salt, &terms)
         .map(|deployed| deployed.expect("an address"))
         .map_err(|error| error.expect("a host error"))
@@ -62,7 +62,7 @@ fn attempt(env: &Env, case: Creation) -> Result<Address, soroban_sdk::Error> {
 #[test]
 fn keeps_its_terms_and_pinned_sources_for_its_whole_life() {
     let env = testnet();
-    let factory = env.register(Factory, ());
+    let factory = env.register(Deployer, ());
     let provider = Address::generate(&env);
     let id = env.register(Resolver, (factory.clone(), provider.clone(), 300_u32));
     let feed = [

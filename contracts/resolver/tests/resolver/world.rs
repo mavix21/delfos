@@ -1,41 +1,22 @@
+use std::cell::Cell;
+
+use market::{MarketClient, Outcome};
 use resolver::{Fixing, Resolver, ResolverClient, ResolverError};
-use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
-use soroban_sdk::{
-    contract, contractimpl, Address, BytesN, ContractExecutable, Env, InvokeError, Val, Vec, I256,
-};
+use sha2::{Digest, Sha256};
+use soroban_sdk::testutils::Ledger as _;
+use soroban_sdk::token::StellarAssetClient;
+use soroban_sdk::xdr::{self, Limits, WriteXdr};
+use soroban_sdk::{Address, BytesN, Env, IntoVal, InvokeError, Val, Vec, I256};
 
 use crate::doubles::{Feeds, Round};
+use crate::factory::{Listing, TestFactory, TestFactoryClient};
+use crate::fixture::{deploy_usdc, testnet, CUTOFF, FEE_BPS, NOW};
+use crate::signing::{invocation, Signer};
 
-pub const TESTNET_NETWORK_ID: [u8; 32] = [
-    0xce, 0xe0, 0x30, 0x2d, 0x59, 0x84, 0x4d, 0x32, 0xbd, 0xca, 0x91, 0x5c, 0x82, 0x03, 0xdd, 0x44,
-    0xb3, 0x3f, 0xbb, 0x7e, 0xdc, 0x19, 0x05, 0x1e, 0xa3, 0x7a, 0xbe, 0xdf, 0x28, 0xec, 0xd4, 0x72,
-];
-pub const USDC_SAC: &str = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-pub const USDC_ISSUER: &str = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-pub const NOW: u64 = 1_800_000_000;
-
-#[contract]
-pub struct Factory;
-
-#[contractimpl]
-impl Factory {
-    pub fn deploy(env: Env, wasm_hash: BytesN<32>, salt: BytesN<32>, terms: Vec<Val>) -> Address {
-        env.deployer()
-            .with_current_contract(salt)
-            .deploy_contract(ContractExecutable::Wasm(wasm_hash), terms)
-    }
-}
-
-pub fn testnet() -> Env {
-    let env = Env::new_with_config(EnvTestConfig {
-        capture_snapshot_at_drop: false,
-    });
-
-    env.ledger().set_network_id(TESTNET_NETWORK_ID);
-    env.ledger().set_timestamp(NOW);
-
-    env
-}
+pub const START: u64 = NOW;
+pub const END: u64 = CUTOFF;
+pub const SEED: i128 = 2_500_000_000;
+const PROVIDER_SEED: u8 = 100;
 
 pub const CENT: u128 = 10_000_000_000_000_000;
 
@@ -45,24 +26,42 @@ pub fn refused<T, E>(
     result.err().map(|error| error.expect("a resolver error"))
 }
 
-pub struct Oracle {
+pub struct World {
     pub env: Env,
     pub feeds: Feeds,
     pub resolver: Address,
+    pub factory: Address,
+    pub usdc: Address,
+    pub provider: Signer,
+    pub market_wasm: BytesN<32>,
+    issuer: Signer,
+    nonce: Cell<i64>,
 }
 
-impl Oracle {
+impl World {
     pub fn new() -> Self {
         let env = testnet();
+        let usdc = deploy_usdc(&env);
         let feeds = Feeds::install(&env);
-        let factory = env.register(Factory, ());
-        let provider = Address::generate(&env);
-        let resolver = env.register(Resolver, (factory, provider, 300_u32));
+        let factory = env.register(TestFactory, ());
+        let provider = Signer::contract(&env, PROVIDER_SEED);
+        let resolver = env.register(
+            Resolver,
+            (factory.clone(), provider.address.clone(), 300_u32),
+        );
+        let market_wasm = env.upload(market::Market);
+        let issuer = Signer::issuer(&env);
 
         Self {
             env,
             feeds,
             resolver,
+            factory,
+            usdc,
+            provider,
+            market_wasm,
+            issuer,
+            nonce: Cell::new(0),
         }
     }
 
@@ -100,5 +99,153 @@ impl Oracle {
 
     pub fn fix(&self, at: u64) -> Fixing {
         self.client().fix(&at)
+    }
+}
+
+impl World {
+    pub fn call(
+        &self,
+        contract: &Address,
+        function: &str,
+        args: Vec<Val>,
+        calls: std::vec::Vec<xdr::SorobanAuthorizedInvocation>,
+    ) -> xdr::SorobanAuthorizedInvocation {
+        invocation(&self.env, contract, function, args, calls)
+    }
+
+    pub fn sign(&self, signer: &Signer, authorized: xdr::SorobanAuthorizedInvocation) {
+        self.nonce.set(self.nonce.get() + 1);
+        self.env
+            .set_auths(&[signer.sign(self.nonce.get(), authorized)]);
+    }
+
+    pub fn unsigned(&self) {
+        self.env.set_auths(&[]);
+    }
+
+    pub fn mint(&self, to: &Address, amount: i128) {
+        let args = (to.clone(), amount).into_val(&self.env);
+
+        self.sign(
+            &self.issuer,
+            self.call(&self.usdc, "mint", args, std::vec![]),
+        );
+        StellarAssetClient::new(&self.env, &self.usdc).mint(to, &amount);
+    }
+
+    pub fn transfer_call(
+        &self,
+        from: &Address,
+        to: &Address,
+        amount: i128,
+    ) -> xdr::SorobanAuthorizedInvocation {
+        let args = (from.clone(), to.clone(), amount).into_val(&self.env);
+
+        self.call(&self.usdc, "transfer", args, std::vec![])
+    }
+
+    pub fn open(&self, at: u64, cents: i128) {
+        self.at(at + 5);
+        self.primary(at, cents);
+        self.agreeing_checks(at);
+        self.fix(at);
+    }
+
+    pub fn rules_hash(&self, start: u64, provider: &Address, fee_bps: u32) -> BytesN<32> {
+        let preimage = xdr::ScVal::Vec(Some(
+            std::vec![
+                xdr::ScVal::Symbol("btc_higher_v1".try_into().unwrap()),
+                xdr::ScVal::Address((&self.resolver).into()),
+                xdr::ScVal::U64(start),
+                xdr::ScVal::U64(start + 300),
+                xdr::ScVal::Address(provider.into()),
+                xdr::ScVal::U32(fee_bps),
+            ]
+            .try_into()
+            .unwrap(),
+        ));
+        let digest = Sha256::digest(preimage.to_xdr(Limits::none()).unwrap()).into();
+
+        BytesN::from_array(&self.env, &digest)
+    }
+
+    pub fn listing(&self, start: u64) -> Listing {
+        Listing {
+            resolver: self.resolver.clone(),
+            rules_hash: self.rules_hash(start, &self.provider.address, FEE_BPS),
+            start,
+            provider: self.provider.address.clone(),
+            fee_bps: FEE_BPS,
+            seed: SEED,
+        }
+    }
+
+    pub fn predicted_market(&self, salt: u8) -> Address {
+        self.env
+            .deployer()
+            .with_address(
+                self.factory.clone(),
+                BytesN::from_array(&self.env, &[salt; 32]),
+            )
+            .deployed_address()
+    }
+
+    pub fn list(&self, salt: u8, listing: &Listing) -> Result<Address, soroban_sdk::Error> {
+        let market = self.predicted_market(salt);
+        let salt = BytesN::from_array(&self.env, &[salt; 32]);
+        let args = (self.market_wasm.clone(), salt.clone(), listing.clone()).into_val(&self.env);
+        let seed_args = (listing.seed,).into_val(&self.env);
+        let seed = self.call(
+            &market,
+            "seed",
+            seed_args,
+            std::vec![self.transfer_call(&listing.provider, &market, listing.seed)],
+        );
+
+        self.sign(
+            &self.provider,
+            self.call(&self.factory, "list", args, std::vec![seed]),
+        );
+
+        TestFactoryClient::new(&self.env, &self.factory)
+            .try_list(&self.market_wasm, &salt, listing)
+            .map(|listed| listed.expect("an address"))
+            .map_err(|error| error.expect("a host or contract error"))
+    }
+
+    pub fn market(&self, market: &Address) -> MarketClient<'_> {
+        MarketClient::new(&self.env, market)
+    }
+}
+
+impl World {
+    pub fn trader(&self, seed: u8, amount: i128) -> Signer {
+        let signer = Signer::contract(&self.env, seed);
+
+        self.mint(&signer.address, amount);
+
+        signer
+    }
+
+    pub fn seed(&self, market: &Address, amount: i128) {
+        let args = (amount,).into_val(&self.env);
+        let transfer = self.transfer_call(&self.provider.address, market, amount);
+
+        self.sign(
+            &self.provider,
+            self.call(market, "seed", args, std::vec![transfer]),
+        );
+        self.market(market).seed(&amount);
+    }
+
+    pub fn buy(&self, market: &Address, owner: &Signer, outcome: Outcome, size: i128) -> u128 {
+        let expires_at = self.env.ledger().timestamp() + 30;
+        let args = (owner.address.clone(), outcome, size, 1_i128, expires_at).into_val(&self.env);
+        let transfer = self.transfer_call(&owner.address, market, size);
+
+        self.sign(owner, self.call(market, "buy", args, std::vec![transfer]));
+
+        self.market(market)
+            .buy(&owner.address, &outcome, &size, &1, &expires_at)
     }
 }

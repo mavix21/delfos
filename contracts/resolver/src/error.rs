@@ -11,5 +11,9 @@ pub enum ResolverError {
     MissingFixing = 204,
     PrimaryUnavailable = 205,
     CheckReadFailed = 206,
+    DivergentOpening = 207,
+    AlreadyBound = 208,
+    MarketMismatch = 209,
+    Unbound = 210,
     Invariant = 212,
 }
