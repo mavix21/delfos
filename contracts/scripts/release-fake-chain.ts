@@ -103,7 +103,11 @@ export const fakeStellar = (
       run: (args) =>
         Effect.tryPromise({
           try: () => respond(args),
-          catch: () => new StellarCliError({ command: args.join(" ") }),
+          catch: () =>
+            new StellarCliError({
+              command: args.join(" "),
+              detail: "refused by the fake chain",
+            }),
         }),
     }),
   );

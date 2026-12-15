@@ -106,36 +106,67 @@ export class HouseChain extends Context.Service<
       Effect.gen(function* () {
         const stellar = yield* StellarCli;
 
+        const decode = <S extends Schema.Top>(operation: string, schema: S) =>
+          Effect.fn(function* (output: string) {
+            return yield* Schema.decodeUnknownEffect(
+              Schema.fromJsonString(schema),
+            )(output).pipe(
+              Effect.mapError(() => new ChainUnavailable({ operation })),
+            );
+          });
+
         const read = <S extends Schema.Top>(
           operation: string,
           schema: S,
           args: ReadonlyArray<string>,
-          input?: string,
         ) =>
-          stellar.run(args, input).pipe(
-            Effect.flatMap(
-              Schema.decodeUnknownEffect(Schema.fromJsonString(schema)),
-            ),
+          stellar.run(args).pipe(
             Effect.mapError(() => new ChainUnavailable({ operation })),
+            Effect.flatMap(decode(operation, schema)),
           );
+
+        const lookup = <S extends Schema.Top>(
+          operation: string,
+          schema: S,
+          args: ReadonlyArray<string>,
+          absence: string,
+        ) =>
+          stellar.run(args).pipe(
+            Effect.flatMap(decode(operation, schema)),
+            Effect.map((found) => ({ found })),
+            Effect.catchTag("StellarCliError", (error) =>
+              error.detail.includes(absence)
+                ? Effect.succeed(null)
+                : Effect.fail(new ChainUnavailable({ operation })),
+            ),
+          );
+
+        const invocation = (
+          contract: ContractId,
+          call: ReadonlyArray<string>,
+        ) => [
+          "contract",
+          "invoke",
+          "--id",
+          contract,
+          "--source-account",
+          reader,
+          "--send=no",
+          ...TESTNET_FLAGS,
+          "--",
+          ...call,
+        ];
 
         const invoke = <S extends Schema.Top>(
           contract: ContractId,
           schema: S,
           call: ReadonlyArray<string>,
         ) =>
-          read(`call ${call[0]} on ${contract}`, schema, [
-            "contract",
-            "invoke",
-            "--id",
-            contract,
-            "--source-account",
-            reader,
-            "--send=no",
-            ...TESTNET_FLAGS,
-            "--",
-            ...call,
-          ]);
+          read(
+            `call ${call[0]} on ${contract}`,
+            schema,
+            invocation(contract, call),
+          );
 
         const run = (
           operation: string,
@@ -204,13 +235,21 @@ export class HouseChain extends Context.Service<
           listing: (factory, market) =>
             invoke(factory, ListingJson, ["listing", "--market", market]),
           opening: (resolver, start) =>
-            invoke(resolver, FixingJson, ["fixing", "--t", String(start)]).pipe(
-              Effect.map((fixing): Opening =>
-                [fixing.redstone, fixing.chainlink].some(isDivergent)
+            lookup(
+              `read the opening at ${start}`,
+              FixingJson,
+              invocation(resolver, ["fixing", "--t", String(start)]),
+              MISSING_FIXING,
+            ).pipe(
+              Effect.map((recorded): Opening => {
+                if (recorded === null) return "missing";
+
+                return [recorded.found.redstone, recorded.found.chainlink].some(
+                  isDivergent,
+                )
                   ? "divergent"
-                  : "listable",
-              ),
-              Effect.orElseSucceed((): Opening => "missing"),
+                  : "listable";
+              }),
             ),
           balance: (usdc, holder) =>
             invoke(usdc, Schema.BigIntFromString, ["balance", "--id", holder]),
@@ -285,25 +324,35 @@ export class HouseChain extends Context.Service<
               ),
             ),
           status: (transaction) =>
-            read(`read transaction ${transaction}`, TransactionResult, [
-              "tx",
-              "fetch",
-              "result",
-              "--hash",
-              transaction,
-              "--output",
-              "json",
-              ...TESTNET_FLAGS,
-            ]).pipe(
-              Effect.map(({ result }): TransactionStatus =>
-                Schema.is(Succeeded)(result) ? "success" : "failed",
-              ),
-              Effect.orElseSucceed((): TransactionStatus => "missing"),
+            lookup(
+              `read transaction ${transaction}`,
+              TransactionResult,
+              [
+                "tx",
+                "fetch",
+                "result",
+                "--hash",
+                transaction,
+                "--output",
+                "json",
+                ...TESTNET_FLAGS,
+              ],
+              `transaction ${transaction} not found`,
+            ).pipe(
+              Effect.map((recorded): TransactionStatus => {
+                if (recorded === null) return "missing";
+
+                return Schema.is(Succeeded)(recorded.found.result)
+                  ? "success"
+                  : "failed";
+              }),
             ),
         });
       }),
     );
 }
+
+const MISSING_FIXING = "Error(Contract, #204)";
 
 const DirectWasm = Schema.Struct({ wasm: Digest });
 

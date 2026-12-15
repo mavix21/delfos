@@ -4,7 +4,11 @@ import { Data, Effect, Schema } from "effect";
 
 import { readBytes } from "../release-files.ts";
 import type { ContractId } from "../release-schema.ts";
-import { HouseChain, type SignedListing } from "./chain.ts";
+import {
+  HouseChain,
+  type SignedListing,
+  type TransactionStatus,
+} from "./chain.ts";
 import { approve } from "./envelope.ts";
 import { Attempts, type Attempt } from "./journal.ts";
 import {
@@ -164,9 +168,9 @@ const confirm = Effect.fn("confirm")(function* (
   release: Release,
   round: Round,
   transaction: string,
+  status: TransactionStatus,
 ) {
   const chain = yield* HouseChain;
-  const status = yield* chain.status(transaction);
 
   if (status === "failed") return ListingOutcome.Failed({ transaction });
 
@@ -198,7 +202,12 @@ const broadcast = Effect.fn("broadcast")(function* (
     return ListingOutcome.Pending({ transaction: listing.transaction });
   }
 
-  return yield* confirm(release, round, listing.transaction);
+  return yield* confirm(
+    release,
+    round,
+    listing.transaction,
+    yield* chain.status(listing.transaction),
+  );
 });
 
 const attempt = Effect.fn("attempt")(function* (
@@ -259,7 +268,15 @@ const resume = Effect.fn("resume")(function* (
   const status = yield* chain.status(previous.transaction);
 
   if (status === "success")
-    return yield* confirm(release, round, previous.transaction);
+    return yield* confirm(release, round, previous.transaction, status);
+
+  const listed = yield* chain.marketAt(release.factory, round.start);
+
+  if (listed !== null) {
+    return ListingOutcome.AlreadyListed({
+      market: yield* reconcile(release, round, listed),
+    });
+  }
 
   const expired = (yield* chain.ledgerTime) >= round.start + OPENING_WINDOW;
 

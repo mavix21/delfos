@@ -25,6 +25,7 @@ export interface Ledger {
   registry: Map<number, Round>;
   balance: bigint;
   redirect: string | null;
+  fee: number;
   simulation: "succeeds" | "fails";
   submission: "applies" | "lost";
   transactions: Map<string, TransactionStatus>;
@@ -55,6 +56,7 @@ export const ledgerFor = (release: Release): Ledger => ({
   registry: new Map(),
   balance: 0n,
   redirect: null,
+  fee: 1_000_000,
   simulation: "succeeds",
   submission: "applies",
   transactions: new Map(),
@@ -95,7 +97,12 @@ const contractCall = (
   sub_invocations: calls,
 });
 
-const simulated = (release: Release, round: Round, redirect: string | null) => {
+const simulated = (
+  release: Release,
+  round: Round,
+  redirect: string | null,
+  fee: number,
+) => {
   const amount = { i128: String(round.listing.amount) };
 
   const listing = {
@@ -121,7 +128,7 @@ const simulated = (release: Release, round: Round, redirect: string | null) => {
     tx: {
       tx: {
         source_account: release.provider,
-        fee: 1_000_000,
+        fee,
         seq_num: "7",
         cond: "none",
         memo: "none",
@@ -190,9 +197,9 @@ export const fakeHouseChain = (
           ? Effect.fail(
               new ChainUnavailable({ operation: "simulate the listing" }),
             )
-          : encodedRoundTrip(simulated(release, round, ledger.redirect)).pipe(
-              Effect.flatMap(decodeEnvelope),
-            ),
+          : encodedRoundTrip(
+              simulated(release, round, ledger.redirect, ledger.fee),
+            ).pipe(Effect.flatMap(decodeEnvelope)),
       sign: (_, envelope) =>
         Effect.sync(() => {
           const xdr = JSON.stringify(envelope);
