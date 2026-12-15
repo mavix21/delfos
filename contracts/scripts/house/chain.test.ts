@@ -6,6 +6,7 @@ import { StellarCli, StellarCliError } from "../stellar-cli.ts";
 import { HouseChain } from "./chain.ts";
 
 const HOUSE = SignerAlias.make("house");
+const READER = SignerAlias.make("reader");
 const FACTORY = ContractId.make(`C${"A".repeat(55)}`);
 
 const ENVELOPE = JSON.stringify({
@@ -31,14 +32,20 @@ const ENVELOPE = JSON.stringify({
 const refused = (command: string) =>
   Effect.fail(new StellarCliError({ command, detail: "missing argument" }));
 
+const simulationSources: Array<string> = [];
+
 const cli = Layer.succeed(
   StellarCli,
   StellarCli.of({
     run: (args) => {
       const command = args.slice(0, 2).join(" ");
 
-      if (command === "tx simulate" && !args.includes("--source-account")) {
-        return refused(command);
+      if (command === "tx simulate") {
+        const flag = args.indexOf("--source-account");
+
+        if (flag === -1) return refused(command);
+
+        simulationSources.push(args[flag + 1] ?? "");
       }
 
       if (command === "xdr decode") return Effect.succeed(ENVELOPE);
@@ -48,7 +55,7 @@ const cli = Layer.succeed(
   }),
 );
 
-const house = HouseChain.cli(HOUSE).pipe(Layer.provide(cli));
+const house = HouseChain.cli(READER).pipe(Layer.provide(cli));
 
 it.effect("reads a transaction the network does not know as missing", () =>
   Effect.gen(function* () {
@@ -62,13 +69,13 @@ it.effect("simulates the listing on behalf of the account that pays it", () =>
   Effect.gen(function* () {
     const chain = yield* HouseChain;
 
-    const envelope = yield* chain.prepare({
+    yield* chain.prepare({
       factory: FACTORY,
       signer: HOUSE,
       start: 300,
       amount: 1n,
     });
 
-    assert.strictEqual(envelope.tx.tx.fee, 100);
+    assert.deepStrictEqual(simulationSources, [HOUSE]);
   }).pipe(Effect.provide(house)),
 );

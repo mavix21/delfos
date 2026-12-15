@@ -85,7 +85,7 @@ export const renewLifetimes = Effect.fn("renewLifetimes")(function* (
   const signed = ["--source-account", source, ...TESTNET_FLAGS];
 
   for (const entry of yield* lifetimes(release)) {
-    if (entry.remaining < 0) {
+    if (entry.remaining <= 0) {
       yield* run(["contract", "restore", ...entry.target, ...signed]);
     }
   }

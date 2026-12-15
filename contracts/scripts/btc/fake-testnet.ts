@@ -20,6 +20,7 @@ export const NOW = 1_800_000_000;
 export const LEDGER = 5_000_000;
 export const DEPLOYER = `G${"D".repeat(55)}`;
 export const HOUSE = `G${"H".repeat(55)}`;
+const PUBLISHED = NOW - 300;
 const MIN_TTL = 120_960;
 const FEED_WASM = "fe".repeat(32);
 
@@ -134,7 +135,9 @@ const feedRead = (contract: string, call: ReadonlyArray<string>) => {
     if (name === "history_retention_period") return 86_400;
 
     if (name === "price") {
-      return { price: "6500000000000000000", timestamp: Number(call.at(-1)) };
+      const timestamp = Math.min(Number(call.at(-1)), PUBLISHED);
+
+      return { price: "6500000000000000000", timestamp };
     }
 
     return 14;
@@ -144,7 +147,11 @@ const feedRead = (contract: string, call: ReadonlyArray<string>) => {
     if (name === "feed_id") return "BTC";
 
     if (name === "read_price_data") {
-      return { price: "6500000000000", package_timestamp: NOW * 1000 };
+      return {
+        price: "6500000000000",
+        package_timestamp: NOW * 1000,
+        write_timestamp: NOW * 1000,
+      };
     }
 
     return 8;
@@ -264,6 +271,10 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
 
     if (!found) throw new Error("no entry");
 
+    if (args[1] === "extend" && found.liveUntil < LEDGER) {
+      throw new Error("the entry is archived");
+    }
+
     send(`contract ${args[1]}`);
     found.liveUntil =
       LEDGER + Number(options["ledgers-to-extend"] ?? String(MIN_TTL));
@@ -321,7 +332,9 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
     if (action === "extend" || action === "restore") return lifetime(args);
 
     if (group === "tx") {
-      const contract = input.slice("built:".length);
+      const [, contract = "", fixAt = ""] = input.split(":");
+
+      if (Number(fixAt) > PUBLISHED) throw new Error("PrimaryUnavailable");
 
       const envelope = JSON.stringify({
         tx: {
@@ -358,7 +371,9 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
     }
 
     if (args.includes("--build-only")) {
-      return `built:${flags(args)["id"] ?? ""}`;
+      const fixAt = args.includes("fix") ? args.at(-1) : "";
+
+      return `built:${flags(args)["id"] ?? ""}:${fixAt}`;
     }
 
     if (args.includes("--send=no")) return JSON.stringify(invoke(args));

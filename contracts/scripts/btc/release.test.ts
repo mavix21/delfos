@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
-import { HouseAccount, Release } from "../house/terms.ts";
+import { HouseAccount } from "../house/terms.ts";
 import { ReleaseDirectory } from "../release-files.ts";
 import { Digest, SignerAlias } from "../release-schema.ts";
 import {
@@ -16,12 +16,24 @@ import {
   LEDGER,
   type Testnet,
 } from "./fake-testnet.ts";
+import { accountKey } from "./ledger.ts";
+import { RENEW_BELOW_LEDGERS } from "./lifetimes.ts";
 import { releaseBtc } from "./release.ts";
-import type { BtcRequest, CreateRequest } from "./schema.ts";
+import { Manifest, type BtcRequest, type CreateRequest } from "./schema.ts";
 
 const SALT = Digest.make("ab".repeat(32));
 const MANIFEST = "deployments/testnet-btc.json";
 const SOURCE = SignerAlias.make("deployer");
+const OTHER_HOUSE = HouseAccount.make(`G${"O".repeat(55)}`);
+
+const SHARED_ENTRIES = [
+  "Factory instance",
+  "Factory code",
+  "Resolver instance",
+  "Resolver code",
+  "Market code",
+  "Market executable reference",
+];
 
 const create: CreateRequest = {
   mode: "create",
@@ -90,22 +102,28 @@ describe("BTC testnet release", () => {
       const root = yield* workspace;
       const testnet = emptyTestnet();
 
-      yield* attempt(root, testnet, create);
+      const report = yield* attempt(root, testnet, create);
 
-      const manifest = yield* published(root);
+      assert.deepStrictEqual(
+        report.lifetimes.map(({ name }) => name),
+        SHARED_ENTRIES,
+      );
+
+      for (const { remaining } of report.lifetimes) {
+        assert.isAbove(remaining, RENEW_BELOW_LEDGERS);
+      }
+
+      const manifest = (yield* published(root)) ?? "";
 
       const release = yield* Schema.decodeEffect(
-        Schema.fromJsonString(Release),
-      )(manifest ?? "");
+        Schema.fromJsonString(Manifest),
+      )(manifest);
 
       assert.strictEqual(release.provider, HOUSE);
+      assert.strictEqual(release.deployer, DEPLOYER);
       assert.deepStrictEqual(
         testnet.sent.filter((sent) => sent.startsWith("deploy")),
         ["deploy factory", "deploy resolver"],
-      );
-      assert.strictEqual(
-        testnet.sent.filter((sent) => sent === "contract extend").length,
-        6,
       );
 
       const sent = [...testnet.sent];
@@ -115,7 +133,19 @@ describe("BTC testnet release", () => {
 
       assert.deepStrictEqual(testnet.sent, sent);
       assert.strictEqual(yield* published(root), manifest);
-      assert.include(manifest ?? "", DEPLOYER);
+
+      const edited = manifest.replace(
+        release.feeds.chainlink,
+        release.feeds.redstone,
+      );
+
+      yield* Effect.promise(() => writeFile(join(root, MANIFEST), edited));
+
+      const failure = yield* attempt(root, testnet, { mode: "verify" }).pipe(
+        Effect.flip,
+      );
+
+      assert.strictEqual(failure._tag, "ReleaseDrift");
     }),
   );
 
@@ -132,6 +162,18 @@ describe("BTC testnet release", () => {
       assert.isNull(yield* published(root));
 
       testnet.interrupted = null;
+      testnet.ledger.set(JSON.stringify(accountKey(OTHER_HOUSE)), {
+        value: {},
+        liveUntil: LEDGER + RENEW_BELOW_LEDGERS,
+      });
+
+      const mismatch = yield* attempt(root, testnet, {
+        ...create,
+        provider: OTHER_HOUSE,
+      }).pipe(Effect.flip);
+
+      assert.strictEqual(mismatch._tag, "ReleaseDrift");
+
       yield* attempt(root, testnet, create);
 
       assert.deepStrictEqual(
@@ -194,13 +236,13 @@ describe("BTC testnet release", () => {
         source: SOURCE,
       });
 
-      assert.strictEqual(
-        testnet.sent.filter((sent) => sent === "contract restore").length,
-        6,
+      assert.deepStrictEqual(
+        renewed.lifetimes.map(({ name }) => name),
+        SHARED_ENTRIES,
       );
 
       for (const { remaining } of renewed.lifetimes) {
-        assert.isAbove(remaining, 3_000_000);
+        assert.isAbove(remaining, RENEW_BELOW_LEDGERS);
       }
     }),
   );

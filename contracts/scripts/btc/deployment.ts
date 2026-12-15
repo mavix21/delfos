@@ -3,7 +3,11 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
 
 import { HouseChain } from "../house/chain.ts";
-import { ReleaseDrift, verifyRelease } from "../house/listing.ts";
+import {
+  ReleaseDrift,
+  verifyFactory,
+  verifyRelease,
+} from "../house/listing.ts";
 import { HouseAccount, ROUND_LENGTH, type Release } from "../house/terms.ts";
 import { sha256 } from "../release-files.ts";
 import {
@@ -140,6 +144,9 @@ const ResolverConfig = Schema.Struct({
   opening_window: Schema.Int,
   capture_grace: Schema.Int,
 });
+
+export const verifyDeployedFactory = (release: Release) =>
+  verifyFactory(release).pipe(Effect.provide(HouseChain.cli(READER)));
 
 export const verifyDeployment = Effect.fn("verifyDeployment")(function* (
   release: Release,

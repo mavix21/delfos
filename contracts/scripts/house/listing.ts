@@ -86,17 +86,13 @@ const readRelease = Effect.fn("readRelease")(function* (path: string) {
   ).pipe(Effect.mapError(() => new InvalidRelease({ path })));
 });
 
-export const verifyRelease = Effect.fn("verifyRelease")(function* (
+export const verifyFactory = Effect.fn("verifyFactory")(function* (
   release: Release,
 ) {
   const chain = yield* HouseChain;
 
   if ((yield* chain.directCode(release.factory)) !== release.factory_wasm) {
     return yield* new ReleaseDrift({ field: "factory code" });
-  }
-
-  if ((yield* chain.directCode(release.resolver)) !== release.resolver_wasm) {
-    return yield* new ReleaseDrift({ field: "Resolver code" });
   }
 
   const factory = yield* chain.factoryConfig(release.factory);
@@ -111,6 +107,18 @@ export const verifyRelease = Effect.fn("verifyRelease")(function* (
     })
   ) {
     return yield* new ReleaseDrift({ field: "factory config" });
+  }
+});
+
+export const verifyRelease = Effect.fn("verifyRelease")(function* (
+  release: Release,
+) {
+  const chain = yield* HouseChain;
+
+  yield* verifyFactory(release);
+
+  if ((yield* chain.directCode(release.resolver)) !== release.resolver_wasm) {
+    return yield* new ReleaseDrift({ field: "Resolver code" });
   }
 
   const resolver = yield* chain.resolverConfig(release.resolver);
