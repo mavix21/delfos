@@ -19,7 +19,7 @@ pub(crate) fn redeem(env: &Env, owner: Address) -> Result<i128, MarketError> {
         return Err(MarketError::Invariant);
     }
 
-    storage::set_state(env, &state.with_book(book));
+    storage::set_state(env, &state.with_book(book))?;
     storage::set_position(env, &owner, Position::default());
 
     let paid = collateral::pay(env, &config.usdc, &owner, amount, balance)?;

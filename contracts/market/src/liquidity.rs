@@ -36,15 +36,15 @@ pub(crate) fn seed(env: &Env, amount: i128) -> Result<(), MarketError> {
 
     collateral::collect(env, &config.usdc, &config.provider, amount, balance)?;
 
-    storage::set_state(env, &state.with_book(book));
-    storage::set_pool(
+    storage::update(
         env,
-        &Pool::Funded(Reserves {
+        &state.with_book(book),
+        Some(&Pool::Funded(Reserves {
             yes: reserves.yes,
             no: reserves.no,
             fees: 0,
-        }),
-    );
+        })),
+    )?;
     events::seeded(env, config.provider, amount);
 
     Ok(())
@@ -78,8 +78,7 @@ pub(crate) fn redeem_pool(env: &Env) -> Result<i128, MarketError> {
         .checked_add(reserves.fees)
         .ok_or(MarketError::Arithmetic)?;
 
-    storage::set_state(env, &state.with_book(book));
-    storage::set_pool(env, &Pool::Paid);
+    storage::update(env, &state.with_book(book), Some(&Pool::Paid))?;
 
     let paid = collateral::pay(env, &config.usdc, &config.provider, owed, balance)?;
 

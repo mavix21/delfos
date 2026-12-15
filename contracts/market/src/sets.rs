@@ -25,7 +25,7 @@ pub(crate) fn split(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
     collateral::liabilities(book.backing, reserves.fees)?;
     collateral::collect(env, &config.usdc, &owner, amount, balance)?;
 
-    storage::set_state(env, &state.with_book(book));
+    storage::set_state(env, &state.with_book(book))?;
     storage::set_position(env, &owner, holding.into());
     events::split(env, owner, amount);
 
@@ -51,7 +51,7 @@ pub(crate) fn merge(env: &Env, owner: Address, amount: i128) -> Result<(), Marke
         return Err(MarketError::Invariant);
     }
 
-    storage::set_state(env, &state.with_book(book));
+    storage::set_state(env, &state.with_book(book))?;
     storage::set_position(env, &owner, holding.into());
     collateral::pay(env, &config.usdc, &owner, sets, balance)?;
     events::merge(env, owner, amount);
