@@ -67,6 +67,13 @@ fn compiled_round_stays_within_its_resource_budgets() {
     client.redeem_pool();
     assert!(cost(&world, "pool") <= 25_000);
 
+    let uncaptured = world.listed(end);
+    world.at(end + ROUND + 5);
+    world.quote(end + ROUND, 10_100, 10_100);
+    world.env.set_auths(&[]);
+    world.resolver().resolve(&uncaptured);
+    assert!(cost(&world, "resolve_and_fix") <= 300_000);
+
     let max_ttl = world.env.storage().max_ttl();
 
     world
