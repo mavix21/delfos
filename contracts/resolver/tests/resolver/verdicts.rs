@@ -1,10 +1,18 @@
 use resolver::{ChainlinkCheck, RedStoneCheck, Verdict};
+use soroban_sdk::I256;
 
+use crate::doubles::Round;
 use crate::world::{World, START};
 
 const AT: u64 = START;
 const DOUBLE_PRICE_8: u128 = 20_000_000_000;
 const DOUBLE_PRICE_18: i128 = 200_000_000_000_000_000_000;
+
+#[derive(Clone, Copy)]
+enum Answer {
+    Units(i128),
+    FarBelowZero,
+}
 
 fn captured(now: u64) -> World {
     let world = World::new();
@@ -92,50 +100,42 @@ fn a_redstone_price_counts_only_when_observed_around_the_fixing() {
 fn a_chainlink_round_counts_only_when_observed_around_the_fixing() {
     let early = AT + 5;
     let late = AT + 200;
+    let double = Answer::Units(DOUBLE_PRICE_18);
 
     for (case, now, answer, observed, verdict) in [
+        ("lookback edge", late, double, AT - 300, Verdict::Divergent),
+        ("before lookback", late, double, AT - 301, Verdict::Stale),
+        ("window edge", late, double, AT + 89, Verdict::Divergent),
+        ("after window", late, double, AT + 90, Verdict::Late),
+        ("a second ahead", early, double, early + 1, Verdict::Future),
+        ("no timestamp", early, double, 0, Verdict::Invalid),
+        ("no price", early, Answer::Units(0), AT, Verdict::Invalid),
         (
-            "lookback edge",
-            late,
-            DOUBLE_PRICE_18,
-            AT - 300,
-            Verdict::Divergent,
-        ),
-        (
-            "before lookback",
-            late,
-            DOUBLE_PRICE_18,
-            AT - 301,
-            Verdict::Stale,
-        ),
-        (
-            "window edge",
-            late,
-            DOUBLE_PRICE_18,
-            AT + 89,
-            Verdict::Divergent,
-        ),
-        (
-            "after window",
-            late,
-            DOUBLE_PRICE_18,
-            AT + 90,
-            Verdict::Late,
-        ),
-        (
-            "a second ahead",
+            "negative price",
             early,
-            DOUBLE_PRICE_18,
-            early + 1,
-            Verdict::Future,
+            Answer::Units(-1),
+            AT,
+            Verdict::Invalid,
         ),
-        ("no timestamp", early, DOUBLE_PRICE_18, 0, Verdict::Invalid),
-        ("no price", early, 0, AT, Verdict::Invalid),
-        ("negative price", early, -1, AT, Verdict::Invalid),
+        (
+            "negative beyond range",
+            early,
+            Answer::FarBelowZero,
+            AT,
+            Verdict::Invalid,
+        ),
     ] {
         let world = captured(now);
+        let answer = match answer {
+            Answer::Units(units) => I256::from_i128(&world.env, units),
+            Answer::FarBelowZero => I256::from_i32(&world.env, -1).shl(200),
+        };
 
-        world.chainlink(answer, observed);
+        world.feeds.chainlink(&Round {
+            answer,
+            round_id: 7,
+            timestamp: observed,
+        });
 
         assert_eq!(chainlink_verdict(&world), verdict, "{case}");
     }
@@ -161,6 +161,14 @@ fn a_redstone_record_with_impossible_values_is_invalid() {
         world.feeds.redstone_record(raw, AT * 1_000, written);
         world.feeds.redstone_decimals(decimals);
 
-        assert_eq!(redstone_verdict(&world), Verdict::Invalid, "{case}");
+        let RedStoneCheck::Read(verdict, record) = world.fix(AT).redstone else {
+            panic!("a redstone record");
+        };
+
+        assert_eq!(
+            (verdict, record.decimals),
+            (Verdict::Invalid, decimals),
+            "{case}"
+        );
     }
 }
