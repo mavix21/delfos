@@ -2,6 +2,8 @@ import { Effect, Schema } from "effect";
 
 import { STELLAR_CLI_VERSION, StellarCli } from "./stellar-cli.ts";
 
+const CONTRACTS = ["market", "resolver"];
+
 export class StellarCliVersionError extends Schema.TaggedError<StellarCliVersionError>()(
   "StellarCliVersionError",
   { required: Schema.String, found: Schema.String },
@@ -23,13 +25,15 @@ export const lockedBuild = Effect.gen(function* () {
     });
   }
 
-  yield* stellar.run([
-    "contract",
-    "build",
-    "--locked",
-    "--package",
-    "market",
-    "--out-dir",
-    "dist",
-  ]);
+  for (const contract of CONTRACTS) {
+    yield* stellar.run([
+      "contract",
+      "build",
+      "--locked",
+      "--package",
+      contract,
+      "--out-dir",
+      "dist",
+    ]);
+  }
 });
