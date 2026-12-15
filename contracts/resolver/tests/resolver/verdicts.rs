@@ -17,17 +17,33 @@ fn captured(now: u64) -> World {
 }
 
 fn redstone_verdict(world: &World) -> Verdict {
-    match world.fix(AT).redstone {
-        RedStoneCheck::Read(verdict, _) => verdict,
-        RedStoneCheck::Unavailable(code) => panic!("unavailable: {code}"),
-    }
+    let fixing = world.fix(AT);
+    let RedStoneCheck::Read(verdict, _) = fixing.redstone else {
+        panic!("a redstone record");
+    };
+
+    assert_eq!(
+        fixing.divergent(),
+        verdict == Verdict::Divergent,
+        "only a divergent check vetoes"
+    );
+
+    verdict
 }
 
 fn chainlink_verdict(world: &World) -> Verdict {
-    match world.fix(AT).chainlink {
-        ChainlinkCheck::Read(verdict, _) => verdict,
-        ChainlinkCheck::Unavailable(code) => panic!("unavailable: {code}"),
-    }
+    let fixing = world.fix(AT);
+    let ChainlinkCheck::Read(verdict, _) = fixing.chainlink else {
+        panic!("a chainlink record");
+    };
+
+    assert_eq!(
+        fixing.divergent(),
+        verdict == Verdict::Divergent,
+        "only a divergent check vetoes"
+    );
+
+    verdict
 }
 
 #[test]

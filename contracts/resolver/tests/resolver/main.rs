@@ -9,7 +9,6 @@ mod config;
 mod deadlines;
 mod doubles;
 mod factory;
-mod feeds;
 mod opening;
 mod recovery;
 mod rules;

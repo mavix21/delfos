@@ -52,8 +52,8 @@ fn a_round_resolves_by_how_its_closing_price_compares() {
         );
 
         world.at(END);
-        world.agreeing_checks(END);
-        world.redstone(10_000_000_000, END * 1_000);
+        world.redstone(20_000_000_000, (END - 301) * 1_000);
+        world.chainlink(200_000_000_000_000_000_000, END - 301);
 
         assert_eq!(world.resolve(&market), Ok(result), "{case}");
 

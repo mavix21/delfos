@@ -4,7 +4,7 @@ use crate::error::ResolverError;
 use crate::feeds::chainlink::{self, ChainlinkRound};
 use crate::feeds::redstone::{self, RedStonePrice};
 use crate::feeds::reflector::{self, ReflectorPrice};
-use crate::feeds::{Quote, Reading};
+use crate::feeds::{Normalized, Reading};
 use crate::rules::{self, Freshness, Slot};
 use crate::{events, storage};
 
@@ -60,7 +60,7 @@ struct Window {
 }
 
 impl Window {
-    fn verdict(&self, observed: u64, units_per_second: u128, quote: Quote) -> Verdict {
+    fn verdict(&self, observed: u64, units_per_second: u128, normalized: Normalized) -> Verdict {
         let freshness = rules::freshness(
             u128::from(observed),
             self.slot.at,
@@ -68,17 +68,17 @@ impl Window {
             units_per_second,
         );
 
-        match (quote, freshness) {
-            (Quote::Unusable, _) => Verdict::Invalid,
+        match (normalized, freshness) {
+            (Normalized::Unusable, _) => Verdict::Invalid,
             (_, Freshness::Future) => Verdict::Future,
             (_, Freshness::Stale) => Verdict::Stale,
             (_, Freshness::Late) => Verdict::Late,
-            (Quote::At(check), Freshness::Fresh)
+            (Normalized::At(check), Freshness::Fresh)
                 if rules::diverges(self.primary, check) == Some(false) =>
             {
                 Verdict::Agreeing
             }
-            (Quote::At(_) | Quote::AboveRange, Freshness::Fresh) => Verdict::Divergent,
+            (Normalized::At(_) | Normalized::AboveRange, Freshness::Fresh) => Verdict::Divergent,
         }
     }
 
@@ -89,15 +89,15 @@ impl Window {
         };
         let written_in_the_future =
             u128::from(record.write_timestamp) > u128::from(self.now) * MILLIS_PER_SECOND;
-        let quote = if record.package_timestamp == 0
+        let normalized = if record.package_timestamp == 0
             || record.write_timestamp == 0
             || written_in_the_future
         {
-            Quote::Unusable
+            Normalized::Unusable
         } else {
-            record.quote()
+            record.normalized()
         };
-        let verdict = self.verdict(record.package_timestamp, MILLIS_PER_SECOND, quote);
+        let verdict = self.verdict(record.package_timestamp, MILLIS_PER_SECOND, normalized);
 
         RedStoneCheck::Read(verdict, record)
     }
@@ -107,12 +107,12 @@ impl Window {
             Reading::Record(record) => record,
             Reading::Unavailable(code) => return ChainlinkCheck::Unavailable(code),
         };
-        let quote = if record.timestamp == 0 {
-            Quote::Unusable
+        let normalized = if record.timestamp == 0 {
+            Normalized::Unusable
         } else {
-            record.quote()
+            record.normalized()
         };
-        let verdict = self.verdict(record.timestamp, 1, quote);
+        let verdict = self.verdict(record.timestamp, 1, normalized);
 
         ChainlinkCheck::Read(verdict, record)
     }
