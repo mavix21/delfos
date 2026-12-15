@@ -157,7 +157,6 @@ pub(crate) fn capture(env: &Env, slot: Slot) -> Result<Fixing, ResolverError> {
     };
 
     storage::set_fixing(env, &fixing);
-    storage::extend_instance(env);
     events::fixed(env, fixing.clone());
 
     Ok(fixing)

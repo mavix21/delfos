@@ -1,71 +1,70 @@
-use soroban_sdk::{contracttype, Address, Env};
+use soroban_sdk::{symbol_short, Address, BytesN, Env};
 
 use crate::config::Config;
 use crate::error::ResolverError;
-use crate::fixing::Fixing;
+use crate::feeds::reflector::ReflectorPrice;
+use crate::fixing::{ChainlinkCheck, Fixing, RedStoneCheck};
 use crate::opening::RoundTerms;
-
-#[contracttype]
-#[derive(Clone)]
-pub(crate) enum DataKey {
-    Config,
-    Fixing(u64),
-    Round(Address),
-}
 
 pub(crate) fn config(env: &Env) -> Result<Config, ResolverError> {
     env.storage()
         .instance()
-        .get(&DataKey::Config)
+        .get(&symbol_short!("config"))
         .ok_or(ResolverError::Invariant)
 }
 
 pub(crate) fn set_config(env: &Env, config: &Config) {
-    env.storage().instance().set(&DataKey::Config, config);
+    env.storage()
+        .instance()
+        .set(&symbol_short!("config"), config);
 }
 
 pub(crate) fn fixing(env: &Env, at: u64) -> Option<Fixing> {
-    env.storage().persistent().get(&DataKey::Fixing(at))
+    let (captured_at, ledger, price, redstone, chainlink): (
+        u64,
+        u32,
+        i128,
+        RedStoneCheck,
+        ChainlinkCheck,
+    ) = env.storage().persistent().get(&at)?;
+    Some(Fixing {
+        t: at,
+        captured_at,
+        ledger,
+        primary: ReflectorPrice {
+            price,
+            timestamp: at,
+        },
+        redstone,
+        chainlink,
+    })
 }
 
 pub(crate) fn set_fixing(env: &Env, fixing: &Fixing) {
-    let key = DataKey::Fixing(fixing.t);
-
-    env.storage().persistent().set(&key, fixing);
-    extend_persistent(env, &key);
-}
-
-pub(crate) fn extend_fixing(env: &Env, at: u64) {
-    extend_persistent(env, &DataKey::Fixing(at));
+    env.storage().persistent().set(
+        &fixing.t,
+        &(
+            fixing.captured_at,
+            fixing.ledger,
+            fixing.primary.price,
+            fixing.redstone.clone(),
+            fixing.chainlink.clone(),
+        ),
+    );
 }
 
 pub(crate) fn round(env: &Env, market: &Address) -> Option<RoundTerms> {
-    env.storage()
-        .persistent()
-        .get(&DataKey::Round(market.clone()))
-}
-
-pub(crate) fn extend_round(env: &Env, market: &Address) {
-    extend_persistent(env, &DataKey::Round(market.clone()));
+    let (start, end, rules_hash): (u64, u64, BytesN<32>) =
+        env.storage().persistent().get(market)?;
+    Some(RoundTerms {
+        start,
+        end,
+        rules_hash,
+    })
 }
 
 pub(crate) fn set_round(env: &Env, market: &Address, terms: &RoundTerms) {
-    let key = DataKey::Round(market.clone());
-
-    env.storage().persistent().set(&key, terms);
-    extend_persistent(env, &key);
-}
-
-fn extend_persistent(env: &Env, key: &DataKey) {
-    let max_ttl = env.storage().max_ttl();
-
     env.storage()
         .persistent()
-        .extend_ttl(key, max_ttl / 2, max_ttl);
-}
-
-pub(crate) fn extend_instance(env: &Env) {
-    let max_ttl = env.storage().max_ttl();
-
-    env.storage().instance().extend_ttl(max_ttl / 2, max_ttl);
+        .set(market, &(terms.start, terms.end, terms.rules_hash.clone()));
 }

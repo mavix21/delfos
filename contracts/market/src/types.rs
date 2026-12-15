@@ -90,10 +90,9 @@ pub enum Pool {
 #[contracttype]
 #[derive(Clone)]
 pub(crate) enum DataKey {
-    Config,
-    State,
-    Pool,
-    Position(Address),
+    Config = 0,
+    State = 1,
+    Pool = 2,
 }
 
 impl Pool {

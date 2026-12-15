@@ -3,7 +3,7 @@ use resolver::{Reason, ResolverError};
 use soroban_sdk::testutils::Ledger as _;
 
 use crate::doubles::Behavior;
-use crate::world::{refused, renewed_records, World, END, SEED, START};
+use crate::world::{refused, World, END, SEED, START};
 
 fn max_ttl(world: &World) -> u32 {
     world
@@ -37,8 +37,6 @@ fn an_archived_close_is_restored_delivered_once_and_keeps_its_evidence() {
         .list(1, &world.listing(START))
         .expect("a listed round");
 
-    assert_eq!(renewed_records(&world), 2);
-
     world.closes_at(END, 10_100);
 
     let close = world.fix(END);
@@ -51,7 +49,6 @@ fn an_archived_close_is_restored_delivered_once_and_keeps_its_evidence() {
 
     assert_eq!(world.resolve(&market), Ok(Resolution::Yes));
     assert!(world.env.cost_estimate().resources().disk_read_entries > 0);
-    assert_eq!(renewed_records(&world), 3);
 
     advance(&world, max_ttl(&world) + 1);
 
@@ -65,7 +62,7 @@ fn an_archived_close_is_restored_delivered_once_and_keeps_its_evidence() {
 }
 
 #[test]
-fn a_missing_close_renews_what_it_touched_without_creating_a_fixing() {
+fn a_missing_close_voids_an_archived_round_without_creating_a_fixing() {
     let world = World::new();
     let market = world.listed_round(1, START);
 
@@ -75,7 +72,6 @@ fn a_missing_close_renews_what_it_touched_without_creating_a_fixing() {
 
     assert_eq!(world.resolve(&market), Ok(Resolution::Void));
     world.assert_finalized(&market, Resolution::Void, Reason::MissingClose);
-    assert_eq!(renewed_records(&world), 2);
     assert_eq!(
         refused(world.client().try_fixing(&END)),
         Some(ResolverError::MissingFixing)

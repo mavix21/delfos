@@ -1,5 +1,4 @@
 use resolver::{Config, Resolver, ResolverClient};
-use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{Address, BytesN, Env, IntoVal};
@@ -92,9 +91,6 @@ fn keeps_its_terms_and_pinned_sources_for_its_whole_life() {
             capture_grace: 900,
         }
     );
-    env.as_contract(&id, || {
-        assert_eq!(env.storage().instance().get_ttl(), env.storage().max_ttl());
-    });
 }
 
 #[test]

@@ -36,7 +36,6 @@ impl Resolver {
         let config = config::admitted(&env, factory, provider, length)?;
 
         storage::set_config(&env, &config);
-        storage::extend_instance(&env);
 
         Ok(())
     }

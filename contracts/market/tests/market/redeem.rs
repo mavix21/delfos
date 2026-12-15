@@ -1,5 +1,4 @@
 use market::{MarketError, Position, Redeemed, Resolution, State};
-use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _, IntoVal};
 
@@ -181,25 +180,4 @@ fn a_custody_shortfall_keeps_every_claim_until_topped_up() {
             finality: market::Finality::Final(Resolution::Void),
         }
     );
-}
-
-#[test]
-fn redemption_refreshes_the_market_lifetime() {
-    let (world, owners) = voided(&[30, 70]);
-    let [alice, _] = owners.as_slice() else {
-        panic!("two owners")
-    };
-    let max_ttl = world
-        .env
-        .as_contract(&world.market, || world.env.storage().max_ttl());
-
-    world.env.ledger().with_mut(|ledger| {
-        ledger.sequence_number += max_ttl / 2 + 1;
-    });
-
-    assert_eq!(world.redeem_for(&alice.address), Ok(30));
-
-    world.env.as_contract(&world.market, || {
-        assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
-    });
 }

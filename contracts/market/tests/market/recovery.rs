@@ -1,7 +1,5 @@
 use market::{Finality, MarketError, Outcome, Pool, Reserves, Resolution};
-use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::Ledger as _;
-use soroban_sdk::Val;
 
 use crate::fixture::CUTOFF;
 use crate::world::{decoded, Failure, Order, World};
@@ -100,38 +98,4 @@ fn an_archived_pool_is_restored_and_liquidated_once() {
         Err(Failure::Market(MarketError::Closed))
     );
     assert_eq!(world.balance(&world.provider.address), 101);
-}
-
-#[test]
-fn each_trade_refreshes_the_lifetime_of_the_entries_it_touches() {
-    for selling in [false, true] {
-        let world = World::new();
-        let alice = world.funded(1, 100);
-        let order = Order::new(Outcome::Yes, 10);
-        let max_ttl = max_ttl(&world);
-
-        assert_eq!(world.buy(&alice, order), Ok(17));
-
-        advance(&world, max_ttl / 2 + 1);
-
-        if selling {
-            assert!(world.sell(&alice, order).is_ok());
-        } else {
-            assert!(world.buy(&alice, order).is_ok());
-        }
-
-        world.env.as_contract(&world.market, || {
-            let persistent = world.env.storage().persistent();
-            let positions: std::vec::Vec<u32> = persistent
-                .all()
-                .keys()
-                .iter()
-                .filter(|key| persistent.has(key))
-                .map(|key: Val| persistent.get_ttl(&key))
-                .collect();
-
-            assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
-            assert_eq!(positions, std::vec![max_ttl], "selling: {selling}");
-        });
-    }
 }

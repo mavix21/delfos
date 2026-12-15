@@ -40,14 +40,6 @@ pub(crate) fn resolve(env: &Env, market: Address) -> Result<Resolution, Resolver
         return Err(ResolverError::Invariant);
     }
 
-    storage::extend_instance(env);
-    storage::extend_round(env, &market);
-    storage::extend_fixing(env, terms.start);
-
-    if closing.is_some() {
-        storage::extend_fixing(env, terms.end);
-    }
-
     events::finalized(env, market, &terms, result, reason);
 
     Ok(result)

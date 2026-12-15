@@ -62,7 +62,6 @@ impl Market {
         storage::set_config(&env, &config);
         storage::set_state(&env, &State::default());
         storage::set_pool(&env, &Pool::Empty);
-        storage::extend_instance(&env);
         events::created(&env, config);
 
         Ok(())

@@ -24,7 +24,6 @@ pub(crate) fn redeem(env: &Env, owner: Address) -> Result<i128, MarketError> {
 
     let paid = collateral::pay(env, &config.usdc, &owner, amount, balance)?;
 
-    storage::extend_instance(env);
     events::redeemed(env, owner, holding, result, paid);
 
     Ok(paid)

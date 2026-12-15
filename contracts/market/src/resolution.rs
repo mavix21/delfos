@@ -36,7 +36,6 @@ pub(crate) fn resolve(env: &Env, result: Resolution) -> Result<(), MarketError> 
             ..state
         },
     );
-    storage::extend_instance(env);
     events::resolved(env, result);
 
     Ok(())

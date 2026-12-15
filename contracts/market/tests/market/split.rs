@@ -1,7 +1,6 @@
 use market::{MarketError, Position, Split, State, MAX_SUPPLY};
-use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
-use soroban_sdk::{Event as _, Val};
+use soroban_sdk::Event as _;
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
 use crate::world::{decoded, Failure, World, LIQUIDITY};
@@ -199,36 +198,4 @@ fn forbidden_owners_are_refused_before_any_signature() {
         assert_eq!(decoded(world.client().try_split(&owner, &1)), invalid);
         assert_eq!(decoded(world.client().try_merge(&owner, &1)), invalid);
     }
-}
-
-#[test]
-fn split_refreshes_the_lifetime_of_the_entries_it_touches() {
-    let world = World::new();
-    let alice = world.funded(1, 100);
-
-    assert_eq!(world.split(&alice, 1), Ok(()));
-
-    let max_ttl = world
-        .env
-        .as_contract(&world.market, || world.env.storage().max_ttl());
-
-    world.env.ledger().with_mut(|ledger| {
-        ledger.sequence_number += max_ttl / 2 + 1;
-    });
-
-    assert_eq!(world.split(&alice, 1), Ok(()));
-
-    world.env.as_contract(&world.market, || {
-        let persistent = world.env.storage().persistent();
-        let lifetimes: std::vec::Vec<u32> = persistent
-            .all()
-            .keys()
-            .iter()
-            .filter(|key| persistent.has(key))
-            .map(|key: Val| persistent.get_ttl(&key))
-            .collect();
-
-        assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
-        assert_eq!(lifetimes, std::vec![max_ttl]);
-    });
 }
