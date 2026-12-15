@@ -24,7 +24,7 @@ Freeze these proposals before listing. No caller overrides.
 
 [pm]: https://polymarket.com/event/btc-updown-5m-1797292800
 [rules]: https://docs.polymarket.com/concepts/resolution
-[report]: https://github.com/Polymarket/polymarket-v2-external/blob/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/oracle/modules/reporters/ChainlinkReporterModule.sol#L205-L229
+[report]: https://github.com/Polymarket/polymarket-v2-external/blob/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/oracle/modules/reporters/ChainlinkReporterModule.sol#L205-L336
 [series]: https://api.elections.kalshi.com/trade-api/v2/series/KXBTC15M
 [terms]: https://assets.kalshi.com/contract_terms/CRYPTO.pdf
 [book]: https://kalshi-public-docs.s3.amazonaws.com/regulatory/rulebook/Kalshi%20DCM%20Rulebook%20v.1.32.docx.pdf#page=64
