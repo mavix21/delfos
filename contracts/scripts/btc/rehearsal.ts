@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { TESTNET_PASSPHRASE } from "../house/identity.ts";
 import { BTC_SEED, FEE_CAP_STROOPS, RELEASE_FEE_BPS } from "../house/terms.ts";
@@ -31,6 +31,7 @@ import { simulate } from "./stellar.ts";
 const BASE_RESERVE = 5_000_000;
 const INCLUSION_FEE = 100;
 const ENVELOPE_BYTES = 4096;
+const SNAPSHOT_RETRIES = 2;
 
 export interface Identities {
   readonly deployer: string;
@@ -62,24 +63,49 @@ const feedCalls = (close: number) => [
   { contract: PINNED_FEEDS.chainlink, call: chainlinkRoundCall },
 ];
 
-const collect = Effect.fn("collect")(function* (close: number) {
+const feedKeys = Effect.fn("feedKeys")(function* (close: number) {
   const footprints = yield* Effect.forEach(feedCalls(close), (feed) =>
     simulate(feed.contract, feed.call),
   );
 
-  const keys = new Map(
-    [
-      ...footprints.flatMap(({ footprint }) => [
+  return new Map(
+    footprints
+      .flatMap(({ footprint }) => [
         ...footprint.read_only,
         ...footprint.read_write,
-      ]),
-      instanceKey(TESTNET_USDC),
-      accountKey(TESTNET_USDC_ISSUER),
-    ].map((key) => [JSON.stringify(key), key]),
+      ])
+      .map((key) => [JSON.stringify(key), key]),
   );
+});
 
-  const requested = [...keys.values()];
+const snapshot = Effect.fn("snapshot")(function* (close: number) {
+  const before = yield* feedKeys(close);
+
+  const requested = [
+    ...before.values(),
+    instanceKey(TESTNET_USDC),
+    accountKey(TESTNET_USDC_ISSUER),
+  ];
+
   const state = yield* ledgerState(requested);
+  const after = yield* feedKeys(close);
+
+  if (!isDeepStrictEqual([...before.keys()], [...after.keys()])) {
+    return yield* new RehearsalFailed({
+      detail: "the feeds kept publishing while their state was read",
+    });
+  }
+
+  return { requested, state };
+});
+
+const collect = Effect.fn("collect")(function* (close: number) {
+  const { requested, state } = yield* snapshot(close).pipe(
+    Effect.retry({
+      times: SNAPSHOT_RETRIES,
+      while: Predicate.isTagged("RehearsalFailed"),
+    }),
+  );
 
   const found = state.entries.flatMap((entry, index) =>
     entry.value === null

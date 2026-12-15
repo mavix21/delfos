@@ -21,6 +21,15 @@ export const LEDGER = 5_000_000;
 export const DEPLOYER = `G${"D".repeat(55)}`;
 export const HOUSE = `G${"H".repeat(55)}`;
 const PUBLISHED = NOW - 300;
+
+const EVICTED_SLOT = {
+  contract_data: {
+    contract: PINNED_FEEDS.reflector,
+    key: { u64: String((NOW - 600) * 1000) },
+    durability: "temporary",
+  },
+};
+
 const MIN_TTL = 120_960;
 const FEED_WASM = "fe".repeat(32);
 
@@ -42,6 +51,8 @@ export interface Testnet {
   instructions: number;
   listingFee: number;
   interrupted: string | null;
+  publishing: boolean;
+  evicted: boolean;
 }
 
 const Args = Schema.Record(Schema.String, Schema.String);
@@ -94,6 +105,8 @@ export const emptyTestnet = (): Testnet => {
     });
   }
 
+  ledger.set(key(EVICTED_SLOT), { value: {}, liveUntil: LEDGER + MIN_TTL });
+
   return {
     ledger,
     sent: [],
@@ -101,6 +114,8 @@ export const emptyTestnet = (): Testnet => {
     instructions: 6_000_000,
     listingFee: 900_000,
     interrupted: null,
+    publishing: false,
+    evicted: false,
   };
 };
 
@@ -282,6 +297,23 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
     return "";
   };
 
+  const footprint = (contract: string) => {
+    if (!FEED_CONTRACTS.includes(contract)) return [];
+
+    return testnet.evicted && contract === PINNED_FEEDS.reflector
+      ? [instanceKey(contract), EVICTED_SLOT]
+      : [instanceKey(contract)];
+  };
+
+  const published = (keys: ReadonlyArray<string>) => {
+    const reflector = toBase64(key(instanceKey(PINNED_FEEDS.reflector)));
+
+    if (!testnet.publishing || !keys.includes(reflector)) return;
+
+    testnet.publishing = false;
+    testnet.evicted = true;
+  };
+
   const respond = async (args: ReadonlyArray<string>, input = "") => {
     const command = args.slice(0, 3).join(" ");
     const [group, action] = args;
@@ -343,9 +375,7 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
               v1: {
                 resources: {
                   footprint: {
-                    read_only: FEED_CONTRACTS.includes(contract)
-                      ? [instanceKey(contract)]
-                      : [],
+                    read_only: footprint(contract),
                     read_write: [],
                   },
                   instructions: testnet.instructions,
@@ -405,22 +435,24 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
         closeTime: NOW,
       }),
       entries: (keys) =>
-        Effect.succeed({
-          latestLedger: LEDGER,
-          entries: keys.flatMap((encoded) => {
-            const found = testnet.ledger.get(fromBase64(encoded));
+        Effect.sync(() => published(keys)).pipe(
+          Effect.as({
+            latestLedger: LEDGER,
+            entries: keys.flatMap((encoded) => {
+              const found = testnet.ledger.get(fromBase64(encoded));
 
-            return found
-              ? [
-                  {
-                    key: encoded,
-                    xdr: toBase64(JSON.stringify(found.value)),
-                    liveUntilLedgerSeq: found.liveUntil,
-                  },
-                ]
-              : [];
+              return found
+                ? [
+                    {
+                      key: encoded,
+                      xdr: toBase64(JSON.stringify(found.value)),
+                      liveUntilLedgerSeq: found.liveUntil,
+                    },
+                  ]
+                : [];
+            }),
           }),
-        }),
+        ),
     }),
   );
 
@@ -430,6 +462,7 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
       run: (input) =>
         Schema.decodeUnknownEffect(
           Schema.Struct({
+            entries: Schema.Array(Schema.Struct({ key: Schema.String })),
             release: Schema.Struct({
               factory_salt: Schema.String,
               resolver_salt: Schema.String,
@@ -437,6 +470,14 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
           }),
         )(input).pipe(
           Effect.mapError(() => new RehearsalFailed({ detail: "bad input" })),
+          Effect.filterOrFail(
+            ({ entries }) =>
+              !testnet.evicted ||
+              entries.some(
+                (entry) => entry.key === toBase64(key(EVICTED_SLOT)),
+              ),
+            () => new RehearsalFailed({ detail: "the price is missing" }),
+          ),
           Effect.map(({ release }): RehearsalReport => ({
             factory: ContractId.make(contractName(release.factory_salt)),
             resolver: ContractId.make(contractName(release.resolver_salt)),
