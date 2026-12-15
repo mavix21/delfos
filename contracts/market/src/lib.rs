@@ -59,9 +59,7 @@ impl Market {
             fee_bps,
         };
 
-        storage::set_config(&env, &config);
-        storage::set_state(&env, &State::default());
-        storage::set_pool(&env, &Pool::Empty);
+        storage::initialize(&env, &config);
         events::created(&env, config);
 
         Ok(())

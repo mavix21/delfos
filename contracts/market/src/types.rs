@@ -87,14 +87,6 @@ pub enum Pool {
     Paid,
 }
 
-#[contracttype]
-#[derive(Clone)]
-pub(crate) enum DataKey {
-    Config = 0,
-    State = 1,
-    Pool = 2,
-}
-
 impl Pool {
     pub(crate) fn fees(&self) -> u128 {
         match self {

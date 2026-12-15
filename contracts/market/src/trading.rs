@@ -105,16 +105,22 @@ impl OpenPool {
         )
     }
 
-    fn record(&self, env: &Env, book: Book, reserves: Shares, fees: u128) {
-        storage::set_state(env, &self.state.clone().with_book(book));
-        storage::set_pool(
+    fn record(
+        &self,
+        env: &Env,
+        book: Book,
+        reserves: Shares,
+        fees: u128,
+    ) -> Result<(), MarketError> {
+        storage::update(
             env,
-            &Pool::Funded(Reserves {
+            &self.state.clone().with_book(book),
+            Some(&Pool::Funded(Reserves {
                 yes: reserves.yes,
                 no: reserves.no,
                 fees,
-            }),
-        );
+            })),
+        )
     }
 
     fn quote_expiry(&self, env: &Env) -> u64 {
@@ -189,7 +195,7 @@ pub(crate) fn buy(
 
     collateral::collect(env, &pool.config.usdc, &owner, usdc_in, balance)?;
 
-    pool.record(env, trade.book, trade.reserves, fees);
+    pool.record(env, trade.book, trade.reserves, fees)?;
     storage::set_position(env, &owner, holding.with(outcome.into(), held).into());
     Bought {
         owner,
@@ -234,7 +240,7 @@ pub(crate) fn sell(
 
     let balance = pool.require_backed(env)?;
 
-    pool.record(env, trade.book, trade.reserves, fees);
+    pool.record(env, trade.book, trade.reserves, fees)?;
     storage::set_position(env, &owner, holding.with(outcome.into(), remaining).into());
 
     let paid = collateral::pay(env, &pool.config.usdc, &owner, trade.usdc_out, balance)?;

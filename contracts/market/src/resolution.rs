@@ -35,7 +35,7 @@ pub(crate) fn resolve(env: &Env, result: Resolution) -> Result<(), MarketError> 
             finality: Finality::Final(result),
             ..state
         },
-    );
+    )?;
     events::resolved(env, result);
 
     Ok(())
