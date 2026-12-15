@@ -1,0 +1,94 @@
+# BTC price Resolver
+
+Temporary design for the step between the Market pool and [MarketFactory #5](https://github.com/mavix21/delfos/issues/5) in [0002](../decisions/0002-v1-scope.md). Delete in the implementing PR. Build one testnet Resolver shared by BTC rounds, with one immutable fixing per grid time. Leave Market, event resolution, production factory, keeper, indexer and deployment to their respective owners.
+
+## Rules to confirm before listing
+
+[0005](../decisions/0005-price-resolution.md) fixes Reflector as primary, RedStone and Chainlink as checks and a 300-second grid. [Spike 1](../spikes/01-testnet-btc-oracles.md) found gaps of up to 1.40 and 2.98 hours on the checks. Neither can be required to publish every round. Neither supplies a fallback price.
+
+The following are proposals for Marcelo. Freeze the selected rules in the executable and listing before taking funds. No per-call overrides.
+
+- **Length.** 0005 says five minutes. Issue #5 leaves five versus fifteen open. Parameterize the schedule by `length: u32` in seconds, test 300 and 900 and keep 900 disabled for listings unless Marcelo supersedes that part of 0005. Five gives a faster live result. Fifteen leaves more trading time after publication delays.
+- **Question.** “Will BTC be higher at the end than at the start?” Strictly higher means Yes. Lower or exactly equal means No. A tie would instead need Void if the question promised a winner only on a move.
+- **Guards.** Propose 300 seconds of lookback from the grid time, 125 basis points of divergence and 60 seconds to record each fixing. The spike saw up to 0.616% divergence and 5.3 minutes of primary staleness on a five-minute cadence. This leaves publication and retry time, with over four minutes left to trade in the shorter round. A wider 150 bps band tolerates more movement. A 100 bps band catches smaller discrepancies.
+- **Deadline.** Count a fixing only if recorded on chain in time. The alternative of accepting later history cannot prove when the price became available or recover overwritten checks. A missed trigger can therefore void a round. Confirm this trade-off and the shared fixing and factory interface below before implementation.
+
+## Testnet sources
+
+Pin these addresses and identifiers in Resolver code. Never take a feed, price, timestamp of observation, round ID, decimals or result from the caller. Verify the network as [Market does](../../contracts/market/src/collateral.rs). Use minimal clients matching deployed Wasm under `soroban-sdk =30.0.0`.
+
+- **Reflector.** [Testnet configuration](https://orchestrator-testnet.reflector.network/config) and [Stellar's deployment list](https://developers.stellar.org/docs/data/oracles/oracle-providers) identify external exchanges `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`. Exclude the Stellar DEX and fiat feeds. The [SEP-40 interface](https://reflector.network/docs/interface) takes `price(Asset::Other(Symbol("BTC")), t: u64) -> Option<PriceData>`, with `price: i128` and `timestamp: u64` in seconds. Require `base() = Other("USD")`, `decimals() = 14` and `resolution() = 300` at capture. The roughly 86,400 seconds of history allow delayed reads. A lookup may return the previous record. Never use `lastprice` or accept a neighboring tick.
+- **RedStone.** Use the [listed BTC/USD feed](https://developers.stellar.org/docs/data/oracles/oracle-providers#redstone) `CA4ANRUJLWRNEY6JT46LP2O7YM2R7HJWYWWIQUPW3WQEYXTV7GHIPC3L`. [Feed](https://github.com/redstone-finance/redstone-oracles-monorepo/blob/main/packages/stellar-connector/stellar/contracts/redstone-price-feed/src/lib.rs), [data](https://github.com/redstone-finance/redstone-oracles-monorepo/blob/main/packages/stellar-connector/stellar/common/src/lib.rs) and [scale](https://github.com/redstone-finance/redstone-oracles-monorepo/blob/main/packages/stellar-connector/stellar/contracts/redstone-price-feed/src/config.rs) specify `read_price_data() -> Result<PriceData, Error>`, `price: U256`, `package_timestamp: u64`, `write_timestamp: u64` in milliseconds, `decimals() -> u64` expected 8. Use package time for freshness. Keep write time for audit. This feed exposes only the latest value.
+- **Chainlink.** [Stellar Data Feeds](https://docs.chain.link/data-feeds/stellar) are available directly on Soroban. Call the [testnet proxy](https://docs.chain.link/data-feeds/stellar/using-data-feeds-off-chain) `CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4` with BTC/USD `data_id` hex `01a0b4d920000332000000000000000000000000000000000000000000000000` decoded to 32 bytes. Its [Rust interface](https://docs.chain.link/data-feeds/stellar/using-data-feeds-on-chain) is `latest_round(data_id: BytesN<32>, decimals: u32) -> Result<Round, ProxyReadError>`. Request 18. Keep `answer: I256`, `round_id: u64`, `timestamp: u64` in seconds. No EVM aggregator, off-chain relay or walk through `get_round` by ID.
+
+## Time and evidence
+
+Use ledger Unix seconds `now` throughout, even when successive ledgers share a second. Require `start % 300 == 0`, `end = start + length`, `cutoff = end`. Check additions including deadlines. The requested grid time `t` is start or end. Never shift either to publication, seed or transaction time.
+
+1. Anyone can call `fix(t)` for a nonzero grid point in `[t, t + 60)`. Only one such point can be live. Return an existing record unchanged even after expiry. For an empty slot reject an early, off-grid or expired request before reading feeds.
+2. Require a successful Reflector read with exact timestamp `t <= now`, expected metadata and positive, representable price. None, wrong timestamp, invalid value or recoverable failure leaves the slot empty. Retry within the window. A caller cannot freeze an absence.
+3. Read **both** latest checks in the same invocation. For each decoded, positive, correctly scaled value use `t - 300 <= observed <= now`. Equality counts. Compare RedStone in milliseconds against both bounds multiplied by 1,000 using widened integers. A package one millisecond beyond now is future. First tag a zero timestamp, zero or future write time, or invalid scale/value as Invalid. Otherwise tag observations below the lower bound Stale and above the upper bound Future. Exclude all rejected checks from the comparison. A check published just after the grid time can veto within the capture window, never set the price. Using the grid for the lower bound prevents a keeper aging a check out by waiting.
+4. Use fallible SDK calls. Record explicit check contract errors as unavailable with the error code, including a missing round. Never convert host aborts, decode failures, resource exhaustion or incomplete footprints into optional data. Fail that attempt and re-simulate. Never let a caller selectively suppress a check by starving the transaction. A persistent unreadable ABI can cost the opening or cause deadline Void. A decoded stale check or explicit unavailability alone cannot.
+5. Compare independently to Reflector. Record each fresh check as agreeing or divergent. Either divergence seals the fixing as divergent even if the other agrees. With no fresh checks a valid primary stands alone. Persist and emit once. A later caller cannot replace a divergent fixing.
+
+Latest values can change before the first successful transaction. A caller can affect which update is seen by racing or withholding a transaction. Permissionless capture, an independent keeper at each boundary, a short window and sharing the first committed observation across adjacent rounds limit this risk. Historical agreement at exactly `t` cannot be guaranteed. Feed operators and upgrades remain trusted. A bad primary within the band or without fresh checks can decide the outcome.
+
+### Exact comparisons
+
+Normalize positive BTC/USD values to 18 decimal places. Keep price units separate from USDC stroops. Convert Reflector to `u128` and multiply by 10,000 to obtain `P`. Require `P <= u128::MAX / 10_000` so the comparison fits. For RedStone use `U256::to_u128` and multiply by 10,000,000,000. For positive Chainlink use `I256::to_i128` then checked conversion to unsigned. Check positivity before narrowing. A fresh positive check too large to narrow or scale exceeds every permitted primary by more than the band and is divergent. Preserve its raw value.
+
+For representable check `Q`, diverge iff `P.abs_diff(Q) > floor(P * 125 / 10_000)`. Use checked integer operations. This is exact for integer differences and excludes equality. At $100, $98.75 and $101.25 pass. One unit at 18 decimals farther out fails. Compare the original positive Reflector integers for direction. No rounding to cents, floats or median.
+
+## Interface and ownership
+
+Proposed public calls omit `Env` and the outer `Result<_, ResolverError>`. Use tagged contract enums per [0015](../decisions/0015-market-state-finality.md). Match [Market's types](../../contracts/market/src/types.rs) on the wire without exporting Market entry points from the Resolver Wasm.
+
+- `__constructor(factory: Address, provider: Address, length: u32) -> ()` once on testnet. Require a distinct deployed Wasm factory, a house eligible under Market's owner rules and a supported length.
+- `config() -> Config` returns constructor terms, pinned sources, scales, feed ID, grid, lookback, band and grace.
+- `fix(t: u64) -> Fixing` captures or returns the record. `fixing(t: u64) -> Fixing` only reads it.
+- `bind(market: Address, start: u64) -> ()` requires the stored factory's `require_auth()` before any target call. `round(market: Address) -> RoundTerms` reads the binding.
+- `resolve(market: Address) -> Resolution` takes only a bound market. All reads, capture and resolution are permissionless.
+
+### Opening through the future factory
+
+1. Capture start first. No fixing yet means retry. A divergent opening disqualifies the entire slot. Skip it, an unfunded opening or one missing the window. There is no funded market to void. If this timestamp closes a prior round, that round still follows the closing rules.
+2. The house checks the committed fixing, predicted instance, executable, terms and funding before signing the factory creation with its exact seed and SAC transfer subtree. Make creation, binding, seed and registration atomic. The factory admits only its designated Resolver and [shared Market executable](../decisions/0009-shared-executable-factory.md), one listing per slot. It creates [Market](../../contracts/market/src/lib.rs) with `(rules_hash, end, Some(resolver), provider, fee_bps)`. Never use the void-only fixture path.
+3. Factory directly calls `bind` while `start <= now < start + 60`. Require the accepted stored opening. Check [config, state and pool](../../contracts/market/src/lib.rs) for this Resolver, end, house, matching rules hash, Open and Empty. Reject duplicate binding. The factory vouches for the executable and canonical question. Resolver recomputes the proposed hash, SHA-256 of Soroban ScVal XDR via `ToXdr` of the ordered tuple `(Symbol("btc_higher_v1"), resolver: Address, start: u64, end: u64, provider: Address, fee_bps: u32)`. The version binds the strict question and this immutable Resolver pins the policy. Publish that preimage with the listing.
+4. Factory calls `seed` with provider authorization, checks Funded and only then registers for `is_market`. Propagate every failure to roll back creation. Market already gates trading and split/merge on funding. Keep the $250 test USDC seed (2,500,000,000 stroops), 100 bps demo fee and off-chain budgets in #5. Never sign a standalone seed for an unbound instance.
+
+### Closing and finality
+
+Require a binding and its accepted opening before calling the target. Reject a final Market, then reject `now < end`. Open at cutoff means trading closed and resolution pending. Use a recorded end fixing first, regardless of delivery delay. If absent before `end + 60`, run the same capture logic internally, retrying failures in a new transaction. At or after that deadline never query the feeds or backfill the slot.
+
+| Evidence                                               | Result | Reason       |
+| ------------------------------------------------------ | ------ | ------------ |
+| No end fixing at deadline, including no caller in time | Void   | MissingClose |
+| Recorded divergent close                               | Void   | Divergence   |
+| Valid close above opening                              | Yes    | Higher       |
+| Valid close at or below opening                        | No     | NotHigher    |
+
+Call [`Market.resolve(result)`](../../contracts/market/src/resolution.rs) directly. Soroban authorizes the direct invoking contract for Market's `resolver.require_auth()`. No forwarded user authorization, admin override, caller-supplied result or arbitrary callback. Propagate Market failure to roll back this invocation including any new fixing and events. A previously committed fixing survives. Re-read `state().finality` and require `Final(result)` before emitting success. Market alone owns finality and [payouts](../decisions/0003-complete-sets-and-solvency.md). Resolution changes no shares, reserves, fees, backing or cash. Void pays each whole position `floor((yes + no) / 2)`, with pool fees separate.
+
+### Storage, receipts and errors
+
+- Instance holds immutable Config. Persistent `Round(market)` holds `RoundTerms { start, end, rules_hash }`. Persistent `Fixing(t)` holds `{ t, captured_at, ledger, primary, redstone, chainlink }`. Store the raw typed records above, including primary time. Each check is tagged with its classification and record or `Unavailable(code)`. Retain actual scale when returned. Source identity comes from Config and named fields. Divergence is derived from the two tags. No mutable last price, temporary keys, mirror finality, removal or reset.
+- On writes extend instance/code and touched persistent records like [Market](../../contracts/market/src/storage.rs) with threshold `max_ttl / 2`, target `max_ttl` in ledgers. Simulate with [archived entries restored](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival), including code and dependencies. Failed restoration aborts. Never interpret archival as a missing close, new binding or fresh listing.
+- Emit typed `Fixed(t topic, fixing)`, `Bound(market topic, terms)` and `Finalized(market topic, start, end, result, reason)` only on committed transitions. Join by Resolver address and grid time. Market still emits `Resolved`. Read confirmed ledger state for the receipt. A missed capture alone cannot prove an oracle outage.
+- Proposed error codes are 200 `InvalidConfig`, 201 `InvalidTime` (zero, off grid or overflow), 202 `TooEarly`, 203 `WindowClosed`, 204 `MissingFixing` (read or bind), 205 `PrimaryUnavailable` (retry), 206 `CheckReadFailed` (recoverable invocation or decoding fault), 207 `DivergentOpening`, 208 `AlreadyBound`, 209 `MarketMismatch`, 210 `Unbound`, 211 `AlreadyFinal`, 212 `Invariant` (broken binding, missing committed opening or unexpected finality). Preserve host authorization failures, fatal host errors and Market errors. A committed Void is a successful Resolution.
+
+## Implementation tickets and proof
+
+Land in order. Run `bun run lint` after each change and `bun run check`, `bun run test`, `bun run build` before each commit. Follow [Testing](../../CODING_STANDARDS.md). Group distinct boundary failures as named cases. Use real authorization, the real Market and pinned test SAC, with doubles only at external boundaries. No live network dependency.
+
+1. **Schedule and arithmetic.** Add the Resolver workspace crate and pure `no_std` rules. Accept both schedules in pure rules, reject overflow and off-grid starts. Prove strict direction down to one raw unit, tie and both band edges. Property-test comparison against independent widened cross multiplication including the largest supported P.
+2. **Configuration and clients.** Build separate locked Market and Resolver Wasm artifacts with the pinned CLI. Expose immutable config and typed oracle adapters. Prove wrong network rejection and decode independent wire fixtures at 14, 8 and 18 decimals, including signed negatives, oversize positives, contract errors and malformed replies. Inspect exports for accidental Market functions.
+3. **Capture.** Implement `fix`, `fixing`, storage and Fixed. Prove early and expired failures, previous-tick/None retry to exact, future primary rejection, zero and invalid metadata, both checks stale or missing, exact freshness boundary, millisecond future, each check alone vetoing and no replacement after a feed changes. Decode the receipt to reconstruct a disputed fixing.
+4. **Opening.** Implement `bind`, `round` and Bound. Use a test factory contract to exercise direct invoker auth and the atomic flow. Prove outsider, wrong terms, funded pool, missing/divergent opening, duplicate and late binding rejection. A failed signed seed leaves no binding or registration. A successful seed enables a real trade.
+5. **Closing.** Implement permissionless `resolve` and Finalized. Extend the [resolution boundary](../../contracts/market/tests/market/resolve.rs) or its Resolver integration equivalent. Prove cutoff equality, Open during retries, all four reasons, last eligible second versus deadline, on-time capture delivered late, adjacent rounds sharing a veto, two callers and rollback on failed Market resolution. Check exact finality, unchanged book and one Void redemption with separate pool fees.
+6. **Recovery and release.** Advance past maximum TTL as in [recovery](../../contracts/market/tests/market/recovery.rs). Restore a captured but undelivered close, finalize once, archive again and recover identical evidence with replay rejected. Verify no archived capture becomes MissingClose. Update existing run instructions and delete this spec in the implementing PR.
+
+## Deployment notes for Marcelo
+
+No deployment here. Use Stellar CLI 30.0.1 and locked builds. Before funding, compare the testnet contract specs, identities, feed ID, units and metadata to the pinned clients. Simulate the worst capture plus resolution and the creation path within ledger resource limits. Record executable hashes and network in release artifacts. After #5, precompute the Resolver address from deployer and salt for the factory configuration, deploy the factory first, then the Resolver with that factory and verify both directions before listing. Keep the existing void-only deployment workflow separate.
+
+Have the keeper attempt each boundary promptly, re-simulate on ledger changes, retry while eligible and submit resolution even after a missed window. Confirm finality on chain before displaying a result. Alert on missed captures, loss of fresh checks, feed changes and TTL risk. Stop new listings on incompatible changes. Existing rounds retain their rules and deadline exit.
