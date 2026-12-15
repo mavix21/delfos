@@ -17,7 +17,7 @@ pub enum Reason {
 }
 
 pub(crate) fn resolve(env: &Env, market: Address) -> Result<Resolution, ResolverError> {
-    let terms = storage::round(env, &market).ok_or(ResolverError::Unbound)?;
+    let terms = crate::opening::round(env, &market)?;
     let opening = storage::fixing(env, terms.start)
         .filter(|opening| !opening.divergent())
         .ok_or(ResolverError::Invariant)?;

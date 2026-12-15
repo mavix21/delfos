@@ -50,11 +50,11 @@ impl MarketFactory {
     }
 
     pub fn market_at(env: Env, start: u64) -> Option<Address> {
-        storage::market_at(&env, start)
+        listing::market_at(&env, start)
     }
 
     pub fn listing(env: Env, market: Address) -> Result<Listing, FactoryError> {
-        storage::listing(&env, &market)
+        listing::listing(&env, &market)
     }
 
     pub fn is_market(env: Env, market: Address) -> bool {

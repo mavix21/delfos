@@ -11,7 +11,7 @@ Status: Accepted (2026-12-15)
 - Each market mode gets its own immutable `MarketFactory`, with no admin, upgrade or forwarding entry point. The BTC factory ships first. The event factory follows once event resolution is built.
 - Each factory fixes its provider, Resolver, Resolver and Market code hashes and fee at construction. The fee may be 0 to 500 basis points; the demo release uses 100.
 - Factories share only `is_market(addr)` and the `Listed` event. Lookups and listing terms stay specific to the mode.
-- The BTC factory derives the Market address from the start and stores only the start and seed under that address. Each Market keeps separate custody. Listings, fixings, bindings and positions use persistent storage with the network minimum lifetime. Shared code, instances and the executable reference are maintained independently of round calls.
+- The BTC factory derives the Market address from the start and stores only the start and seed under that address. Each Market keeps separate custody so a balance shortfall or freeze in one round cannot block payouts in another. Listings, fixings, bindings and positions use persistent storage with the network minimum lifetime. Shared code, instances and the executable reference are maintained independently of round calls.
 - The event factory's address is reserved from a controlled deployer and salt before the session policy is deployed. The policy checks the BTC factory first, then the event factory once it exists.
 
 ## Consequences

@@ -43,8 +43,11 @@ fn a_disputed_fixing_is_reconstructed_from_its_receipt() {
     });
     world.fix(AT);
 
+    let receipt = announced(&world);
+
+    assert_eq!(world.client().fixing(&AT), receipt);
     assert_eq!(
-        announced(&world),
+        receipt,
         Fixing {
             t: AT,
             captured_at: AT + 5,

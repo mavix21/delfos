@@ -34,7 +34,7 @@ pub(crate) fn bind(env: &Env, market: Address, start: u64) -> Result<(), Resolve
         return Err(ResolverError::WindowClosed);
     }
 
-    if storage::round(env, &market).is_some() {
+    if storage::binding(env, &market).is_some() {
         return Err(ResolverError::AlreadyBound);
     }
 
@@ -44,17 +44,30 @@ pub(crate) fn bind(env: &Env, market: Address, start: u64) -> Result<(), Resolve
         return Err(ResolverError::DivergentOpening);
     }
 
-    let rules_hash = listable(env, &config, &market, schedule)?;
+    let (rules_hash, fee_bps) = listable(env, &config, &market, schedule)?;
     let terms = RoundTerms {
         start,
         end: schedule.end.at,
         rules_hash,
     };
 
-    storage::set_round(env, &market, &terms);
+    storage::bind(env, &market, start, fee_bps);
     events::bound(env, market, terms);
 
     Ok(())
+}
+
+pub(crate) fn round(env: &Env, market: &Address) -> Result<RoundTerms, ResolverError> {
+    let (start, fee_bps) = storage::binding(env, market).ok_or(ResolverError::Unbound)?;
+    let config = storage::config(env)?;
+    let schedule =
+        Schedule::new(start, u64::from(config.length)).ok_or(ResolverError::Invariant)?;
+
+    Ok(RoundTerms {
+        start,
+        end: schedule.end.at,
+        rules_hash: rules_hash(env, schedule, &config.provider, fee_bps),
+    })
 }
 
 fn listable(
@@ -62,7 +75,7 @@ fn listable(
     config: &Config,
     market: &Address,
     schedule: Schedule,
-) -> Result<BytesN<32>, ResolverError> {
+) -> Result<(BytesN<32>, u32), ResolverError> {
     let target = MarketClient::new(env, market);
     let (Ok(Ok(terms)), Ok(Ok(state)), Ok(Ok(pool))) =
         (target.try_config(), target.try_state(), target.try_pool())
@@ -87,7 +100,7 @@ fn listable(
         return Err(ResolverError::MarketMismatch);
     }
 
-    Ok(rules_hash)
+    Ok((rules_hash, terms.fee_bps))
 }
 
 fn rules_hash(env: &Env, schedule: Schedule, provider: &Address, fee_bps: u32) -> BytesN<32> {

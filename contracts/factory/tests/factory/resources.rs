@@ -12,18 +12,18 @@ fn cost(world: &World, operation: &str) -> i64 {
 }
 
 const ROUND: u64 = 300;
-const HOUSE_FEE_CAP: i64 = 3_000_000;
+const LISTING_BUDGET: i64 = 2_000_000;
 
 #[test]
 fn compiled_round_stays_within_its_resource_budgets() {
     let world = World::compiled();
 
     world.listed(START);
-    assert!(cost(&world, "first") <= HOUSE_FEE_CAP);
+    assert!(cost(&world, "first") <= LISTING_BUDGET);
 
     let market = world.listed(START + ROUND);
 
-    assert!(cost(&world, "warm") <= HOUSE_FEE_CAP);
+    assert!(cost(&world, "warm") <= LISTING_BUDGET);
 
     let owner = &world.provider.address;
     let amount = 10_000_000_i128;
@@ -40,7 +40,7 @@ fn compiled_round_stays_within_its_resource_budgets() {
     );
     let client = world.market(&market);
     client.buy(owner, &Outcome::Yes, &amount, &1, &end);
-    assert!(cost(&world, "buy") <= 250_000);
+    assert!(cost(&world, "buy") <= 200_000);
 
     world.sign(
         &world.provider,
@@ -56,7 +56,7 @@ fn compiled_round_stays_within_its_resource_budgets() {
 
     world.at(end + 5);
     world.fixing(end, 10_100);
-    assert!(cost(&world, "fix") <= 700_000);
+    assert!(cost(&world, "fix") <= 300_000);
 
     world.resolver().resolve(&market);
     assert!(cost(&world, "resolve") <= 20_000);
