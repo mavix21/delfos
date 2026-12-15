@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["market"]
+members = ["market", "resolver"]
 
 [workspace.dependencies]
 ed25519-dalek = "=2.2.0"
