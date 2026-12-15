@@ -1,6 +1,6 @@
 # 0005. Reflector-primary price resolution with guards and void
 
-Status: Accepted (2026-12-11). Refines the "median of three sources" design in the handoff with the measured feed behavior from [spike 1](../spikes/01-testnet-btc-oracles.md).
+Status: Accepted (2026-12-11). Refines the "median of three sources" design in the handoff with the measured feed behavior from [spike 1](../spikes/01-testnet-btc-oracles.md). Refined by [0017](0017-price-round-resolution.md), which fixes the round length, freshness window and void threshold.
 
 ## Context
 
@@ -21,4 +21,4 @@ SDF asks for a prediction market "with proper oracle guards". On testnet, Reflec
 - Chainlink history is readable only by round ID; RedStone exposes only its latest value. Neither is used for historical fixings.
 - Reflector is a single primary; the receipt names it and shows which checks were fresh.
 - In the spike, median staleness was 18.2 min for RedStone and 1.49 h for Chainlink, so many 5-minute rounds may resolve on Reflector alone with no fresh check.
-- Open: the freshness window that makes a check count and the exact void threshold are fixed before listing.
+- Open: the freshness window that makes a check count and the exact void threshold are fixed before listing. Settled by [0017](0017-price-round-resolution.md).
