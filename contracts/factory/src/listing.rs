@@ -53,16 +53,7 @@ pub(crate) fn list_round(env: &Env, start: u64, amount: i128) -> Result<Address,
         return Err(FactoryError::ResolverMismatch);
     }
 
-    let listing = Listing {
-        question: Symbol::new(env, QUESTION),
-        start,
-        cutoff,
-        resolver: config.resolver.clone(),
-        provider: config.provider.clone(),
-        fee_bps: config.fee_bps,
-        rules_hash: rules_hash(env, &config, start, cutoff),
-        amount,
-    };
+    let listing = Listing::new(env, &config, start, cutoff, amount);
     let market = create(env, &listing);
 
     env.invoke_contract::<()>(
@@ -78,7 +69,22 @@ pub(crate) fn list_round(env: &Env, start: u64, amount: i128) -> Result<Address,
     Ok(market)
 }
 
-fn round_end(start: u64) -> Option<u64> {
+impl Listing {
+    pub(crate) fn new(env: &Env, config: &Config, start: u64, cutoff: u64, amount: i128) -> Self {
+        Self {
+            question: Symbol::new(env, QUESTION),
+            start,
+            cutoff,
+            resolver: config.resolver.clone(),
+            provider: config.provider.clone(),
+            fee_bps: config.fee_bps,
+            rules_hash: rules_hash(env, config, start, cutoff),
+            amount,
+        }
+    }
+}
+
+pub(crate) fn round_end(start: u64) -> Option<u64> {
     if start == 0 || !start.is_multiple_of(GRID) {
         return None;
     }
@@ -104,17 +110,22 @@ fn rules_hash(env: &Env, config: &Config, start: u64, end: u64) -> BytesN<32> {
     env.crypto().sha256(&preimage).to_bytes()
 }
 
-fn create(env: &Env, listing: &Listing) -> Address {
+pub(crate) fn deployment(env: &Env, start: u64) -> soroban_sdk::deploy::DeployerWithAddress {
     let salt = env
         .crypto()
-        .sha256(&(Symbol::new(env, MARKET_SALT), listing.start).to_xdr(env))
+        .sha256(&(Symbol::new(env, MARKET_SALT), start).to_xdr(env))
         .to_bytes();
+
+    env.deployer().with_current_contract(salt)
+}
+
+fn create(env: &Env, listing: &Listing) -> Address {
     let shared_code = ContractExecutable::ExternalRef(ContractExecutableRef {
         owner: env.current_contract_address(),
         tag: storage::market_code_tag(env),
     });
 
-    env.deployer().with_current_contract(salt).deploy_contract(
+    deployment(env, listing.start).deploy_contract(
         shared_code,
         (
             listing.rules_hash.clone(),

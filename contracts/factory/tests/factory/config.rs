@@ -1,5 +1,4 @@
 use factory::Config;
-use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{Address, BytesN, Error, String};
 
@@ -10,7 +9,6 @@ use crate::world::{Setup, Terms, World};
 #[test]
 fn a_factory_pins_its_terms_and_publishes_the_shared_market_code() {
     let world = World::new();
-    let max_ttl = world.env.storage().max_ttl();
 
     assert_eq!(
         world.client().config(),
@@ -29,8 +27,6 @@ fn a_factory_pins_its_terms_and_publishes_the_shared_market_code() {
             world.env.executable_refs().get(&tag),
             Some(world.market_hash.clone())
         );
-        assert_eq!(world.env.executable_refs().get_ttl(&tag), max_ttl);
-        assert_eq!(world.env.storage().instance().get_ttl(), max_ttl);
     });
 }
 

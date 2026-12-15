@@ -1,28 +1,22 @@
-use soroban_sdk::{contracttype, Address, BytesN, Env, String};
+use soroban_sdk::{symbol_short, Address, BytesN, Env, String};
 
 use crate::config::Config;
 use crate::error::FactoryError;
-use crate::listing::Listing;
+use crate::listing::{self, Listing};
 
 pub(crate) const MARKET_CODE_TAG: &str = "market_v1";
-
-#[contracttype]
-#[derive(Clone)]
-enum DataKey {
-    Config,
-    Start(u64),
-    Listed(Address),
-}
 
 pub(crate) fn config(env: &Env) -> Result<Config, FactoryError> {
     env.storage()
         .instance()
-        .get(&DataKey::Config)
+        .get(&symbol_short!("config"))
         .ok_or(FactoryError::Invariant)
 }
 
 pub(crate) fn set_config(env: &Env, config: &Config) {
-    env.storage().instance().set(&DataKey::Config, config);
+    env.storage()
+        .instance()
+        .set(&symbol_short!("config"), config);
 }
 
 pub(crate) fn market_code_tag(env: &Env) -> String {
@@ -32,54 +26,29 @@ pub(crate) fn market_code_tag(env: &Env) -> String {
 pub(crate) fn publish_market_code(env: &Env, market_hash: &BytesN<32>) {
     env.executable_refs()
         .set(&market_code_tag(env), market_hash);
-    extend_market_code(env);
-}
-
-fn extend_market_code(env: &Env) {
-    let max_ttl = env.storage().max_ttl();
-
-    env.executable_refs()
-        .extend_ttl(&market_code_tag(env), max_ttl / 2, max_ttl);
 }
 
 pub(crate) fn market_at(env: &Env, start: u64) -> Option<Address> {
-    env.storage().persistent().get(&DataKey::Start(start))
+    let market = listing::deployment(env, start).deployed_address();
+    is_listed(env, &market).then_some(market)
 }
 
-pub(crate) fn listing(env: &Env, market: &Address) -> Option<Listing> {
-    env.storage()
+pub(crate) fn listing(env: &Env, market: &Address) -> Result<Listing, FactoryError> {
+    let (start, amount): (u64, i128) = env
+        .storage()
         .persistent()
-        .get(&DataKey::Listed(market.clone()))
+        .get(market)
+        .ok_or(FactoryError::NotListed)?;
+    let cutoff = listing::round_end(start).ok_or(FactoryError::Invariant)?;
+    Ok(Listing::new(env, &config(env)?, start, cutoff, amount))
 }
 
 pub(crate) fn is_listed(env: &Env, market: &Address) -> bool {
-    env.storage()
-        .persistent()
-        .has(&DataKey::Listed(market.clone()))
+    env.storage().persistent().has(market)
 }
 
 pub(crate) fn record(env: &Env, market: &Address, listing: &Listing) {
-    let start = DataKey::Start(listing.start);
-    let listed = DataKey::Listed(market.clone());
-
-    env.storage().persistent().set(&start, market);
-    env.storage().persistent().set(&listed, listing);
-    extend_persistent(env, &start);
-    extend_persistent(env, &listed);
-    extend_market_code(env);
-    extend_instance(env);
-}
-
-fn extend_persistent(env: &Env, key: &DataKey) {
-    let max_ttl = env.storage().max_ttl();
-
     env.storage()
         .persistent()
-        .extend_ttl(key, max_ttl / 2, max_ttl);
-}
-
-pub(crate) fn extend_instance(env: &Env) {
-    let max_ttl = env.storage().max_ttl();
-
-    env.storage().instance().extend_ttl(max_ttl / 2, max_ttl);
+        .set(market, &(listing.start, listing.amount));
 }
