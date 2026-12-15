@@ -15,5 +15,6 @@ pub enum ResolverError {
     AlreadyBound = 208,
     MarketMismatch = 209,
     Unbound = 210,
+    AlreadyFinal = 211,
     Invariant = 212,
 }

@@ -1,12 +1,13 @@
 use std::cell::Cell;
 
 use market::{MarketClient, Outcome};
-use resolver::{Fixing, Resolver, ResolverClient, ResolverError};
+use resolver::market::Resolution;
+use resolver::{Finalized, Fixing, Reason, Resolver, ResolverClient, ResolverError};
 use sha2::{Digest, Sha256};
-use soroban_sdk::testutils::Ledger as _;
-use soroban_sdk::token::StellarAssetClient;
+use soroban_sdk::testutils::{Events as _, Ledger as _};
+use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::xdr::{self, Limits, WriteXdr};
-use soroban_sdk::{Address, BytesN, Env, IntoVal, InvokeError, Val, Vec, I256};
+use soroban_sdk::{Address, BytesN, Env, Event as _, IntoVal, InvokeError, Val, Vec, I256};
 
 use crate::doubles::{Feeds, Round};
 use crate::factory::{Listing, TestFactory, TestFactoryClient};
@@ -247,5 +248,53 @@ impl World {
 
         self.market(market)
             .buy(&owner.address, &outcome, &size, &1, &expires_at)
+    }
+}
+
+impl World {
+    pub fn listed_round(&self, salt: u8, start: u64) -> Address {
+        self.open(start, 10_000);
+        self.mint(&self.provider.address, SEED);
+
+        self.list(salt, &self.listing(start))
+            .expect("a listed round")
+    }
+
+    pub fn closes_at(&self, end: u64, cents: i128) {
+        self.at(end + 5);
+        self.primary(end, cents);
+        self.agreeing_checks(end);
+    }
+
+    pub fn balance(&self, holder: &Address) -> i128 {
+        TokenClient::new(&self.env, &self.usdc).balance(holder)
+    }
+
+    pub fn resolve(&self, market: &Address) -> Result<Resolution, Option<ResolverError>> {
+        self.unsigned();
+
+        self.client()
+            .try_resolve(market)
+            .map(|resolved| resolved.expect("a resolution"))
+            .map_err(|error| error.ok())
+    }
+}
+
+impl World {
+    pub fn assert_finalized(&self, market: &Address, result: Resolution, reason: Reason) {
+        let events = self.env.events().all().filter_by_contract(&self.resolver);
+        let announced = Finalized {
+            market: market.clone(),
+            start: START,
+            end: END,
+            result,
+            reason,
+        };
+
+        assert_eq!(
+            events.events().last(),
+            Some(&announced.to_xdr(&self.env, &self.resolver)),
+            "{reason:?}"
+        );
     }
 }

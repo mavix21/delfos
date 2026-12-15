@@ -26,6 +26,7 @@ it.effect("the resolver Wasm exposes no entry point beyond its own", () =>
       "config",
       "fix",
       "fixing",
+      "resolve",
       "round",
     ]);
   }),

@@ -4,11 +4,14 @@ mod fixture;
 mod signing;
 
 mod capture;
+mod closing;
 mod config;
+mod deadlines;
 mod doubles;
 mod factory;
 mod feeds;
 mod opening;
 mod rules;
+mod stub_market;
 mod verdicts;
 mod world;
