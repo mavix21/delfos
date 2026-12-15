@@ -1,9 +1,10 @@
 use proptest::prelude::*;
-use resolver::rules::{closed_higher, diverges, primary_units, Schedule, MAX_PRIMARY};
+use resolver::rules::{closed_higher, diverges, primary_units, Schedule};
 use soroban_sdk::{Env, U256};
 
 const DOLLAR: u128 = 1_000_000_000_000_000_000;
-const LARGEST_RAW: i128 = (MAX_PRIMARY / 10_000) as i128;
+const LARGEST_PRIMARY: u128 = u128::MAX / 10_000;
+const LARGEST_RAW: i128 = (u128::MAX / 100_000_000) as i128;
 
 #[test]
 fn both_round_lengths_keep_their_ends_on_the_grid() {
@@ -76,7 +77,11 @@ fn only_positive_primaries_that_fit_the_comparison_are_usable() {
 }
 
 fn comparisons() -> impl Strategy<Value = (u128, u128)> {
-    let primary = prop_oneof![Just(MAX_PRIMARY), 1..=MAX_PRIMARY, 1..=1_000_000 * DOLLAR];
+    let primary = prop_oneof![
+        Just(LARGEST_PRIMARY),
+        1..=LARGEST_PRIMARY,
+        1..=1_000_000 * DOLLAR
+    ];
 
     primary.prop_flat_map(|primary| {
         let edge = primary / 200 * 3;

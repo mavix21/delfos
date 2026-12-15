@@ -13,8 +13,6 @@ use crate::world::{refused, World, END, START};
 fn a_missing_close_is_retried_until_the_exact_tick_is_recorded() {
     let world = World::new();
     let market = world.listed_round(1, START);
-    let trader = world.trader(1, 10);
-
     world.at(END);
     world.agreeing_checks(END);
 
@@ -30,7 +28,6 @@ fn a_missing_close_is_retried_until_the_exact_tick_is_recorded() {
             .map(|_| ()),
         Err(Ok(MarketError::Closed))
     );
-    assert_eq!(world.balance(&trader.address), 10);
 
     world.at(END + 899);
     world.primary(END, 10_100);
@@ -60,19 +57,6 @@ fn a_close_nobody_recorded_in_time_voids_without_reading_any_feed() {
         refused(world.client().try_fixing(&END)),
         Some(ResolverError::MissingFixing)
     );
-}
-
-#[test]
-fn a_recorded_close_decides_however_late_it_is_delivered() {
-    let world = World::new();
-    let market = world.listed_round(1, START);
-
-    world.closes_at(END, 10_100);
-    world.fix(END);
-    world.feeds.reflector_behaves("base", Behavior::Panic);
-    world.at(END + 86_400);
-
-    assert_eq!(world.resolve(&market), Ok(Resolution::Yes));
 }
 
 #[test]

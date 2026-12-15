@@ -5,7 +5,7 @@ use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{Address, BytesN, Env, IntoVal};
 
 use crate::doubles::{CHAINLINK, REDSTONE, REFLECTOR};
-use crate::fixture::{testnet, Deployer, DeployerClient, USDC_ISSUER, USDC_SAC};
+use crate::fixture::{deploy_usdc, testnet, Deployer, DeployerClient, USDC_ISSUER, USDC_SAC};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Creation {
@@ -14,6 +14,7 @@ enum Creation {
     OwnFactory,
     AccountFactory,
     UndeployedFactory,
+    AssetFactory,
     OwnProvider,
     AssetProvider,
     IssuerProvider,
@@ -37,6 +38,7 @@ fn attempt(env: &Env, case: Creation) -> Result<Address, soroban_sdk::Error> {
         Creation::OwnFactory => own_address.clone(),
         Creation::AccountFactory => Address::from_str(env, USDC_ISSUER),
         Creation::UndeployedFactory => Address::generate(env),
+        Creation::AssetFactory => deploy_usdc(env),
         _ => env.register(Deployer, ()),
     };
     let provider = match case {
@@ -104,6 +106,7 @@ fn refuses_to_be_created_outside_its_terms() {
         Creation::OwnFactory,
         Creation::AccountFactory,
         Creation::UndeployedFactory,
+        Creation::AssetFactory,
         Creation::OwnProvider,
         Creation::AssetProvider,
         Creation::IssuerProvider,

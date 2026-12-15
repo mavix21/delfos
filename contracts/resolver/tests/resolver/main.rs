@@ -10,6 +10,7 @@ mod deadlines;
 mod doubles;
 mod factory;
 mod opening;
+mod receipt;
 mod recovery;
 mod rules;
 mod stub_market;
