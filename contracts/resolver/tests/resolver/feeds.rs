@@ -3,14 +3,14 @@ use resolver::ResolverError;
 use soroban_sdk::{symbol_short, Env, I256, U256};
 
 use crate::doubles::{Asset, Behavior, Feeds, PriceData, Round};
-use crate::world::{testnet, Factory, NOW};
+use crate::fixture::{testnet, Deployer, NOW};
 
 type Breakage = fn(&Feeds);
 
 const BTC_AT_18: u128 = 90_000 * 1_000_000_000_000_000_000;
 
 fn invoked<T>(env: &Env, read: impl FnOnce() -> T) -> T {
-    let caller = env.register(Factory, ());
+    let caller = env.register(Deployer, ());
 
     env.as_contract(&caller, read)
 }

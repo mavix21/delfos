@@ -1,30 +1,30 @@
 use resolver::{ChainlinkCheck, RedStoneCheck, Verdict};
 
-use crate::world::{Oracle, NOW};
+use crate::world::{World, START};
 
-const AT: u64 = NOW;
+const AT: u64 = START;
 const DOUBLE_PRICE_8: u128 = 20_000_000_000;
 const DOUBLE_PRICE_18: i128 = 200_000_000_000_000_000_000;
 
-fn captured(now: u64) -> Oracle {
-    let oracle = Oracle::new();
+fn captured(now: u64) -> World {
+    let world = World::new();
 
-    oracle.at(now);
-    oracle.primary(AT, 10_000);
-    oracle.agreeing_checks(AT);
+    world.at(now);
+    world.primary(AT, 10_000);
+    world.agreeing_checks(AT);
 
-    oracle
+    world
 }
 
-fn redstone_verdict(oracle: &Oracle) -> Verdict {
-    match oracle.fix(AT).redstone {
+fn redstone_verdict(world: &World) -> Verdict {
+    match world.fix(AT).redstone {
         RedStoneCheck::Read(verdict, _) => verdict,
         RedStoneCheck::Unavailable(code) => panic!("unavailable: {code}"),
     }
 }
 
-fn chainlink_verdict(oracle: &Oracle) -> Verdict {
-    match oracle.fix(AT).chainlink {
+fn chainlink_verdict(world: &World) -> Verdict {
+    match world.fix(AT).chainlink {
         ChainlinkCheck::Read(verdict, _) => verdict,
         ChainlinkCheck::Unavailable(code) => panic!("unavailable: {code}"),
     }
@@ -64,11 +64,11 @@ fn a_redstone_price_counts_only_when_observed_around_the_fixing() {
         ),
         ("no timestamp", early, 0, Verdict::Invalid),
     ] {
-        let oracle = captured(now);
+        let world = captured(now);
 
-        oracle.redstone(DOUBLE_PRICE_8, observed);
+        world.redstone(DOUBLE_PRICE_8, observed);
 
-        assert_eq!(redstone_verdict(&oracle), verdict, "{case}");
+        assert_eq!(redstone_verdict(&world), verdict, "{case}");
     }
 }
 
@@ -117,11 +117,11 @@ fn a_chainlink_round_counts_only_when_observed_around_the_fixing() {
         ("no price", early, 0, AT, Verdict::Invalid),
         ("negative price", early, -1, AT, Verdict::Invalid),
     ] {
-        let oracle = captured(now);
+        let world = captured(now);
 
-        oracle.chainlink(answer, observed);
+        world.chainlink(answer, observed);
 
-        assert_eq!(chainlink_verdict(&oracle), verdict, "{case}");
+        assert_eq!(chainlink_verdict(&world), verdict, "{case}");
     }
 }
 
@@ -140,11 +140,11 @@ fn a_redstone_record_with_impossible_values_is_invalid() {
         ),
         ("another scale", DOUBLE_PRICE_8, AT * 1_000, 18),
     ] {
-        let oracle = captured(now);
+        let world = captured(now);
 
-        oracle.feeds.redstone_record(raw, AT * 1_000, written);
-        oracle.feeds.redstone_decimals(decimals);
+        world.feeds.redstone_record(raw, AT * 1_000, written);
+        world.feeds.redstone_decimals(decimals);
 
-        assert_eq!(redstone_verdict(&oracle), Verdict::Invalid, "{case}");
+        assert_eq!(redstone_verdict(&world), Verdict::Invalid, "{case}");
     }
 }

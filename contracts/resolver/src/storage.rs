@@ -1,14 +1,16 @@
-use soroban_sdk::{contracttype, Env};
+use soroban_sdk::{contracttype, Address, Env};
 
 use crate::config::Config;
 use crate::error::ResolverError;
 use crate::fixing::Fixing;
+use crate::opening::RoundTerms;
 
 #[contracttype]
 #[derive(Clone)]
 pub(crate) enum DataKey {
     Config,
     Fixing(u64),
+    Round(Address),
 }
 
 pub(crate) fn config(env: &Env) -> Result<Config, ResolverError> {
@@ -30,6 +32,23 @@ pub(crate) fn set_fixing(env: &Env, fixing: &Fixing) {
     let key = DataKey::Fixing(fixing.t);
 
     env.storage().persistent().set(&key, fixing);
+    extend_persistent(env, &key);
+}
+
+pub(crate) fn extend_fixing(env: &Env, at: u64) {
+    extend_persistent(env, &DataKey::Fixing(at));
+}
+
+pub(crate) fn round(env: &Env, market: &Address) -> Option<RoundTerms> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Round(market.clone()))
+}
+
+pub(crate) fn set_round(env: &Env, market: &Address, terms: &RoundTerms) {
+    let key = DataKey::Round(market.clone());
+
+    env.storage().persistent().set(&key, terms);
     extend_persistent(env, &key);
 }
 

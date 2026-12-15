@@ -5,6 +5,8 @@ mod error;
 mod events;
 pub mod feeds;
 mod fixing;
+pub mod market;
+mod opening;
 pub mod rules;
 mod storage;
 
@@ -12,8 +14,9 @@ use soroban_sdk::{contract, contractimpl, Address, Env};
 
 pub use config::Config;
 pub use error::ResolverError;
-pub use events::Fixed;
+pub use events::{Bound, Fixed};
 pub use fixing::{ChainlinkCheck, Fixing, RedStoneCheck, Verdict};
+pub use opening::RoundTerms;
 
 #[contract]
 pub struct Resolver;
@@ -44,5 +47,13 @@ impl Resolver {
 
     pub fn fixing(env: Env, t: u64) -> Result<Fixing, ResolverError> {
         storage::fixing(&env, t).ok_or(ResolverError::MissingFixing)
+    }
+
+    pub fn bind(env: Env, market: Address, start: u64) -> Result<(), ResolverError> {
+        opening::bind(&env, market, start)
+    }
+
+    pub fn round(env: Env, market: Address) -> Result<RoundTerms, ResolverError> {
+        storage::round(&env, &market).ok_or(ResolverError::Unbound)
     }
 }

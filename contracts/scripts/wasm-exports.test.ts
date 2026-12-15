@@ -22,9 +22,11 @@ it.effect("the resolver Wasm exposes no entry point beyond its own", () =>
   Effect.gen(function* () {
     assert.deepStrictEqual(yield* exportedFunctions("resolver"), [
       "__constructor",
+      "bind",
       "config",
       "fix",
       "fixing",
+      "round",
     ]);
   }),
 );

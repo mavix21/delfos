@@ -1,6 +1,7 @@
-use soroban_sdk::{contractevent, Env};
+use soroban_sdk::{contractevent, Address, Env};
 
 use crate::fixing::Fixing;
+use crate::opening::RoundTerms;
 
 #[contractevent]
 pub struct Fixed {
@@ -15,4 +16,15 @@ pub(crate) fn fixed(env: &Env, fixing: Fixing) {
         fixing,
     }
     .publish(env);
+}
+
+#[contractevent]
+pub struct Bound {
+    #[topic]
+    pub market: Address,
+    pub terms: RoundTerms,
+}
+
+pub(crate) fn bound(env: &Env, market: Address, terms: RoundTerms) {
+    Bound { market, terms }.publish(env);
 }
