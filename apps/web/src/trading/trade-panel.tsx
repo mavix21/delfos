@@ -47,9 +47,7 @@ function dollars(amount: bigint, rounding: "up" | "down" = "down") {
 }
 
 function enteredDollars(value: string) {
-  const amount = parseDollars(value);
-
-  return amount !== null && amount % CENT === 0n ? amount : null;
+  return /(?:\.|,)\d{3}/.test(value) ? null : parseDollars(value);
 }
 
 async function loadAccount(
@@ -310,6 +308,7 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
           />
           <CurrencyField
             prefix={belowCent ? "<$" : "$"}
+            description={belowCent ? m.less_than_cent() : undefined}
             label={buy ? m.cost() : m.give_up()}
             value={value}
             invalid={invalid}
