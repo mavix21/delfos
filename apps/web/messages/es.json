@@ -10,7 +10,7 @@
   "light": "Claro",
   "dark": "Oscuro",
   "add_cash": "Añadir dinero",
-  "cash_out": "Vender",
+  "cash_out": "Retirar",
   "close": "Cerrar",
   "done": "Listo",
   "cash": "Dinero",
@@ -126,5 +126,6 @@
   "cancelled_error": "Se canceló la confirmación. No se envió nada.",
   "sign_error": "Tu dispositivo no pudo confirmar. No se envió nada. Vuelve a intentarlo.",
   "checking_price": "Consultando el precio…",
-  "reading_cash": "Consultando tu dinero…"
+  "reading_cash": "Consultando tu dinero…",
+  "sell_position": "Vender"
 }
