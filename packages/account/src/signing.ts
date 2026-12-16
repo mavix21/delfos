@@ -65,9 +65,14 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
 
     yield* verifyRelease(release);
     yield* verifyOwnerRule(release, deriveAccount(release, owner));
-    yield* verifyMarket(release, order.market);
-
+    const cutoff = yield* verifyMarket(release, order.market);
     const { intent, fee } = yield* quoteTrade(release, order);
+
+    yield* requireUnexpired(intent);
+
+    if (intent.expiresAt > cutoff) {
+      return yield* new TradeRejected({ reason: "quote" });
+    }
 
     const recorded = yield* ledger.record(
       release.sponsor,

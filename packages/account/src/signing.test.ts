@@ -36,6 +36,8 @@ const MARKET_CODE =
 
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+const FACTORY = "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
+
 const RP_ID = "sign.delfos.example";
 
 const NOW = 1_800_000_000n;
@@ -111,6 +113,10 @@ const struct = (fields: Array<[string, xdr.ScVal]>) =>
 
 const u128 = (value: string) => nativeToScVal(BigInt(value), { type: "u128" });
 
+const u64 = (value: bigint) => nativeToScVal(value, { type: "u64" });
+
+const i128 = (value: string) => nativeToScVal(BigInt(value), { type: "i128" });
+
 const vec = (...values: Array<xdr.ScVal>) => xdr.ScVal.scvVec(values);
 
 const rule = struct([
@@ -135,9 +141,9 @@ const rule = struct([
   ["valid_until", xdr.ScVal.scvVoid()],
 ]);
 
-const quoted = (output: [string, string], fee: string) =>
+const quoted = (output: [string, string], fee: string, expiresAt = NOW + 30n) =>
   struct([
-    ["expires_at", xdr.ScVal.scvU64(NOW + 30n)],
+    ["expires_at", u64(expiresAt)],
     ["fee", u128(fee)],
     [output[0], u128(output[1])],
   ]);
@@ -211,7 +217,8 @@ const world = (): FakeRpc => ({
   views: new Map<string, xdr.ScVal>([
     ["get_context_rules_count", xdr.ScVal.scvU32(1)],
     ["get_context_rule", rule],
-    ["is_market", xdr.ScVal.scvBool(true)],
+    [`${FACTORY}.is_market`, xdr.ScVal.scvBool(true)],
+    ["config", struct([["cutoff", u64(NOW + 300n)]])],
     [
       "quote_buy",
       quoted(
@@ -265,13 +272,13 @@ const recordedInstead = (
 const refusals: ReadonlyArray<{
   readonly name: string;
   readonly arrange: () => void;
-  readonly tag: "TradeRejected" | "AccountRejected" | "SchemaError";
-  readonly reason: TradeFault | "rule" | undefined;
+  readonly tag: "TradeRejected" | "AccountRejected";
+  readonly reason: TradeFault | "rule";
 }> = [
   {
     name: "the factory does not list the market",
     arrange: () => {
-      chain.views.set("is_market", xdr.ScVal.scvBool(false));
+      chain.views.set(`${FACTORY}.is_market`, xdr.ScVal.scvBool(false));
     },
     tag: "TradeRejected",
     reason: "market",
@@ -285,12 +292,28 @@ const refusals: ReadonlyArray<{
     reason: "market",
   },
   {
+    name: "the quote has already expired",
+    arrange: () => {
+      chain.closeTime = NOW + 30n;
+    },
+    tag: "TradeRejected",
+    reason: "quote",
+  },
+  {
+    name: "the quote outlives the market",
+    arrange: () => {
+      chain.views.set("config", struct([["cutoff", u64(NOW + 29n)]]));
+    },
+    tag: "TradeRejected",
+    reason: "quote",
+  },
+  {
     name: "the quote gives nothing back",
     arrange: () => {
       chain.views.set("quote_buy", quoted(["shares_out", "0"], "0"));
     },
-    tag: "SchemaError",
-    reason: undefined,
+    tag: "TradeRejected",
+    reason: "quote",
   },
   {
     name: "the market quotes nothing",
@@ -320,7 +343,7 @@ const refusals: ReadonlyArray<{
       recordedInstead(({ contract, method, args }) => [
         authorized(
           invocation(contract, method, args, [
-            payment(args[0], contract, u128("20000001")),
+            payment(args[0], contract, i128("20000001")),
           ]),
         ),
       ]),
@@ -348,7 +371,7 @@ const refusals: ReadonlyArray<{
           marketCall({
             contract,
             method,
-            args: args.with(3, u128("1")),
+            args: args.with(3, i128("1")),
           }),
         ),
       ]),
@@ -393,15 +416,11 @@ const refusals: ReadonlyArray<{
     tag: "TradeRejected",
     reason: "authorization",
   },
-  {
-    name: "the creation history disappears before connecting",
-    arrange: () => {
-      chain.creationReads = 1;
-    },
-    tag: "TradeRejected",
-    reason: "connection",
-  },
 ];
+
+const unwantedPrompt = () => {
+  throw new Error("The passkey must not be asked");
+};
 
 const lapses: ReadonlyArray<{
   readonly name: string;
@@ -411,6 +430,7 @@ const lapses: ReadonlyArray<{
 }> = [
   {
     name: "the quote expires before the customer confirms",
+    duringPrompt: unwantedPrompt,
     beforeConfirm: () => {
       chain.closeTime = NOW + 30n;
     },
@@ -480,9 +500,11 @@ describe("owner-signed trades", () => {
     "never offers a confirmation when $name",
     ({ arrange, tag, reason }) =>
       Effect.gen(function* () {
+        const { prepare } = yield* trader();
+
         arrange();
 
-        const refusal = yield* Effect.flip(prepared());
+        const refusal = yield* Effect.flip(prepare(order));
 
         assert.deepInclude(refusal, { _tag: tag });
         assert.strictEqual(
@@ -507,6 +529,16 @@ describe("owner-signed trades", () => {
       }).pipe(Effect.provide(Ledger.testnet)),
   );
 
+  it.effect("never connects when the creation history disappears", () =>
+    Effect.gen(function* () {
+      chain.creationReads = 1;
+
+      const refusal = yield* Effect.flip(trader());
+
+      assert.deepInclude(refusal, { reason: "connection" });
+    }).pipe(Effect.provide(Ledger.testnet)),
+  );
+
   it.effect("refuses evidence that names another account", () =>
     Effect.gen(function* () {
       const refusal = yield* Effect.flip(
@@ -523,9 +555,11 @@ describe("owner-signed trades", () => {
 
   it.effect("uses a confirmation only once", () =>
     Effect.gen(function* () {
-      const offer = yield* prepared();
+      let prompt = () => {};
+      const offer = yield* prepared(passkey.passkeys(() => prompt()));
 
       yield* offer.confirm;
+      prompt = unwantedPrompt;
 
       const refusal = yield* Effect.flip(offer.confirm);
 
@@ -535,7 +569,7 @@ describe("owner-signed trades", () => {
 
   it.effect("drops the earlier confirmation when the order changes", () =>
     Effect.gen(function* () {
-      const { prepare } = yield* trader();
+      const { prepare } = yield* trader(passkey.passkeys(unwantedPrompt));
       const earlier = yield* prepare(order);
 
       yield* prepare({ ...order, outcome: "No" });

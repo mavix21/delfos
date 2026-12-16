@@ -166,7 +166,11 @@ function simulation(chain: FakeRpc, envelope: string, recording: boolean) {
   };
 
   const auth = recording ? chain.record(call) : [];
-  const value = recording ? xdr.ScVal.scvVoid() : chain.views.get(call.method);
+
+  const value = recording
+    ? xdr.ScVal.scvVoid()
+    : (chain.views.get(`${call.contract}.${call.method}`) ??
+      chain.views.get(call.method));
 
   if (!value || (recording && auth.length === 0)) {
     return { error: "HostError", latestLedger: chain.sequence };
