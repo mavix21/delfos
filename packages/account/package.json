@@ -5,9 +5,11 @@
   "type": "module",
   "exports": {
     "./creation": "./src/creation.ts",
+    "./dollars": "./src/dollars.ts",
     "./errors": "./src/errors.ts",
     "./ledger": "./src/ledger.ts",
     "./release": "./src/release.ts",
+    "./round": "./src/round.ts",
     "./signing": "./src/signing.ts",
     "./trade": "./src/trade.ts"
   },
