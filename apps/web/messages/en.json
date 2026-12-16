@@ -88,7 +88,7 @@
   "give_up": "Payout to sell",
   "full": "All",
   "less_than_cent": "Less than one cent",
-  "invalid_amount": "Enter at least $0.01 with up to 2 decimal places.",
+  "invalid_amount": "Enter at least $0.01 in whole cents.",
   "get_price": "Check price",
   "review_again": "Get a new price",
   "edit_pick": "Edit",

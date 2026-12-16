@@ -4,9 +4,9 @@ import { Button } from "@delfos/ui/components/button";
 import { CurrencyField } from "@delfos/ui/components/fields";
 import { InlineTabs } from "@delfos/ui/components/tabs";
 import { Segments } from "@delfos/ui/components/segments";
-import { Card } from "@delfos/ui/components/surface";
+import { ActionCard } from "@delfos/ui/components/surface";
 import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { m } from "../paraglide/messages.js";
 import type { Failure, Offer, Session } from "./offer";
 
@@ -36,6 +36,7 @@ type PanelProps = {
   now: bigint;
   closed: boolean;
   onClosed: () => void;
+  roundAction: ReactNode;
 };
 
 const outcomeLabels = { Yes: m.yes, No: m.no };
@@ -47,7 +48,9 @@ function dollars(amount: bigint, rounding: "up" | "down" = "down") {
 }
 
 function enteredDollars(value: string) {
-  return /(?:\.|,)\d{3}/.test(value) ? null : parseDollars(value);
+  const amount = parseDollars(value.replace(/([.,]\d{2})0+$/, "$1"));
+
+  return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
 async function loadAccount(
@@ -73,9 +76,17 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
   const { amount, action, minOut, outcome } = offer.intent;
   const label = outcomeLabels[outcome]();
   const buy = action === "buy";
+  const summary = useRef<HTMLDListElement>(null);
+
+  useEffect(() => {
+    summary.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   return (
-    <dl className="grid gap-3 tabular-nums wrap-anywhere">
+    <dl
+      ref={summary}
+      className="grid scroll-mt-10 gap-5 tabular-nums wrap-anywhere nav:gap-6"
+    >
       <div className="flex justify-between gap-2">
         <dt>{buy ? m.buy() : m.sell_position()}</dt>
         <dd>{label}</dd>
@@ -88,7 +99,7 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
         <dt>{m.included_fee()}</dt>
         <dd>{dollars(offer.fee, "up")}</dd>
       </div>
-      <div className="grid gap-1 border-t border-hairline pt-4">
+      <div className="grid gap-2 border-t border-hairline pt-6">
         <dt>{buy ? m.if_wins({ outcome: label }) : m.net_sale()}</dt>
         <dd className="text-headline">{dollars(minOut)}</dd>
       </div>
@@ -102,7 +113,14 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
   );
 }
 
-export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
+export function TradePanel({
+  market,
+  end,
+  now,
+  closed,
+  onClosed,
+  roundAction,
+}: PanelProps) {
   const [action, setAction] = useState<TradeOrder["action"]>("buy");
   const [outcome, setOutcome] = useState<TradeOrder["outcome"]>("Yes");
   const [input, setInput] = useState<string | null>("2");
@@ -130,6 +148,11 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
   const amount = full ?? enteredDollars(value);
 
   const invalid = value !== "" && amount === null;
+  const feedback = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   useEffect(() => {
     if (!market) return;
@@ -227,39 +250,90 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
           })
         : m.sell_for({ amount: dollars(intent.minOut) });
 
+    const expired = expires <= 0n;
+    const pending = !signed && !closed && !busy;
+
     return (
-      <Card>
-        <Summary offer={offer} held={held} />
-        <div role="status" className="grid gap-3 empty:hidden">
-          {signed ? null : busy ? (
-            <p>{m.waiting_device()}</p>
-          ) : closed ? null : expires <= 0n ? (
-            <Button onClick={() => void review()}>{m.review_again()}</Button>
-          ) : (
-            <>
-              <p className="text-caption text-secondary tabular-nums">
-                {m.expires({ time: expires + " s" })}
-              </p>
+      <ActionCard
+        actions={
+          <>
+            <Button
+              disabled={busy}
+              tone="outline"
+              className="min-h-14 grow"
+              onClick={edit}
+            >
+              {signed ? m.done() : m.edit_pick()}
+            </Button>
+            {!busy && closed && roundAction}
+            {pending && expired && (
+              <Button className="min-h-14 grow" onClick={() => void review()}>
+                {m.review_again()}
+              </Button>
+            )}
+            {pending && !expired && (
               <Button
                 disabled={!offer.confirm}
-                className="wrap-anywhere disabled:opacity-50"
+                className="min-h-14 grow wrap-anywhere disabled:opacity-50"
                 onClick={() => void sign()}
               >
-                <Fingerprint />
+                <Fingerprint className="max-compact:hidden" />
                 {actionLabel}
               </Button>
-            </>
-          )}
+            )}
+          </>
+        }
+      >
+        <Summary offer={offer} held={held} />
+        <div
+          role="status"
+          className="text-caption text-secondary tabular-nums empty:hidden"
+        >
+          {busy
+            ? m.waiting_device()
+            : pending && !expired
+              ? m.expires({ time: expires + " s" })
+              : null}
         </div>
-        <Button disabled={busy} tone="outline" onClick={edit}>
-          {signed ? m.done() : m.edit_pick()}
-        </Button>
-      </Card>
+      </ActionCard>
     );
   }
 
   return (
-    <Card>
+    <ActionCard
+      actions={
+        roundAction ??
+        (unavailable ? (
+          <Button
+            className="min-h-14 flex-1"
+            onClick={() => {
+              setUnavailable(null);
+              setRetry((count) => count + 1);
+            }}
+          >
+            {m.check_round()}
+          </Button>
+        ) : (
+          <Button
+            disabled={
+              !market ||
+              closed ||
+              busy ||
+              amount === null ||
+              account === undefined
+            }
+            className="min-h-14 flex-1 disabled:opacity-50"
+            onClick={() => void review()}
+          >
+            {busy
+              ? m.checking_price()
+              : market && account === undefined
+                ? m.reading_cash()
+                : m.get_price()}
+          </Button>
+        ))
+      }
+    >
       <InlineTabs
         disabled={busy}
         label={m.trade()}
@@ -274,7 +348,11 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
           setInput(next === "buy" ? "2" : null);
         }}
       >
-        <fieldset inert={busy} disabled={busy} className="grid min-w-0 gap-4">
+        <fieldset
+          inert={busy}
+          disabled={busy}
+          className="grid min-w-0 gap-6 pt-2 nav:gap-8"
+        >
           <Segments
             variant="choice"
             label={m.outcome()}
@@ -348,15 +426,18 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
             )}
           </div>
           {balances && (
-            <p>
-              {buy ? m.available() : m.payout()} ·{" "}
-              {dollars(buy ? balances.cash : balances[outcome])}
+            <p className="flex justify-between gap-2 text-caption text-secondary tabular-nums nav:border-t nav:border-hairline nav:pt-5">
+              {buy ? m.available() : m.payout()}
+              <span>{dollars(buy ? balances.cash : balances[outcome])}</span>
             </p>
           )}
         </fieldset>
         <div
           role="status"
-          className={busy ? "sr-only" : "text-caption empty:sr-only"}
+          ref={feedback}
+          className={
+            busy ? "sr-only" : "text-caption empty:sr-only max-nav:scroll-mb-32"
+          }
         >
           {busy
             ? m.checking_price()
@@ -368,38 +449,10 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
                   ? messages[error]()
                   : null}
         </div>
-        {unavailable && !closed ? (
-          <>
-            <p role="alert">{messages[unavailable]()}</p>
-            <Button
-              onClick={() => {
-                setUnavailable(null);
-                setRetry((count) => count + 1);
-              }}
-            >
-              {m.check_round()}
-            </Button>
-          </>
-        ) : (
-          <Button
-            disabled={
-              !market ||
-              closed ||
-              busy ||
-              amount === null ||
-              account === undefined
-            }
-            className="min-h-14 disabled:opacity-50"
-            onClick={() => void review()}
-          >
-            {busy
-              ? m.checking_price()
-              : market && account === undefined
-                ? m.reading_cash()
-                : m.get_price()}
-          </Button>
+        {unavailable && !closed && (
+          <p role="alert">{messages[unavailable]()}</p>
         )}
       </InlineTabs>
-    </Card>
+    </ActionCard>
   );
 }
