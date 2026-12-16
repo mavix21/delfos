@@ -139,7 +139,7 @@ test("cancellation preserves the order and each fresh confirmation uses one pass
   await page.getByRole("radio", { name: "No", exact: true }).click();
   await expect(amount).toHaveValue("");
   await page.getByRole("radio", { name: "Yes", exact: true }).click();
-  await amount.fill("1,21");
+  await amount.fill("1,21000");
   await price.click();
   await expect(page.getByRole("definition").last()).toHaveText("$1.79");
   expect(saleAmount()).toBe(12_100_000n);
@@ -154,9 +154,22 @@ test("cancellation preserves the order and each fresh confirmation uses one pass
 });
 
 test("a guest can review a price without signing", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
   const { attempts } = await openRound(page, true);
-  await page.getByRole("button", { name: "Check price" }).click();
-  await expect(page.getByRole("definition").last()).toHaveText("$3.92");
+  const amount = page.getByRole("textbox");
+  const price = page.getByRole("button", { name: "Check price" });
+  await expect(price).toBeInViewport({ ratio: 1 });
+  await amount.fill("2.001");
+  await expect(price).toBeDisabled();
+  await amount.fill("2.000");
+  await expect(price).toBeEnabled();
+  await price.click();
+  const payout = page.getByRole("definition").last();
+  await expect(payout).toHaveText("$3.92");
+  await expect(payout).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Edit" })).toBeInViewport({
+    ratio: 1,
+  });
   await expect(
     page.getByRole("button", { name: /Buy Yes for/ }),
   ).toBeDisabled();

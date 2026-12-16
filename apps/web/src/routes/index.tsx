@@ -21,7 +21,7 @@ function Header() {
   const spanish = getLocale() === "es";
 
   return (
-    <header className="flex h-16 items-center gap-1 mobile:h-24 mobile:gap-3">
+    <header className="flex h-18 items-center gap-1 mobile:h-26 mobile:gap-3">
       <img
         src="/polaris.svg"
         width="36"
@@ -140,10 +140,10 @@ function Market() {
           : m.finding();
 
   return (
-    <div className="mx-auto max-w-page px-4 pb-8 font-body text-body text-primary antialiased mobile:px-8">
+    <div className="mx-auto flex min-h-dvh max-w-page flex-col px-4 font-body text-body text-primary antialiased nav:px-8 nav:pb-10">
       <Header />
-      <main className="grid grid-cols-1 items-start gap-4 nav:grid-cols-12 nav:gap-6">
-        <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 mobile:gap-6 text-on-hero mobile:min-h-80 mobile:p-8 nav:col-span-7 nav:self-stretch">
+      <main className="flex flex-1 flex-col gap-6 nav:grid nav:flex-none nav:grid-cols-12 nav:items-start nav:gap-8 wide:gap-10">
+        <section className="relative isolate flex min-h-64 flex-col justify-between gap-5 overflow-hidden rounded-xl bg-hero-surface p-5 text-on-hero mobile:min-h-80 mobile:gap-8 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
           <img
             src={panorama}
             alt=""
@@ -159,8 +159,8 @@ function Market() {
             {m.btc_question()}
           </h1>
           {market && round && !closed ? (
-            <div className="flex w-fit flex-wrap gap-6 rounded-md bg-hero-surface py-2 pr-4">
-              <div className="grid gap-1">
+            <div className="flex w-fit flex-wrap gap-x-8 gap-y-3 rounded-md bg-hero-surface pr-2 mobile:gap-x-12">
+              <div className="grid gap-1.5">
                 <span className="text-caption">{m.starting_price()}</span>
                 <span className="text-subtitle">
                   {new Intl.NumberFormat(
@@ -169,7 +169,7 @@ function Market() {
                   ).format(Number(round.opening) / 1e14)}
                 </span>
               </div>
-              <div className="grid gap-1">
+              <div className="grid gap-1.5">
                 <span className="text-caption">{m.time_left()}</span>
                 <span className="text-subtitle tabular-nums">
                   {countdown(end - now)}
@@ -177,19 +177,22 @@ function Market() {
               </div>
             </div>
           ) : (
-            <div className="grid justify-items-start gap-2">
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-md bg-hero-surface/95 py-1 pr-2 text-button"
-              >
-                <Clock3 className="shrink-0" size={18} />
-                {status}
-              </div>
-              {response && (
+            <div
+              role="status"
+              className="flex w-fit items-center gap-2 rounded-md bg-hero-surface/95 py-1 pr-2 text-button"
+            >
+              <Clock3 className="shrink-0" size={18} />
+              {status}
+            </div>
+          )}
+        </section>
+        <div className="contents nav:col-span-5 nav:block">
+          <TradePanel
+            key={roundKey}
+            roundAction={
+              response && (!market || closed) ? (
                 <Button
-                  tone="plain"
-                  size="small"
-                  className="bg-on-hero/10"
+                  className="min-h-14 grow"
                   disabled={loading}
                   onClick={() => {
                     if (closed) {
@@ -207,13 +210,8 @@ function Market() {
                   />
                   {closed ? m.next_round() : m.check_round()}
                 </Button>
-              )}
-            </div>
-          )}
-        </section>
-        <div className="nav:col-span-5">
-          <TradePanel
-            key={roundKey}
+              ) : null
+            }
             market={market}
             closed={closed}
             onClosed={() => setConfirmedClosed(true)}
