@@ -211,7 +211,7 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
     return (
       <Card>
         <Summary offer={offer} held={held} />
-        <div role="status" className="grid gap-3">
+        <div role="status" className="grid gap-3 empty:hidden">
           {signed ? (
             <p>{m.signed_only()}</p>
           ) : busy ? (
@@ -243,20 +243,21 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
 
   return (
     <Card>
-      <fieldset inert={busy} disabled={busy} className="min-w-0">
-        <InlineTabs
-          label={m.trade()}
-          value={action}
-          options={[
-            { value: "buy", label: m.buy() },
-            { value: "sell", label: m.sell_position() },
-          ]}
-          onChange={(next) => {
-            edit();
-            setAction(next);
-            setInput(next === "buy" ? "2" : null);
-          }}
-        >
+      <InlineTabs
+        disabled={busy}
+        label={m.trade()}
+        value={action}
+        options={[
+          { value: "buy", label: m.buy() },
+          { value: "sell", label: m.sell_position() },
+        ]}
+        onChange={(next) => {
+          edit();
+          setAction(next);
+          setInput(next === "buy" ? "2" : null);
+        }}
+      >
+        <fieldset inert={busy} disabled={busy} className="grid min-w-0 gap-4">
           <Segments
             variant="choice"
             label={m.outcome()}
@@ -332,48 +333,53 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
               {dollars(buy ? balances.cash : balances[outcome])}
             </p>
           )}
-          <div role="status" className="text-caption empty:hidden">
-            {closed
+        </fieldset>
+        <div
+          role="status"
+          className={busy ? "sr-only" : "text-caption empty:sr-only"}
+        >
+          {busy
+            ? m.checking_price()
+            : closed
               ? null
               : invalid
                 ? m.invalid_amount()
                 : error
                   ? messages[error]()
                   : null}
-          </div>
-          {unavailable && !closed ? (
-            <>
-              <p role="alert">{messages[unavailable]()}</p>
-              <Button
-                onClick={() => {
-                  setUnavailable(null);
-                  setRetry((count) => count + 1);
-                }}
-              >
-                {m.check_round()}
-              </Button>
-            </>
-          ) : (
+        </div>
+        {unavailable && !closed ? (
+          <>
+            <p role="alert">{messages[unavailable]()}</p>
             <Button
-              disabled={
-                !market ||
-                closed ||
-                busy ||
-                amount === null ||
-                account === undefined
-              }
-              className="min-h-14 disabled:opacity-50"
-              onClick={() => void review()}
+              onClick={() => {
+                setUnavailable(null);
+                setRetry((count) => count + 1);
+              }}
             >
-              {busy
-                ? m.checking_price()
-                : market && account === undefined
-                  ? m.reading_cash()
-                  : m.get_price()}
+              {m.check_round()}
             </Button>
-          )}
-        </InlineTabs>
-      </fieldset>
+          </>
+        ) : (
+          <Button
+            disabled={
+              !market ||
+              closed ||
+              busy ||
+              amount === null ||
+              account === undefined
+            }
+            className="min-h-14 disabled:opacity-50"
+            onClick={() => void review()}
+          >
+            {busy
+              ? m.checking_price()
+              : market && account === undefined
+                ? m.reading_cash()
+                : m.get_price()}
+          </Button>
+        )}
+      </InlineTabs>
     </Card>
   );
 }
