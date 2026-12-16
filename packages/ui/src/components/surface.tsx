@@ -15,25 +15,6 @@ export function Card({
   );
 }
 
-export function ActionCard({
-  children,
-  actions,
-}: {
-  children: ReactNode;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="contents nav:grid nav:grid-cols-1 nav:gap-8 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
-      <div className="grid grid-cols-1 gap-6 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
-        {children}
-      </div>
-      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
-        {actions}
-      </div>
-    </div>
-  );
-}
-
 const tones = {
   neutral: "bg-elevated",
   gain: "bg-gain-fill text-gain-text",
