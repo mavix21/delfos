@@ -1,12 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Address, Operation, xdr } from "@stellar/stellar-sdk";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { fakeFetch, type Landed } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
-import { SubmissionConfig, type SubmissionRequest } from "./submission.ts";
+import { Ledger } from "./ledger.ts";
+import { Submission, type SubmissionRequest } from "./submission.ts";
 import {
   RESOURCE_FEE,
   SEQUENCE,
@@ -17,7 +18,7 @@ import {
   footprint,
   read,
   ready,
-  resolve,
+  reconcile,
   send,
   submission,
   submissionWorld,
@@ -304,6 +305,16 @@ const refusals: ReadonlyArray<{
     reason: "quote",
   },
   {
+    name: "the call asks for a second authority",
+    arrange: () => {
+      const { record } = chain;
+
+      chain.record = (call) => [...record(call), ...record(call)];
+    },
+    tag: "SubmissionRejected",
+    reason: "authorization",
+  },
+  {
     name: "the simulation fails",
     arrange: () => {
       chain.simulated = () => ({ error: "HostError" });
@@ -353,15 +364,23 @@ describe("transaction submission", () => {
       Effect.gen(function* () {
         arrange();
 
-        const proposal = yield* assemble(request);
+        const assembled = yield* assemble(request);
 
+        const simulated = read(chain.enforced.at(-1) ?? "").operation;
+
+        assert(simulated.type === "invokeHostFunction");
+        assert.strictEqual(simulated.func.toXdr("base64"), func);
+        assert.deepStrictEqual(
+          simulated.auth?.map((entry) => entry.toXdr("base64")),
+          [auth],
+        );
         assert.deepStrictEqual(
           {
-            tag: proposal._tag,
-            payer: proposal.payer,
-            proposed: proposal.fee,
-            validUntil: proposal.validUntil,
-            ...invoked(proposal.transaction),
+            tag: assembled._tag,
+            payer: assembled.payer,
+            proposed: assembled.fee,
+            validUntil: assembled.validUntil,
+            ...invoked(assembled.transaction),
           },
           {
             tag: "Operation",
@@ -446,7 +465,7 @@ describe("transaction submission", () => {
         yield* send(first.transaction);
         land(chain.landed, first.transaction, "FAILED");
 
-        const outcome = yield* resolve(first.transaction);
+        const outcome = yield* reconcile(first.transaction);
         chain.simulated = () => ready(footprint(0, "3"));
 
         const second = yield* assemble(trade("buy"), SEQUENCE + 1n);
@@ -472,13 +491,10 @@ describe("transaction submission", () => {
   it.effect("refuses one key for both payers", () =>
     Effect.gen(function* () {
       const refusal = yield* Effect.flip(
-        Schema.decodeEffect(SubmissionConfig)({
-          release,
-          treasury: release.sponsor,
-        }),
+        Submission.make({ release, treasury: release.sponsor }),
       );
 
       assert.strictEqual(refusal._tag, "SchemaError");
-    }),
+    }).pipe(Effect.provide(Ledger.testnet)),
   );
 });

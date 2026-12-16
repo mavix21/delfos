@@ -211,6 +211,7 @@ export function testTrader(owner: Passkey) {
     simulated: () => ({ error: "HostError" }),
     submit: () => ({ status: "PENDING" }),
     sent: [],
+    enforced: [],
     landed: new Map(),
     history: new Map(),
     views: new Map<string, xdr.ScVal>([

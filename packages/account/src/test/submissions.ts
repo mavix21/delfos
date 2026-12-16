@@ -115,8 +115,8 @@ export const assemble = (
 export const send = (envelope: string) =>
   Submission.pipe(Effect.flatMap((service) => service.send(envelope)));
 
-export const resolve = (envelope: string) =>
-  Submission.pipe(Effect.flatMap((service) => service.resolve(envelope)));
+export const reconcile = (envelope: string) =>
+  Submission.pipe(Effect.flatMap((service) => service.reconcile(envelope)));
 
 export const read = (envelope: string) => {
   const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
@@ -126,12 +126,13 @@ export const read = (envelope: string) => {
   const body = transaction.toEnvelope();
 
   assert(body.type === "envelopeTypeTx" && operation);
-  assert(body.value.tx.ext.type === "sorobanData");
+  const { ext } = body.value.tx;
 
   return {
     transaction,
     operation,
-    data: body.value.tx.ext.value.toXdr("base64"),
+    data:
+      ext.type === "sorobanData" ? ext.value.toXdr("base64") : "no footprint",
   };
 };
 

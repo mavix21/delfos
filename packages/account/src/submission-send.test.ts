@@ -4,11 +4,11 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { fakeFetch, type Landed } from "./fake-rpc.ts";
-import { Submitted } from "./submission.ts";
+import { SubmissionStatus } from "./submission.ts";
 import {
   assemble,
   read,
-  resolve,
+  reconcile,
   send,
   submission,
   submissionWorld,
@@ -51,33 +51,34 @@ const lostAcknowledgement = () => {
 const sends: ReadonlyArray<{
   readonly name: string;
   readonly arrange: (envelope: string) => void;
-  readonly expected: (hash: string) => Submitted;
+  readonly expected: (hash: string) => SubmissionStatus;
 }> = [
   {
     name: "the network queues it",
     arrange: () => {},
-    expected: (hash) => Submitted.Pending({ hash }),
+    expected: (hash) => SubmissionStatus.Pending({ hash }),
   },
   {
     name: "the network already holds it",
     arrange: () => {
       chain.submit = () => ({ status: "DUPLICATE" });
     },
-    expected: (hash) => Submitted.Duplicate({ hash }),
+    expected: (hash) => SubmissionStatus.Duplicate({ hash }),
   },
   {
     name: "the network asks to retry later",
     arrange: () => {
       chain.submit = () => ({ status: "TRY_AGAIN_LATER" });
     },
-    expected: (hash) => Submitted.Uncertain({ hash }),
+    expected: (hash) => SubmissionStatus.Uncertain({ hash }),
   },
   {
     name: "the network rejects a still valid envelope",
     arrange: () => {
       chain.submit = () => ({ status: "ERROR", errorResultXdr: badSequence });
     },
-    expected: (hash) => Submitted.Uncertain({ hash, rejection: "txBadSeq" }),
+    expected: (hash) =>
+      SubmissionStatus.Uncertain({ hash, rejection: "txBadSeq" }),
   },
   {
     name: "a resend is rejected after the first send landed",
@@ -85,14 +86,14 @@ const sends: ReadonlyArray<{
       chain.submit = () => ({ status: "ERROR", errorResultXdr: badSequence });
       land(chain.landed, envelope);
     },
-    expected: (hash) => Submitted.Succeeded({ hash, ledger: 900 }),
+    expected: (hash) => SubmissionStatus.Succeeded({ hash, ledger: 900 }),
   },
   {
     name: "the acknowledgement is lost",
     arrange: () => {
       chain.submit = lostAcknowledgement;
     },
-    expected: (hash) => Submitted.Uncertain({ hash }),
+    expected: (hash) => SubmissionStatus.Uncertain({ hash }),
   },
   {
     name: "the acknowledgement is lost but the hash landed",
@@ -100,14 +101,14 @@ const sends: ReadonlyArray<{
       chain.submit = lostAcknowledgement;
       land(chain.landed, envelope);
     },
-    expected: (hash) => Submitted.Succeeded({ hash, ledger: 900 }),
+    expected: (hash) => SubmissionStatus.Succeeded({ hash, ledger: 900 }),
   },
 ];
 
 const resolutions: ReadonlyArray<{
   readonly name: string;
   readonly arrange: (envelope: string) => void;
-  readonly expected: Submitted["_tag"];
+  readonly expected: SubmissionStatus["_tag"];
 }> = [
   {
     name: "the ledger applied it",
@@ -152,7 +153,7 @@ const resolutions: ReadonlyArray<{
   },
 ];
 
-describe("sending and resolving", () => {
+describe("sending and reconciling", () => {
   it.effect.each(sends)(
     "sends the exact envelope when $name",
     ({ arrange, expected }) =>
@@ -169,14 +170,14 @@ describe("sending and resolving", () => {
   );
 
   it.effect.each(resolutions)(
-    "resolves a send by its hash when $name",
+    "reconciles a send by its hash when $name",
     ({ arrange, expected }) =>
       Effect.gen(function* () {
         const { transaction } = yield* assemble(trade("buy"));
 
         arrange(transaction);
 
-        const outcome = yield* resolve(transaction);
+        const outcome = yield* reconcile(transaction);
 
         assert.strictEqual(outcome._tag, expected);
         assert.strictEqual(outcome.hash, hashOf(transaction));

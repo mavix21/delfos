@@ -44,6 +44,7 @@ export interface FakeRpc {
   simulated: () => Simulated;
   submit: () => Acknowledgement;
   readonly sent: Array<string>;
+  readonly enforced: Array<string>;
   readonly landed: Map<string, Landed>;
   readonly history: Map<string, Landed>;
 }
@@ -130,13 +131,17 @@ function answer(
         entries: (params?.keys ?? []).map((key) => ledgerEntry(chain, key)),
       };
     default:
-      return params?.authMode === "enforce"
-        ? { latestLedger: chain.sequence, ...chain.simulated() }
-        : simulation(
-            chain,
-            params?.transaction ?? "",
-            params?.authMode === "record",
-          );
+      if (params?.authMode === "enforce") {
+        chain.enforced.push(params.transaction ?? "");
+
+        return { latestLedger: chain.sequence, ...chain.simulated() };
+      }
+
+      return simulation(
+        chain,
+        params?.transaction ?? "",
+        params?.authMode === "record",
+      );
   }
 }
 
