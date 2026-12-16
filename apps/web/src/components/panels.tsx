@@ -1,5 +1,6 @@
 import { Button } from "@delfos/ui/components/button";
 import { AmountField, dollars } from "./amount-field";
+import { InlineTabs } from "@delfos/ui/components/tabs";
 import { Segments } from "@delfos/ui/components/segments";
 import { NumberDisplay } from "@delfos/ui/components/surface";
 import { ArrowDownRight, ArrowUpRight, Landmark } from "lucide-react";
@@ -84,7 +85,7 @@ export function TradePanel({
       action={action}
       tone={outcome === "yes" ? "orange" : "lavender"}
     >
-      <Segments
+      <InlineTabs
         label={m.trade()}
         options={[
           { value: "buy", label: m.buy() },
@@ -92,44 +93,45 @@ export function TradePanel({
         ]}
         value={trade}
         onChange={setTrade}
-      />
-      <Segments
-        label={m.outcome()}
-        variant="choice"
-        options={[
-          {
-            value: "yes",
-            label: (
-              <>
-                {round && <ArrowUpRight size={20} />}
-                {labels.yes}
-                <span className="ml-auto">{yes}¢</span>
-              </>
-            ),
-          },
-          {
-            value: "no",
-            label: (
-              <>
-                {round && <ArrowDownRight size={20} />}
-                {labels.no}
-                <span className="ml-auto">{100 - yes}¢</span>
-              </>
-            ),
-          },
-        ]}
-        value={outcome}
-        onChange={setOutcome}
-      />
-      <AmountField
-        label={m.amount()}
-        value={amount}
-        onChange={setAmount}
-        presets={[5, 10, 25]}
-      />
-      <div className="flex justify-between border-t border-hairline pt-3 text-caption text-secondary tabular-nums">
-        <span>{m.available()}</span>$248.50
-      </div>
+      >
+        <Segments
+          label={m.outcome()}
+          variant="choice"
+          options={[
+            {
+              value: "yes",
+              label: (
+                <>
+                  {round && <ArrowUpRight size={20} />}
+                  {labels.yes}
+                  <span className="ml-auto">{yes}¢</span>
+                </>
+              ),
+            },
+            {
+              value: "no",
+              label: (
+                <>
+                  {round && <ArrowDownRight size={20} />}
+                  {labels.no}
+                  <span className="ml-auto">{100 - yes}¢</span>
+                </>
+              ),
+            },
+          ]}
+          value={outcome}
+          onChange={setOutcome}
+        />
+        <AmountField
+          label={m.amount()}
+          value={amount}
+          onChange={setAmount}
+          presets={[5, 10, 25]}
+        />
+        <div className="flex justify-between border-t border-hairline pt-3 text-caption text-secondary tabular-nums">
+          <span>{m.available()}</span>$248.50
+        </div>
+      </InlineTabs>
     </Review>
   );
 }

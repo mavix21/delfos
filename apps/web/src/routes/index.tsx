@@ -1,15 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@delfos/ui/components/button";
 import { Badge } from "@delfos/ui/components/surface";
-import {
-  ArrowUpRight,
-  ArrowDownRight,
-  Languages,
-  Moon,
-  Sun,
-  RefreshCw,
-  Clock3,
-} from "lucide-react";
+import { Languages, Moon, Sun, RefreshCw, Clock3 } from "lucide-react";
 import { useState, useEffect } from "react";
 import bitcoin from "../assets/bitcoin.svg";
 import panorama from "../assets/panorama.png";
@@ -72,29 +64,6 @@ function Header() {
         {dark ? <Sun size={20} /> : <Moon size={20} />}
       </Button>
     </header>
-  );
-}
-
-function Rules() {
-  return (
-    <section className="grid gap-4 px-2 py-4 mobile:px-6">
-      <h2 className="text-subtitle">{m.how_round()}</h2>
-      <div className="flex items-center gap-3">
-        <span className="rounded-full bg-market-up-soft p-2">
-          <ArrowUpRight size={20} />
-        </span>
-        {m.yes_rule()}
-      </div>
-      <div className="flex items-center gap-3">
-        <span className="rounded-full bg-market-down-soft p-2">
-          <ArrowDownRight size={20} />
-        </span>
-        {m.no_rule()}
-      </div>
-      <p className="text-caption text-secondary">
-        {m.risk_rule()} {m.exit_rule()}
-      </p>
-    </section>
   );
 }
 
@@ -174,7 +143,7 @@ function Market() {
     <div className="mx-auto max-w-page px-4 pb-8 font-body text-body text-primary antialiased mobile:px-8">
       <Header />
       <main className="grid grid-cols-1 items-start gap-4 nav:grid-cols-12 nav:gap-6">
-        <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 mobile:gap-6 text-on-hero mobile:min-h-80 mobile:p-8 nav:col-span-7">
+        <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 mobile:gap-6 text-on-hero mobile:min-h-80 mobile:p-8 nav:col-span-7 nav:self-stretch">
           <img
             src={panorama}
             alt=""
@@ -211,13 +180,10 @@ function Market() {
             <div className="grid justify-items-start gap-2">
               <div
                 role="status"
-                className="grid gap-1 rounded-md bg-hero-surface/95 py-1 pr-2 text-caption"
+                className="flex items-center gap-2 rounded-md bg-hero-surface/95 py-1 pr-2 text-button"
               >
-                <strong className="flex items-center gap-2 text-button">
-                  <Clock3 className="shrink-0" size={18} />
-                  {status}
-                </strong>
-                {round && !market && <p>{m.wait_round()}</p>}
+                <Clock3 className="shrink-0" size={18} />
+                {status}
               </div>
               {response && (
                 <Button
@@ -245,7 +211,7 @@ function Market() {
             </div>
           )}
         </section>
-        <div className="nav:col-span-5 nav:row-span-2">
+        <div className="nav:col-span-5">
           <TradePanel
             key={roundKey}
             market={market}
@@ -254,9 +220,6 @@ function Market() {
             end={end}
             now={now}
           />
-        </div>
-        <div className="nav:col-span-7">
-          <Rules />
         </div>
       </main>
     </div>

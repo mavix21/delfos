@@ -2,6 +2,7 @@ import { dollarAmount, parseDollars } from "@delfos/account/dollars";
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
 import { CurrencyField } from "@delfos/ui/components/fields";
+import { InlineTabs } from "@delfos/ui/components/tabs";
 import { Segments } from "@delfos/ui/components/segments";
 import { Card } from "@delfos/ui/components/surface";
 import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
@@ -70,7 +71,7 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
   return (
     <dl className="grid gap-3 tabular-nums wrap-anywhere">
       <div className="flex justify-between gap-2">
-        <dt>{m.outcome()}</dt>
+        <dt>{buy ? m.buy() : m.sell_position()}</dt>
         <dd>{label}</dd>
       </div>
       <div className="flex justify-between gap-2">
@@ -206,46 +207,30 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
   if (offer) {
     const { intent } = offer;
     const expires = intent.expiresAt - now;
-    const label = outcomeLabels[intent.outcome]();
-
-    const button = buy
-      ? m.buy_for({ outcome: label, amount: dollars(intent.amount) })
-      : m.sell_for({ amount: dollars(intent.minOut, "down") });
 
     return (
-      <Card title={m.review_trade()}>
-        <p>{m.btc_question()}</p>
+      <Card>
         <Summary offer={offer} held={held} />
         <div role="status" className="grid gap-3">
           {signed ? (
             <p>{m.signed_only()}</p>
           ) : busy ? (
             <p>{m.waiting_device()}</p>
-          ) : closed || expires <= 0n ? (
-            <>
-              <p>{closed ? m.closed_round() : m.price_error()}</p>
-              {!closed && (
-                <Button onClick={() => void review()}>
-                  {m.review_again()}
-                </Button>
-              )}
-            </>
+          ) : closed ? null : expires <= 0n ? (
+            <Button onClick={() => void review()}>{m.review_again()}</Button>
           ) : (
             <>
               <p className="text-caption text-secondary tabular-nums">
                 {m.expires({ time: expires + " s" })}
               </p>
-              {offer.confirm ? (
-                <>
-                  <p>{m.before_sign()}</p>
-                  <Button className="wrap-anywhere" onClick={() => void sign()}>
-                    <Fingerprint />
-                    {button}
-                  </Button>
-                </>
-              ) : (
-                <p>{m.price_only()}</p>
-              )}
+              <Button
+                disabled={!offer.confirm}
+                className="disabled:opacity-50"
+                onClick={() => void sign()}
+              >
+                <Fingerprint />
+                {offer.confirm ? m.sign_only() : m.sign_in_unavailable()}
+              </Button>
             </>
           )}
         </div>
@@ -258,8 +243,8 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
 
   return (
     <Card>
-      <fieldset inert={busy} disabled={busy} className="grid min-w-0 gap-4">
-        <Segments
+      <fieldset inert={busy} disabled={busy} className="min-w-0">
+        <InlineTabs
           label={m.trade()}
           value={action}
           options={[
@@ -271,131 +256,124 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
             setAction(next);
             setInput(next === "buy" ? "2" : null);
           }}
-        />
-        <Segments
-          variant="choice"
-          label={m.outcome()}
-          value={outcome}
-          options={[
-            {
-              value: "Yes",
-              label: (
-                <>
-                  <ArrowUpRight size={18} />
-                  {m.yes()}
-                </>
-              ),
-            },
-            {
-              value: "No",
-              label: (
-                <>
-                  <ArrowDownRight size={18} />
-                  {m.no()}
-                </>
-              ),
-            },
-          ]}
-          onChange={(next) => {
-            edit();
-            setOutcome(next);
+        >
+          <Segments
+            variant="choice"
+            label={m.outcome()}
+            value={outcome}
+            options={[
+              {
+                value: "Yes",
+                label: (
+                  <>
+                    <ArrowUpRight size={18} />
+                    {m.yes()}
+                  </>
+                ),
+              },
+              {
+                value: "No",
+                label: (
+                  <>
+                    <ArrowDownRight size={18} />
+                    {m.no()}
+                  </>
+                ),
+              },
+            ]}
+            onChange={(next) => {
+              edit();
+              setOutcome(next);
 
-            if (!buy) setInput(null);
-          }}
-        />
-        <CurrencyField
-          label={buy ? m.cost() : m.give_up()}
-          value={value}
-          invalid={invalid}
-          onChange={(next) => {
-            edit();
-            setInput(next);
-          }}
-        />
-        <div className="flex flex-wrap gap-2">
-          {["1", "2", "5", "10"].map((preset) => (
+              if (!buy) setInput(null);
+            }}
+          />
+          <CurrencyField
+            label={buy ? m.cost() : m.give_up()}
+            value={value}
+            invalid={invalid}
+            onChange={(next) => {
+              edit();
+              setInput(next);
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            {["1", "2", "5", "10"].map((preset) => (
+              <Button
+                key={preset}
+                className="flex-1"
+                size="small"
+                tone={value === preset ? "contrast" : "outline"}
+                aria-pressed={value === preset}
+                onClick={() => {
+                  edit();
+                  setInput(preset);
+                }}
+              >
+                ${preset}
+              </Button>
+            ))}
+            {!buy && held !== undefined && held > 0n && (
+              <Button
+                tone="outline"
+                size="small"
+                onClick={() => {
+                  edit();
+                  setInput(dollarAmount(held));
+                }}
+              >
+                {m.full()}
+              </Button>
+            )}
+          </div>
+          {balances && (
+            <p>
+              {buy ? m.available() : m.payout()} ·{" "}
+              {dollars(buy ? balances.cash : balances[outcome])}
+            </p>
+          )}
+          <div role="status" className="text-caption empty:hidden">
+            {closed
+              ? null
+              : invalid
+                ? m.invalid_amount()
+                : error
+                  ? messages[error]()
+                  : null}
+          </div>
+          {unavailable && !closed ? (
+            <>
+              <p role="alert">{messages[unavailable]()}</p>
+              <Button
+                onClick={() => {
+                  setUnavailable(null);
+                  setRetry((count) => count + 1);
+                }}
+              >
+                {m.check_round()}
+              </Button>
+            </>
+          ) : (
             <Button
-              key={preset}
-              className="flex-1"
-              size="small"
-              tone={value === preset ? "contrast" : "outline"}
-              aria-pressed={value === preset}
-              onClick={() => {
-                edit();
-                setInput(preset);
-              }}
+              disabled={
+                !market ||
+                closed ||
+                busy ||
+                amount === null ||
+                account === undefined
+              }
+              className="min-h-14 disabled:opacity-50"
+              onClick={() => void review()}
             >
-              ${preset}
-            </Button>
-          ))}
-          {!buy && held !== undefined && held > 0n && (
-            <Button
-              tone="outline"
-              size="small"
-              onClick={() => {
-                edit();
-                setInput(dollarAmount(held));
-              }}
-            >
-              {m.full()}
+              {busy
+                ? m.checking_price()
+                : market && account === undefined
+                  ? m.reading_cash()
+                  : m.get_price()}
             </Button>
           )}
-        </div>
-        {balances && (
-          <p>
-            {buy ? m.available() : m.payout()} ·{" "}
-            {dollars(buy ? balances.cash : balances[outcome])}
-          </p>
-        )}
-        {!buy && (
-          <p className="text-caption text-secondary">
-            {m.sell_help()} {!owner && m.guest_sale()}
-          </p>
-        )}
+        </InlineTabs>
       </fieldset>
-      <div role="status" className="text-caption empty:hidden">
-        {closed
-          ? m.closed_round()
-          : invalid
-            ? m.invalid_amount()
-            : error
-              ? messages[error]()
-              : null}
-      </div>
-      {unavailable && !closed ? (
-        <>
-          <p role="alert">{messages[unavailable]()}</p>
-          <Button
-            onClick={() => {
-              setUnavailable(null);
-              setRetry((count) => count + 1);
-            }}
-          >
-            {m.check_round()}
-          </Button>
-        </>
-      ) : (
-        <Button
-          disabled={
-            !market ||
-            closed ||
-            busy ||
-            amount === null ||
-            account === undefined
-          }
-          className="min-h-14 disabled:opacity-50"
-          onClick={() => void review()}
-        >
-          {busy
-            ? m.checking_price()
-            : market && account === undefined
-              ? m.reading_cash()
-              : m.get_price()}
-        </Button>
-      )}
-      {(!market || account === null) && (
-        <p className="text-caption text-secondary">{m.test_warning()}</p>
-      )}
     </Card>
   );
 }
