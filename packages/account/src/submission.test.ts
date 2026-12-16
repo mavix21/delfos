@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 import { afterEach, beforeEach, vi } from "vitest";
 
-import { fakeFetch, type Landed } from "./fake-rpc.ts";
+import { fakeFetch } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "./ledger.ts";
 import { Submission, type SubmissionRequest } from "./submission.ts";
@@ -18,8 +18,6 @@ import {
   footprint,
   read,
   ready,
-  reconcile,
-  send,
   submission,
   submissionWorld,
   trade,
@@ -217,8 +215,12 @@ const refusals: ReadonlyArray<{
   readonly name: string;
   readonly request?: typeof SubmissionRequest.Encoded;
   readonly arrange?: () => void;
-  readonly tag: "SubmissionRejected" | "TradeRejected" | "AccountRejected";
-  readonly reason: string;
+  readonly tag:
+    | "SubmissionRejected"
+    | "TradeRejected"
+    | "AccountRejected"
+    | "LedgerUnavailable";
+  readonly reason?: string;
 }> = [
   {
     name: "the minimum output changes after signing",
@@ -277,6 +279,14 @@ const refusals: ReadonlyArray<{
     reason: "authorization",
   },
   {
+    name: "the signature outlives the allowed window",
+    arrange: () => {
+      chain.sequence = 997;
+    },
+    tag: "SubmissionRejected",
+    reason: "authorization",
+  },
+  {
     name: "the quote has expired",
     arrange: () => {
       chain.closeTime = NOW + 30n;
@@ -323,6 +333,13 @@ const refusals: ReadonlyArray<{
     reason: "simulation",
   },
   {
+    name: "the simulation returns no footprint",
+    arrange: () => {
+      chain.simulated = () => ({ minResourceFee: "0" });
+    },
+    tag: "LedgerUnavailable",
+  },
+  {
     name: "the factory does not list the market",
     arrange: () => {
       chain.views.set(`${FACTORY}.is_market`, xdr.ScVal.scvBool(false));
@@ -345,17 +362,6 @@ const refusals: ReadonlyArray<{
     reason: "exists",
   },
 ];
-
-const hashOf = (envelope: string) =>
-  xdr.encodeBytes(read(envelope).transaction.hash(), "hex");
-
-const land = (
-  records: Map<string, Landed>,
-  envelope: string,
-  status: Landed["status"] = "SUCCESS",
-) => {
-  records.set(hashOf(envelope), { status, envelope });
-};
 
 describe("transaction submission", () => {
   it.effect.each(operations)(
@@ -460,31 +466,19 @@ describe("transaction submission", () => {
     "simulates again after a stale footprint and keeps the consent",
     () =>
       Effect.gen(function* () {
-        const first = yield* assemble(trade("buy"));
-
-        yield* send(first.transaction);
-        land(chain.landed, first.transaction, "FAILED");
-
-        const outcome = yield* reconcile(first.transaction);
+        yield* assemble(trade("buy"));
         chain.simulated = () => ready(footprint(0, "3"));
 
         const second = yield* assemble(trade("buy"), SEQUENCE + 1n);
-        chain.closeTime = NOW + 30n;
+        const { data, auth } = invoked(second.transaction);
 
-        const late = yield* Effect.flip(assemble(trade("buy"), SEQUENCE + 2n));
-
-        assert.strictEqual(outcome._tag, "Failed");
         assert.deepStrictEqual(
-          {
-            data: invoked(second.transaction).data,
-            auth: invoked(second.transaction).auth,
-          },
+          { data, auth },
           {
             data: footprint(0, "3"),
             auth: [fixture.trades.buy.authorization],
           },
         );
-        assert.deepInclude(late, { reason: "quote" });
       }).pipe(Effect.provide(submission)),
   );
 

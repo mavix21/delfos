@@ -1,5 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { xdr } from "@stellar/stellar-sdk";
+import {
+  Account,
+  BASE_FEE,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { Effect } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
@@ -14,7 +22,7 @@ import {
   submissionWorld,
   trade,
 } from "./test/submissions.ts";
-import { NOW } from "./test/trades.ts";
+import { NOW, release } from "./test/trades.ts";
 
 let chain = submissionWorld();
 
@@ -105,7 +113,7 @@ const sends: ReadonlyArray<{
   },
 ];
 
-const resolutions: ReadonlyArray<{
+const reconciliations: ReadonlyArray<{
   readonly name: string;
   readonly arrange: (envelope: string) => void;
   readonly expected: SubmissionStatus["_tag"];
@@ -153,6 +161,19 @@ const resolutions: ReadonlyArray<{
   },
 ];
 
+const unsendable = [
+  {
+    name: "an envelope from another payer",
+    source: Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(9)).publicKey(),
+    minTime: Number(NOW),
+  },
+  {
+    name: "an envelope that is valid from any time",
+    source: release.sponsor,
+    minTime: 0,
+  },
+];
+
 describe("sending and reconciling", () => {
   it.effect.each(sends)(
     "sends the exact envelope when $name",
@@ -169,7 +190,7 @@ describe("sending and reconciling", () => {
       }).pipe(Effect.provide(submission)),
   );
 
-  it.effect.each(resolutions)(
+  it.effect.each(reconciliations)(
     "reconciles a send by its hash when $name",
     ({ arrange, expected }) =>
       Effect.gen(function* () {
@@ -196,12 +217,33 @@ describe("sending and reconciling", () => {
     }).pipe(Effect.provide(submission)),
   );
 
-  it.effect("never sends an envelope from another payer", () =>
+  it.effect.each(unsendable)("never sends $name", ({ source, minTime }) =>
     Effect.gen(function* () {
-      const refusal = yield* Effect.flip(send(chain.creation.envelope));
+      const envelope = new TransactionBuilder(new Account(source, "1"), {
+        fee: BASE_FEE,
+        networkPassphrase: Networks.TESTNET,
+        timebounds: { minTime, maxTime: Number(NOW + 30n) },
+      })
+        .addOperation(Operation.restoreFootprint({}))
+        .build()
+        .toXdr();
+
+      const refusal = yield* Effect.flip(send(envelope));
 
       assert.deepInclude(refusal, { reason: "envelope" });
       assert.deepStrictEqual(chain.sent, []);
+    }).pipe(Effect.provide(submission)),
+  );
+
+  it.effect("claims no expiry without a retention window", () =>
+    Effect.gen(function* () {
+      const { transaction } = yield* assemble(trade("buy"));
+      chain.closeTime = NOW + 30n;
+      chain.oldestCloseTime = 0n;
+
+      const failure = yield* Effect.flip(reconcile(transaction));
+
+      assert.strictEqual(failure._tag, "LedgerUnavailable");
     }).pipe(Effect.provide(submission)),
   );
 });
