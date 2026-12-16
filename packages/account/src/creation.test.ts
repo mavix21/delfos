@@ -266,6 +266,18 @@ const refusals: ReadonlyArray<{
     reason: "ledger",
   },
   {
+    name: "the envelope is not a transaction",
+    arrange: ({ testnet }) => {
+      testnet.rpc.set(fixture.transactionHash, {
+        successful: true,
+        ledger: fixture.ledger,
+        envelope: "AAAA",
+      });
+    },
+    tag: "CreationRejected",
+    reason: "envelope",
+  },
+  {
     name: "the envelope is not the claimed transaction",
     arrange: (target) => {
       const transactionHash = "cd".repeat(32);
