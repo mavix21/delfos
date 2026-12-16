@@ -160,6 +160,7 @@ const resigned = (
     rules: xdr.ScMapEntry,
     signers: Array<xdr.ScMapEntry>,
   ) => Array<xdr.ScMapEntry>,
+  expiration?: number,
 ) => {
   const entry = xdr.SorobanAuthorizationEntry.fromXdr(
     fixture.trades.buy.authorization,
@@ -182,7 +183,7 @@ const resigned = (
       new xdr.SorobanAddressCredentials({
         address,
         nonce,
-        signatureExpirationLedger,
+        signatureExpirationLedger: expiration ?? signatureExpirationLedger,
         signature: xdr.ScVal.scvMap(change(rules, signers.val.map ?? [])),
       }),
     ),
@@ -419,6 +420,25 @@ describe("transaction submission", () => {
           reason,
         );
       }).pipe(Effect.provide(submission)),
+  );
+
+  it.effect("bounds a trade to the ledgers its signature covers", () =>
+    Effect.gen(function* () {
+      const authorization = resigned(
+        (rules, signers) => [rules, signersEntry(signers)],
+        1_001,
+      );
+
+      const { transaction } = yield* assemble({
+        ...trade("buy"),
+        authorization,
+      });
+
+      assert.deepStrictEqual(read(transaction).transaction.ledgerBounds, {
+        minLedger: 0,
+        maxLedger: 1_002,
+      });
+    }).pipe(Effect.provide(submission)),
   );
 
   it.effect("restores archived entries before the trade is assembled", () =>

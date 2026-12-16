@@ -132,6 +132,7 @@ const assemble = Effect.fn("assemble")(function* (
   const lifetime = (openedAt: bigint) => ({
     minTime: openedAt,
     maxTime: earliest(openedAt + TRANSACTION_SECONDS, plan.deadline),
+    lastLedger: plan.lastLedger,
   });
 
   const draft = compose(
@@ -182,6 +183,7 @@ interface Plan {
   readonly payer: string;
   readonly operation: xdr.Operation;
   readonly deadline: Option.Option<bigint>;
+  readonly lastLedger: number | undefined;
   requireCurrent(latest: {
     readonly sequence: number;
     readonly closeTime: bigint;
@@ -190,6 +192,7 @@ interface Plan {
 
 const unbounded = {
   deadline: Option.none<bigint>(),
+  lastLedger: undefined,
   requireCurrent: () => Effect.void,
 };
 
@@ -327,6 +330,7 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
   return {
     payer: release.sponsor,
     deadline: Option.some(intent.expiresAt - 1n),
+    lastLedger: expiration,
     requireCurrent: ({ sequence, closeTime }) => {
       if (closeTime >= intent.expiresAt - 1n) {
         return Effect.fail(new SubmissionRejected({ reason: "quote" }));
@@ -453,7 +457,11 @@ const submittable = Effect.fn("submittable")(function* (
 function compose(
   payer: string,
   sequence: bigint,
-  bounds: { readonly minTime: bigint; readonly maxTime: bigint },
+  bounds: {
+    readonly minTime: bigint;
+    readonly maxTime: bigint;
+    readonly lastLedger?: number | undefined;
+  },
   operation: xdr.Operation,
   sorobanData?: xdr.SorobanTransactionData,
 ) {
@@ -466,6 +474,9 @@ function compose(
         minTime: Number(bounds.minTime),
         maxTime: Number(bounds.maxTime),
       },
+      ...(bounds.lastLedger !== undefined && {
+        ledgerbounds: { minLedger: 0, maxLedger: bounds.lastLedger + 1 },
+      }),
     },
   ).addOperation(operation);
 
