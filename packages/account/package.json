@@ -1,0 +1,28 @@
+{
+  "name": "@delfos/account",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./creation": "./src/creation.ts",
+    "./errors": "./src/errors.ts",
+    "./ledger": "./src/ledger.ts",
+    "./release": "./src/release.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
+    "effect": "catalog:",
+    "smart-account-kit": "0.11.1",
+    "smart-account-kit-bindings": "0.6.0"
+  },
+  "devDependencies": {
+    "@delfos/tsconfig": "workspace:*",
+    "@effect/vitest": "4.2.1",
+    "typescript": "catalog:",
+    "vitest": "5.1.2"
+  }
+}
