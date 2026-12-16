@@ -7,6 +7,7 @@ import {
   nativeToScVal,
   Networks,
   Operation,
+  scValToNative,
   StrKey,
   TransactionBuilder,
   xdr,
@@ -237,6 +238,19 @@ export function testTrader(owner: Passkey) {
 export function browserTrader(owner: Passkey) {
   const { evidence, world } = testTrader(owner);
   const chain = world();
+  let saleAmount: bigint | undefined;
+  const record = chain.record;
+  chain.record = (call) => {
+    const amount = call.args[2];
+
+    if (call.method === "sell" && amount)
+      saleAmount = Schema.decodeUnknownSync(Schema.BigInt)(
+        scValToNative(amount),
+      );
+
+    return record(call);
+  };
+
   chain.views.set("balance", i128("100000000"));
   chain.views.set(
     "position",
@@ -248,6 +262,7 @@ export function browserTrader(owner: Passkey) {
 
   return {
     rpc: fakeFetch(chain),
+    saleAmount: () => saleAmount,
     session: {
       release,
       evidence: Schema.encodeSync(CreationEvidence)(evidence),

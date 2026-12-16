@@ -10,7 +10,7 @@ export function parseDollars(input: string) {
   return amount > 0n && amount < 1n << 127n ? amount : null;
 }
 
-const CENT = 100_000n;
+export const CENT = 100_000n;
 
 export function dollarAmount(amount: bigint, rounding?: "up" | "down"): string {
   const remainder = amount % CENT;

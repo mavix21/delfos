@@ -1,4 +1,4 @@
-import { dollarAmount, parseDollars } from "@delfos/account/dollars";
+import { CENT, dollarAmount, parseDollars } from "@delfos/account/dollars";
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
 import { CurrencyField } from "@delfos/ui/components/fields";
@@ -40,8 +40,16 @@ type PanelProps = {
 
 const outcomeLabels = { Yes: m.yes, No: m.no };
 
-function dollars(amount: bigint, rounding?: "up" | "down") {
+function dollars(amount: bigint, rounding: "up" | "down" = "down") {
+  if (amount > 0n && amount < CENT) return "<$0.01";
+
   return "$" + dollarAmount(amount, rounding);
+}
+
+function enteredDollars(value: string) {
+  const amount = parseDollars(value);
+
+  return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
 async function loadAccount(
@@ -84,12 +92,12 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
       </div>
       <div className="grid gap-1 border-t border-hairline pt-4">
         <dt>{buy ? m.if_wins({ outcome: label }) : m.net_sale()}</dt>
-        <dd className="text-headline">{dollars(minOut, "down")}</dd>
+        <dd className="text-headline">{dollars(minOut)}</dd>
       </div>
       {!buy && held !== undefined && (
         <div className="flex justify-between gap-2">
           <dt>{m.remaining_win()}</dt>
-          <dd>{dollars(held - amount, "down")}</dd>
+          <dd>{dollars(held - amount)}</dd>
         </div>
       )}
     </dl>
@@ -114,9 +122,14 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
   const buy = action === "buy";
   const held = balances?.[outcome];
 
-  const value = input ?? (held ? dollarAmount(held) : "");
+  const full = input === null && held ? held : null;
+  const belowCent = full !== null && full < CENT;
 
-  const amount = parseDollars(value);
+  const value = full
+    ? dollarAmount(belowCent ? CENT : full, "down")
+    : (input ?? "");
+
+  const amount = full ?? enteredDollars(value);
 
   const invalid = value !== "" && amount === null;
 
@@ -208,13 +221,19 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
     const { intent } = offer;
     const expires = intent.expiresAt - now;
 
+    const actionLabel =
+      intent.action === "buy"
+        ? m.buy_for({
+            outcome: outcomeLabels[intent.outcome](),
+            amount: dollars(intent.amount),
+          })
+        : m.sell_for({ amount: dollars(intent.minOut) });
+
     return (
       <Card>
         <Summary offer={offer} held={held} />
         <div role="status" className="grid gap-3 empty:hidden">
-          {signed ? (
-            <p>{m.signed_only()}</p>
-          ) : busy ? (
+          {signed ? null : busy ? (
             <p>{m.waiting_device()}</p>
           ) : closed ? null : expires <= 0n ? (
             <Button onClick={() => void review()}>{m.review_again()}</Button>
@@ -225,11 +244,11 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
               </p>
               <Button
                 disabled={!offer.confirm}
-                className="disabled:opacity-50"
+                className="wrap-anywhere disabled:opacity-50"
                 onClick={() => void sign()}
               >
                 <Fingerprint />
-                {offer.confirm ? m.sign_only() : m.sign_in_unavailable()}
+                {actionLabel}
               </Button>
             </>
           )}
@@ -290,6 +309,7 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
             }}
           />
           <CurrencyField
+            prefix={belowCent ? "<$" : "$"}
             label={buy ? m.cost() : m.give_up()}
             value={value}
             invalid={invalid}
@@ -316,11 +336,12 @@ export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
             ))}
             {!buy && held !== undefined && held > 0n && (
               <Button
-                tone="outline"
+                tone={full ? "contrast" : "outline"}
+                aria-pressed={full !== null}
                 size="small"
                 onClick={() => {
                   edit();
-                  setInput(dollarAmount(held));
+                  setInput(null);
                 }}
               >
                 {m.full()}

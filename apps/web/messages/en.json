@@ -87,7 +87,7 @@
   "cost": "You pay",
   "give_up": "Payout to sell",
   "full": "All",
-  "invalid_amount": "Enter more than $0 with up to 7 decimal places.",
+  "invalid_amount": "Enter at least $0.01 with up to 2 decimal places.",
   "get_price": "Check price",
   "review_again": "Get a new price",
   "edit_pick": "Edit",
@@ -96,7 +96,6 @@
   "remaining_win": "Possible payout left",
   "included_fee": "Fee included",
   "expires": "Expires in {time}",
-  "signed_only": "Signed · Not sent",
   "waiting_device": "Confirm on your device…",
   "network_error": "Can’t reach the test network.",
   "market_error": "Couldn’t verify this round.",
@@ -114,6 +113,6 @@
   "checking_price": "Checking price…",
   "reading_cash": "Checking your Cash…",
   "sell_position": "Cash out",
-  "sign_only": "Sign only",
-  "sign_in_unavailable": "Sign-in unavailable"
+  "buy_for": "Buy {outcome} for {amount}",
+  "sell_for": "Cash out for {amount}"
 }
