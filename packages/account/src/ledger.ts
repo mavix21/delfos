@@ -1,0 +1,199 @@
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  Horizon,
+  Networks,
+  NotFoundError,
+  Operation,
+  rpc,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+
+import { LedgerUnavailable } from "./errors.ts";
+
+export const RPC_URL = "https://soroban-testnet.stellar.org";
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+
+const Network = Schema.Struct({
+  passphrase: Schema.String,
+  protocolVersion: Schema.Int,
+});
+
+const RpcTransaction = Schema.Struct({
+  status: Schema.Literals(["SUCCESS", "FAILED"]),
+  ledger: Schema.Int,
+  envelope: Schema.String,
+});
+
+const HistoryTransaction = Schema.Struct({
+  successful: Schema.Boolean,
+  ledger_attr: Schema.Int,
+  envelope_xdr: Schema.String,
+});
+
+export interface LedgerTransaction {
+  readonly successful: boolean;
+  readonly ledger: number;
+  readonly envelope: string;
+}
+
+export class Ledger extends Context.Service<
+  Ledger,
+  {
+    readonly network: Effect.Effect<typeof Network.Type, LedgerUnavailable>;
+    exists(key: xdr.LedgerKey): Effect.Effect<boolean, LedgerUnavailable>;
+    executableHash(
+      contract: string,
+    ): Effect.Effect<Option.Option<string>, LedgerUnavailable>;
+    read(
+      source: string,
+      contract: string,
+      method: string,
+      args: Array<xdr.ScVal>,
+    ): Effect.Effect<Option.Option<xdr.ScVal>, LedgerUnavailable>;
+    rpcTransaction(
+      hash: string,
+    ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
+    historyTransaction(
+      hash: string,
+    ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
+  }
+>()("@delfos/account/Ledger") {
+  static readonly testnet = Layer.sync(Ledger, () => {
+    const server = new rpc.Server(RPC_URL);
+    const horizon = new Horizon.Server(HORIZON_URL);
+
+    const entry = (key: xdr.LedgerKey) =>
+      ask("getLedgerEntries", () => server.getLedgerEntries(key)).pipe(
+        Effect.map(({ entries }) => Option.fromNullishOr(entries[0])),
+      );
+
+    return Ledger.of({
+      network: ask("getNetwork", () => server.getNetwork()).pipe(
+        Effect.flatMap(decode("getNetwork", Network)),
+      ),
+      exists: (key) => entry(key).pipe(Effect.map(Option.isSome)),
+      executableHash: (contract) =>
+        entry(instanceKey(contract)).pipe(
+          Effect.map(Option.flatMap(({ val }) => wasmHashOf(val))),
+        ),
+      read: (source, contract, method, args) =>
+        ask("simulateTransaction", () =>
+          server.simulateTransaction(
+            new TransactionBuilder(new Account(source, "0"), {
+              fee: BASE_FEE,
+              networkPassphrase: Networks.TESTNET,
+            })
+              .addOperation(
+                Operation.invokeContractFunction({
+                  contract,
+                  function: method,
+                  args,
+                }),
+              )
+              .setTimeout(30)
+              .build(),
+          ),
+        ).pipe(
+          Effect.map((response) =>
+            rpc.Api.isSimulationSuccess(response)
+              ? Option.fromNullishOr(response.result?.retval)
+              : Option.none(),
+          ),
+        ),
+      rpcTransaction: (hash) =>
+        ask("getTransaction", () => server.getTransaction(hash)).pipe(
+          Effect.flatMap((response) =>
+            response.status === rpc.Api.GetTransactionStatus.NOT_FOUND
+              ? Effect.succeedNone
+              : decode(
+                  "getTransaction",
+                  RpcTransaction,
+                )({
+                  status: response.status,
+                  ledger: response.ledger,
+                  envelope: response.envelopeXdr.toXdr("base64"),
+                }).pipe(
+                  Effect.map(({ status, ledger, envelope }) =>
+                    Option.some({
+                      successful: status === "SUCCESS",
+                      ledger,
+                      envelope,
+                    }),
+                  ),
+                ),
+          ),
+        ),
+      historyTransaction: (hash) =>
+        ask("Horizon transaction", () =>
+          horizon
+            .transactions()
+            .transaction(hash)
+            .call()
+            .then(Option.some, (cause) =>
+              cause instanceof NotFoundError
+                ? Option.none()
+                : Promise.reject(cause),
+            ),
+        ).pipe(
+          Effect.flatMap((response) =>
+            Effect.transposeOption(
+              Option.map(
+                response,
+                decode("Horizon transaction", HistoryTransaction),
+              ),
+            ),
+          ),
+          Effect.map(
+            Option.map((record) => ({
+              successful: record.successful,
+              ledger: record.ledger_attr,
+              envelope: record.envelope_xdr,
+            })),
+          ),
+        ),
+    });
+  });
+}
+
+function ask<A>(request: string, run: () => Promise<A>) {
+  return Effect.tryPromise({
+    try: run,
+    catch: () => new LedgerUnavailable({ request }),
+  });
+}
+
+function decode<S extends Schema.Top>(request: string, schema: S) {
+  return <Input>(input: Input) =>
+    Schema.decodeUnknownEffect(schema)(input).pipe(
+      Effect.mapError(() => new LedgerUnavailable({ request })),
+    );
+}
+
+function instanceKey(contract: string) {
+  return xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: Address.fromString(contract).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
+}
+
+function wasmHashOf(entry: xdr.LedgerEntryData) {
+  if (
+    entry.type !== "contractData" ||
+    entry.contractData.val.type !== "scvContractInstance"
+  ) {
+    return Option.none();
+  }
+
+  const { executable } = entry.contractData.val.instance;
+
+  return executable.type === "contractExecutableWasm"
+    ? Option.some(xdr.encodeBytes(executable.wasmHash.toBytes(), "hex"))
+    : Option.none();
+}
