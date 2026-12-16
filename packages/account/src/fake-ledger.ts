@@ -32,6 +32,8 @@ export function fakeLedger(testnet: FakeTestnet) {
       exists: (key) => Effect.sync(() => holds(key)),
       latest: Effect.die("The creation path reads no ledger clock"),
       record: () => Effect.die("The creation path records no authorization"),
+      enforce: () => Effect.die("The creation path simulates no transaction"),
+      send: () => Effect.die("The creation path sends nothing"),
       executableHash: (contract) =>
         Effect.sync(() =>
           Option.fromNullishOr(testnet.executables.get(contract)),
@@ -39,7 +41,11 @@ export function fakeLedger(testnet: FakeTestnet) {
       read: (_source, _contract, method) =>
         Effect.sync(() => Option.fromNullishOr(testnet.views.get(method))),
       rpcTransaction: (hash) =>
-        Effect.sync(() => Option.fromNullishOr(testnet.rpc.get(hash))),
+        Effect.sync(() => ({
+          found: Option.fromNullishOr(testnet.rpc.get(hash)),
+          latestCloseTime: 0n,
+          oldestCloseTime: 0n,
+        })),
       historyTransaction: (hash) =>
         Effect.sync(() => Option.fromNullishOr(testnet.history.get(hash))),
     }),

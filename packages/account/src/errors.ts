@@ -83,3 +83,22 @@ export class TradeRejected extends Schema.TaggedError<TradeRejected>()(
     return `The trade was not signed: ${this.reason}`;
   }
 }
+
+export const SubmissionFault = Schema.Literals([
+  "authorization",
+  "quote",
+  "exists",
+  "simulation",
+  "envelope",
+]);
+
+export type SubmissionFault = typeof SubmissionFault.Type;
+
+export class SubmissionRejected extends Schema.TaggedError<SubmissionRejected>()(
+  "SubmissionRejected",
+  { reason: SubmissionFault },
+) {
+  override get message() {
+    return `The transaction was not assembled or sent: ${this.reason}`;
+  }
+}

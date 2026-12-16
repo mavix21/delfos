@@ -1,4 +1,4 @@
-import { Address, Networks, xdr } from "@stellar/stellar-sdk";
+import { Networks, type xdr } from "@stellar/stellar-sdk";
 import { Clock, Effect, Option, Ref, Schema } from "effect";
 import {
   MemoryStorage,
@@ -17,15 +17,15 @@ import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger, RPC_URL } from "./ledger.ts";
 import { type AccountRelease, verifyRelease } from "./release.ts";
 import {
+  contextRuleIds,
+  isOwnerTrade,
   quoteTrade,
+  SIGNATURE_LEDGERS,
   tradeArgs,
-  tradeAuthorization,
   TradeIntent,
   TradeOrder,
   verifyMarket,
 } from "./trade.ts";
-
-const SIGNATURE_LEDGERS = 12;
 
 export type Passkeys = NonNullable<SmartAccountConfig["webAuthn"]>;
 
@@ -102,7 +102,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
         try: () =>
           kit.signAuthEntry(unsigned, {
             credentialId: claim.credentialId,
-            contextRuleIds: intent.action === "buy" ? [0, 0] : [0],
+            contextRuleIds: contextRuleIds(intent.action),
             expiration: sequence + SIGNATURE_LEDGERS,
           }),
         catch: (cause) =>
@@ -199,10 +199,7 @@ const exactEntry = Effect.fn("exactEntry")(function* (
     others.length > 0 ||
     entry?.credentials.type !== "sorobanCredentialsAddressV2" ||
     entry.credentials.addressV2.signature.type !== "scvVoid" ||
-    Address.fromScAddress(entry.credentials.addressV2.address).toString() !==
-      owner ||
-    entry.rootInvocation.toXdr("base64") !==
-      tradeAuthorization(owner, intent).toXdr("base64")
+    !isOwnerTrade(entry, owner, intent)
   ) {
     return yield* new TradeRejected({ reason: "authorization" });
   }

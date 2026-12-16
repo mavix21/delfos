@@ -1,0 +1,138 @@
+import { assert } from "@effect/vitest";
+import {
+  Address,
+  Keypair,
+  Networks,
+  SorobanDataBuilder,
+  Transaction,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { Effect, Layer, Schema } from "effect";
+
+import fixture from "../fixtures/signed-trades.json" with { type: "json" };
+import { Ledger } from "../ledger.ts";
+import { TreasuryId } from "../release.ts";
+import { softwarePasskey } from "../software-passkey.ts";
+import { Submission, type SubmissionRequest } from "../submission.ts";
+import { RP_ID, i128, market, release, testTrader } from "./trades.ts";
+
+const passkey = softwarePasskey(RP_ID);
+
+const bytes = Schema.decodeSync(Schema.Uint8ArrayFromBase64Url);
+
+const { derived, evidence, world } = testTrader({
+  credentialId: bytes(passkey.credentialId),
+  publicKey: bytes(passkey.publicKey),
+});
+
+export const treasury = TreasuryId.make(
+  Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(7)).publicKey(),
+);
+
+export const submission = Submission.layer({ release, treasury }).pipe(
+  Layer.provide(Ledger.testnet),
+);
+
+export const SEQUENCE = 42n;
+
+export const RESOURCE_FEE = 5_000;
+
+export const footprint = (archived: number, amount: string) =>
+  new SorobanDataBuilder(
+    new xdr.SorobanTransactionData({
+      ext: xdr.SorobanTransactionDataExt.resourceExt(
+        new xdr.SorobanResourcesExtV0({ archivedSorobanEntries: [archived] }),
+      ),
+      resources: new xdr.SorobanResources({
+        footprint: new xdr.LedgerFootprint({
+          readOnly: [],
+          readWrite: [
+            xdr.LedgerKey.contractData(
+              new xdr.LedgerKeyContractData({
+                contract: Address.fromString(market).toScAddress(),
+                key: i128(amount),
+                durability: xdr.ContractDataDurability.persistent,
+              }),
+            ),
+          ],
+        }),
+        instructions: 1,
+        diskReadBytes: 1,
+        writeBytes: 1,
+      }),
+      resourceFee: xdr.Int64(RESOURCE_FEE),
+    }),
+  )
+    .build()
+    .toXdr("base64");
+
+export const ready = (data = footprint(0, "1")) => ({
+  transactionData: data,
+  minResourceFee: String(RESOURCE_FEE),
+  results: [{ auth: [], xdr: xdr.ScVal.scvVoid().toXdr("base64") }],
+});
+
+export function submissionWorld() {
+  const chain = world();
+  chain.simulated = () => ready();
+
+  return chain;
+}
+
+export const creation = {
+  credentialId: passkey.credentialId,
+  publicKey: passkey.publicKey,
+  transactionHash: evidence.transactionHash,
+  ledger: evidence.ledger,
+};
+
+export const trade = (action: "buy" | "sell") => ({
+  _tag: "Trade" as const,
+  creation,
+  intent: {
+    ...fixture.trades[action].intent,
+    action,
+    outcome: "Yes" as const,
+  },
+  authorization: fixture.trades[action].authorization,
+});
+
+export const accountCreation = {
+  _tag: "AccountCreation" as const,
+  credentialId: passkey.credentialId,
+  publicKey: passkey.publicKey,
+};
+
+export const assemble = (
+  request: typeof SubmissionRequest.Encoded,
+  sequence = SEQUENCE,
+) =>
+  Submission.pipe(
+    Effect.flatMap((service) => service.assemble(request, sequence)),
+  );
+
+export const send = (envelope: string) =>
+  Submission.pipe(Effect.flatMap((service) => service.send(envelope)));
+
+export const resolve = (envelope: string) =>
+  Submission.pipe(Effect.flatMap((service) => service.resolve(envelope)));
+
+export const read = (envelope: string) => {
+  const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
+
+  assert.instanceOf(transaction, Transaction);
+  const [operation] = transaction.operations;
+  const body = transaction.toEnvelope();
+
+  assert(body.type === "envelopeTypeTx" && operation);
+  assert(body.value.tx.ext.type === "sorobanData");
+
+  return {
+    transaction,
+    operation,
+    data: body.value.tx.ext.value.toXdr("base64"),
+  };
+};
+
+export { derived };
