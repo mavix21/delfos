@@ -186,39 +186,37 @@ function Market() {
             </div>
           )}
         </section>
-        <div className="contents nav:col-span-5 nav:block">
-          <TradePanel
-            key={roundKey}
-            roundAction={
-              response && (!market || closed) ? (
-                <Button
-                  className="min-h-14 grow"
-                  disabled={loading}
-                  onClick={() => {
-                    if (closed) {
-                      setConfirmedClosed(false);
-                      setResponse(undefined);
-                      setRoundKey((value) => value + 1);
-                    }
+        <TradePanel
+          key={roundKey}
+          roundAction={
+            response && (!market || closed) ? (
+              <Button
+                className="min-h-14 grow"
+                disabled={loading}
+                onClick={() => {
+                  if (closed) {
+                    setConfirmedClosed(false);
+                    setResponse(undefined);
+                    setRoundKey((value) => value + 1);
+                  }
 
-                    refresh();
-                  }}
-                >
-                  <RefreshCw
-                    size={16}
-                    className={loading ? "motion-safe:animate-spin" : ""}
-                  />
-                  {closed ? m.next_round() : m.check_round()}
-                </Button>
-              ) : null
-            }
-            market={market}
-            closed={closed}
-            onClosed={() => setConfirmedClosed(true)}
-            end={end}
-            now={now}
-          />
-        </div>
+                  refresh();
+                }}
+              >
+                <RefreshCw
+                  size={16}
+                  className={loading ? "motion-safe:animate-spin" : ""}
+                />
+                {closed ? m.next_round() : m.check_round()}
+              </Button>
+            ) : null
+          }
+          market={market}
+          closed={closed}
+          onClosed={() => setConfirmedClosed(true)}
+          end={end}
+          now={now}
+        />
       </main>
     </div>
   );

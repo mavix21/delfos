@@ -4,7 +4,6 @@ import { Button } from "@delfos/ui/components/button";
 import { CurrencyField } from "@delfos/ui/components/fields";
 import { InlineTabs } from "@delfos/ui/components/tabs";
 import { Segments } from "@delfos/ui/components/segments";
-import { ActionCard } from "@delfos/ui/components/surface";
 import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { m } from "../paraglide/messages.js";
@@ -72,6 +71,25 @@ async function loadAccount(
   return verifySession(market, await response.text());
 }
 
+function TradeCard({
+  children,
+  actions,
+}: {
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  return (
+    <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-8 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
+      <div className="grid grid-cols-1 gap-6 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
+        {children}
+      </div>
+      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
+        {actions}
+      </div>
+    </div>
+  );
+}
+
 function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
   const { amount, action, minOut, outcome } = offer.intent;
   const label = outcomeLabels[outcome]();
@@ -131,7 +149,7 @@ export function TradePanel({
   const owner = account?.owner;
   const balances = account?.balances;
   const [retry, setRetry] = useState(0);
-  const [error, setError] = useState<Failure | null>(null);
+  const [problem, setProblem] = useState<{ error: Failure } | null>(null);
   const [offer, setOffer] = useState<Offer>();
   const [busy, setBusy] = useState(false);
   const [signed, setSigned] = useState(false);
@@ -151,8 +169,8 @@ export function TradePanel({
   const feedback = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (error) feedback.current?.scrollIntoView({ block: "nearest" });
-  }, [error]);
+    if (problem) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [problem]);
 
   useEffect(() => {
     if (!market) return;
@@ -176,7 +194,7 @@ export function TradePanel({
   function edit() {
     setOffer(undefined);
     setSigned(false);
-    setError(null);
+    setProblem(null);
   }
 
   async function review() {
@@ -186,7 +204,7 @@ export function TradePanel({
     if (account === undefined) return;
 
     if (balances && amount > (buy ? balances.cash : balances[outcome])) {
-      setError(buy ? "cash" : "holding");
+      setProblem({ error: buy ? "cash" : "holding" });
 
       return;
     }
@@ -204,10 +222,10 @@ export function TradePanel({
 
       if ("error" in result) {
         if (result.error === "closed") onClosed();
-        else setError(result.error);
+        else setProblem(result);
       } else setOffer(result);
     } catch {
-      setError("LedgerUnavailable");
+      setProblem({ error: "LedgerUnavailable" });
     } finally {
       setBusy(false);
     }
@@ -227,12 +245,12 @@ export function TradePanel({
       const failure = await offer.confirm();
 
       if (failure) {
-        setError(failure);
+        setProblem({ error: failure });
         setOffer(undefined);
       } else setSigned(true);
     } catch {
       setOffer(undefined);
-      setError("signing");
+      setProblem({ error: "signing" });
     } finally {
       setBusy(false);
     }
@@ -254,7 +272,7 @@ export function TradePanel({
     const pending = !signed && !closed && !busy;
 
     return (
-      <ActionCard
+      <TradeCard
         actions={
           <>
             <Button
@@ -295,12 +313,12 @@ export function TradePanel({
               ? m.expires({ time: expires + " s" })
               : null}
         </div>
-      </ActionCard>
+      </TradeCard>
     );
   }
 
   return (
-    <ActionCard
+    <TradeCard
       actions={
         roundAction ??
         (unavailable ? (
@@ -445,14 +463,14 @@ export function TradePanel({
               ? null
               : invalid
                 ? m.invalid_amount()
-                : error
-                  ? messages[error]()
+                : problem
+                  ? messages[problem.error]()
                   : null}
         </div>
         {unavailable && !closed && (
           <p role="alert">{messages[unavailable]()}</p>
         )}
       </InlineTabs>
-    </ActionCard>
+    </TradeCard>
   );
 }
