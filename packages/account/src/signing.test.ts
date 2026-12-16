@@ -21,9 +21,9 @@ import { type TradeFault, TradeRejected } from "./errors.ts";
 import { fakeFetch, type FakeRpc, type Invocation } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "./ledger.ts";
+import { AccountRelease, ContractId } from "./release.ts";
 import { connectTrader, type Passkeys } from "./signing.ts";
 import { softwarePasskey } from "./software-passkey.ts";
-import { TradeRelease } from "./trade.ts";
 
 const ACCOUNT_CODE =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -52,7 +52,7 @@ const market = StrKey.encodeContract(id("delfos test market"));
 
 const otherContract = StrKey.encodeContract(id("another contract"));
 
-const release = Schema.decodeSync(TradeRelease)({
+const release = Schema.decodeSync(AccountRelease)({
   accountWasmHash: ACCOUNT_CODE,
   verifier: {
     address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
@@ -61,7 +61,6 @@ const release = Schema.decodeSync(TradeRelease)({
   sponsor,
   relyingPartyId: RP_ID,
   exclusiveRelyingPartyControl: true,
-  factory: "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW",
 });
 
 const passkey = softwarePasskey(RP_ID);
@@ -266,8 +265,8 @@ const recordedInstead = (
 const refusals: ReadonlyArray<{
   readonly name: string;
   readonly arrange: () => void;
-  readonly tag: "TradeRejected" | "AccountRejected";
-  readonly reason: TradeFault | "rule";
+  readonly tag: "TradeRejected" | "AccountRejected" | "SchemaError";
+  readonly reason: TradeFault | "rule" | undefined;
 }> = [
   {
     name: "the factory does not list the market",
@@ -284,6 +283,14 @@ const refusals: ReadonlyArray<{
     },
     tag: "TradeRejected",
     reason: "market",
+  },
+  {
+    name: "the quote gives nothing back",
+    arrange: () => {
+      chain.views.set("quote_buy", quoted(["shares_out", "0"], "0"));
+    },
+    tag: "SchemaError",
+    reason: undefined,
   },
   {
     name: "the market quotes nothing",
@@ -505,7 +512,7 @@ describe("owner-signed trades", () => {
       const refusal = yield* Effect.flip(
         connectTrader(
           release,
-          { ...evidence, account: release.factory },
+          { ...evidence, account: ContractId.make(otherContract) },
           passkey.passkeys(),
         ),
       );

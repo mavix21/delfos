@@ -8,7 +8,9 @@ import { Effect, Option, Schema } from "effect";
 
 import { TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
-import { AccountRelease, ContractId } from "./release.ts";
+import { type AccountRelease, ContractId } from "./release.ts";
+
+const BTC_FACTORY = "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
 
 const MARKET_WASM_HASH =
   "3b4b313993f0fb385fb3a1ed611f2dbcf5033b56499b1bb81fefd5f1e9347e10";
@@ -16,13 +18,6 @@ const MARKET_WASM_HASH =
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
 const MAX_I128 = (1n << 127n) - 1n;
-
-export const TradeRelease = Schema.Struct({
-  ...AccountRelease.fields,
-  factory: ContractId,
-});
-
-export type TradeRelease = typeof TradeRelease.Type;
 
 const Units = Schema.BigIntFromString.check(
   Schema.isBetweenBigInt({ minimum: 1n, maximum: MAX_I128 }),
@@ -45,10 +40,12 @@ export const TradeIntent = Schema.Struct({
 
 export type TradeIntent = typeof TradeIntent.Type;
 
+const Positive = Schema.BigInt.check(Schema.isGreaterThanBigInt(0n));
+
 const Quote = Schema.Struct({
-  output: Schema.BigInt,
+  output: Positive,
   fee: Schema.BigInt,
-  expires_at: Schema.BigInt,
+  expires_at: Positive,
 });
 
 const QUOTES = {
@@ -63,17 +60,14 @@ const QUOTES = {
 };
 
 export const verifyMarket = Effect.fn("verifyMarket")(function* (
-  release: TradeRelease,
+  release: AccountRelease,
   market: TradeOrder["market"],
 ) {
   const ledger = yield* Ledger;
 
-  const listed = yield* ledger.read(
-    release.sponsor,
-    release.factory,
-    "is_market",
-    [Address.fromString(market).toScVal()],
-  );
+  const listed = yield* ledger.read(release.sponsor, BTC_FACTORY, "is_market", [
+    Address.fromString(market).toScVal(),
+  ]);
 
   const running = yield* ledger.executableHash(market);
 
@@ -86,7 +80,7 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
 });
 
 export const quoteTrade = Effect.fn("quoteTrade")(function* (
-  release: TradeRelease,
+  release: AccountRelease,
   order: TradeOrder,
 ) {
   const ledger = yield* Ledger;
