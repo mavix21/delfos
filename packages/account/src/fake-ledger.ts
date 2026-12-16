@@ -30,6 +30,8 @@ export function fakeLedger(testnet: FakeTestnet) {
         protocolVersion: testnet.protocolVersion,
       })),
       exists: (key) => Effect.sync(() => holds(key)),
+      latest: Effect.die("The creation path reads no ledger clock"),
+      record: () => Effect.die("The creation path records no authorization"),
       executableHash: (contract) =>
         Effect.sync(() =>
           Option.fromNullishOr(testnet.executables.get(contract)),

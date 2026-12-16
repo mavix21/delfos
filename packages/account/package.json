@@ -7,7 +7,9 @@
     "./creation": "./src/creation.ts",
     "./errors": "./src/errors.ts",
     "./ledger": "./src/ledger.ts",
-    "./release": "./src/release.ts"
+    "./release": "./src/release.ts",
+    "./signing": "./src/signing.ts",
+    "./trade": "./src/trade.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -22,6 +24,7 @@
   "devDependencies": {
     "@delfos/tsconfig": "workspace:*",
     "@effect/vitest": "4.2.1",
+    "@noble/curves": "2.5.0",
     "typescript": "catalog:",
     "vitest": "5.1.2"
   }
