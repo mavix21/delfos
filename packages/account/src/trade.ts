@@ -165,6 +165,21 @@ export function contextRuleIds(action: TradeOrder["action"]) {
   return action === "buy" ? [0, 0] : [0];
 }
 
+export function isUnsignedOwnerTrade(
+  recorded: ReadonlyArray<xdr.SorobanAuthorizationEntry>,
+  owner: string,
+  intent: TradeIntent,
+) {
+  const [entry, ...others] = recorded;
+
+  return (
+    others.length === 0 &&
+    entry?.credentials.type === "sorobanCredentialsAddressV2" &&
+    entry.credentials.addressV2.signature.type === "scvVoid" &&
+    isOwnerTrade(entry, owner, intent)
+  );
+}
+
 export function isOwnerTrade(
   entry: xdr.SorobanAuthorizationEntry,
   owner: string,

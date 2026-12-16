@@ -22,6 +22,7 @@ import {
   contextRuleIds,
   invocation,
   isOwnerTrade,
+  isUnsignedOwnerTrade,
   SIGNATURE_LEDGERS,
   tradeArgs,
   TradeIntent,
@@ -63,7 +64,7 @@ export type SubmissionRequest = typeof SubmissionRequest.Type;
 
 type RequestOf<Tag> = Extract<SubmissionRequest, { readonly _tag: Tag }>;
 
-export interface Proposal {
+export interface UnsignedTransaction {
   readonly _tag: "Operation" | "Restore";
   readonly transaction: string;
   readonly payer: string;
@@ -71,7 +72,7 @@ export interface Proposal {
   readonly validUntil: bigint;
 }
 
-export type Submitted = Data.TaggedEnum<{
+export type SubmissionStatus = Data.TaggedEnum<{
   Succeeded: { readonly hash: string; readonly ledger: number };
   Failed: { readonly hash: string; readonly ledger: number };
   Pending: { readonly hash: string };
@@ -80,12 +81,15 @@ export type Submitted = Data.TaggedEnum<{
   Expired: { readonly hash: string };
 }>;
 
-export const Submitted = Data.taggedEnum<Submitted>();
+export const SubmissionStatus = Data.taggedEnum<SubmissionStatus>();
 
 export class Submission extends Context.Service<Submission>()(
   "@delfos/account/Submission",
   {
-    make: Effect.fn("makeSubmission")(function* (config: SubmissionConfig) {
+    make: Effect.fn("makeSubmission")(function* (
+      submitted: typeof SubmissionConfig.Encoded,
+    ) {
+      const config = yield* Schema.decodeEffect(SubmissionConfig)(submitted);
       const ledger = yield* Ledger;
 
       const provided = Effect.provideService(Ledger, ledger);
@@ -96,13 +100,16 @@ export class Submission extends Context.Service<Submission>()(
           sequence: bigint,
         ) => assemble(config, submitted, sequence).pipe(provided),
         send: (envelope: string) => send(config, envelope).pipe(provided),
-        resolve: (envelope: string) =>
-          assembled(config, envelope).pipe(Effect.flatMap(resolve), provided),
+        reconcile: (envelope: string) =>
+          submittable(config, envelope).pipe(
+            Effect.flatMap(reconcile),
+            provided,
+          ),
       };
     }),
   },
 ) {
-  static readonly layer = (config: SubmissionConfig) =>
+  static readonly layer = (config: typeof SubmissionConfig.Encoded) =>
     Layer.effect(Submission, Submission.make(config));
 }
 
@@ -143,7 +150,7 @@ const assemble = Effect.fn("assemble")(function* (
   const checkedAt = yield* requireCurrent;
 
   if (rpc.Api.isSimulationRestore(simulation)) {
-    return proposal(
+    return unsigned(
       "Restore",
       compose(
         plan.payer,
@@ -165,7 +172,7 @@ const assemble = Effect.fn("assemble")(function* (
     plan.operation,
   );
 
-  return proposal(
+  return unsigned(
     "Operation",
     rpc.assembleTransaction(unsimulated, simulation).build(),
   );
@@ -284,6 +291,23 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
     catch: () => unauthorized,
   });
 
+  const ledger = yield* Ledger;
+
+  const recorded = yield* ledger.record(
+    release.sponsor,
+    intent.market,
+    intent.action,
+    tradeArgs(owner.account, intent),
+  );
+
+  if (Option.isNone(recorded)) {
+    return yield* new SubmissionRejected({ reason: "simulation" });
+  }
+
+  if (!isUnsignedOwnerTrade(recorded.value, owner.account, intent)) {
+    return yield* unauthorized;
+  }
+
   const { signer } = deriveAccount(release, owner);
 
   if (
@@ -335,46 +359,49 @@ const send = Effect.fn("send")(function* (
   config: SubmissionConfig,
   envelope: string,
 ) {
-  const transaction = yield* assembled(config, envelope);
+  const transaction = yield* submittable(config, envelope);
   const ledger = yield* Ledger;
   const { closeTime } = yield* ledger.latest;
 
   if (closeTime > timeBound(transaction, "maxTime")) {
-    return yield* resolve(transaction);
+    return yield* reconcile(transaction);
   }
 
   const answer = yield* Effect.option(ledger.send(transaction));
   const hash = hashOf(transaction);
 
   if (Option.isSome(answer) && answer.value.status === "PENDING") {
-    return Submitted.Pending({ hash });
+    return SubmissionStatus.Pending({ hash });
   }
 
-  const known = yield* resolve(transaction).pipe(
+  const known = yield* reconcile(transaction).pipe(
     Effect.catchTag("LedgerUnavailable", () =>
-      Effect.succeed(Submitted.Uncertain({ hash })),
+      Effect.succeed(SubmissionStatus.Uncertain({ hash })),
     ),
   );
 
-  if (Submitted.$is("Succeeded")(known) || Submitted.$is("Failed")(known)) {
+  if (
+    SubmissionStatus.$is("Succeeded")(known) ||
+    SubmissionStatus.$is("Failed")(known)
+  ) {
     return known;
   }
 
-  if (Submitted.$is("Expired")(known)) return known;
+  if (SubmissionStatus.$is("Expired")(known)) return known;
 
-  if (Option.isNone(answer)) return Submitted.Uncertain({ hash });
+  if (Option.isNone(answer)) return SubmissionStatus.Uncertain({ hash });
 
   const { status, code } = answer.value;
 
-  if (status === "DUPLICATE") return Submitted.Duplicate({ hash });
+  if (status === "DUPLICATE") return SubmissionStatus.Duplicate({ hash });
 
-  return Submitted.Uncertain({
+  return SubmissionStatus.Uncertain({
     hash,
     ...(code !== undefined && { rejection: code }),
   });
 });
 
-const resolve = Effect.fn("resolve")(function* (transaction: Transaction) {
+const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
   const ledger = yield* Ledger;
   const hash = hashOf(transaction);
 
@@ -384,21 +411,21 @@ const resolve = Effect.fn("resolve")(function* (transaction: Transaction) {
   if (Option.isSome(found)) return settled(hash, found.value);
 
   if (latestCloseTime <= timeBound(transaction, "maxTime")) {
-    return Submitted.Pending({ hash });
+    return SubmissionStatus.Pending({ hash });
   }
 
   if (oldestCloseTime <= timeBound(transaction, "minTime")) {
-    return Submitted.Expired({ hash });
+    return SubmissionStatus.Expired({ hash });
   }
 
   const recorded = yield* ledger.historyTransaction(hash);
 
   return Option.isSome(recorded)
     ? settled(hash, recorded.value)
-    : Submitted.Uncertain({ hash });
+    : SubmissionStatus.Uncertain({ hash });
 });
 
-const assembled = Effect.fn("assembled")(function* (
+const submittable = Effect.fn("submittable")(function* (
   { release, treasury }: SubmissionConfig,
   envelope: string,
 ) {
@@ -447,7 +474,10 @@ function compose(
   return builder.build();
 }
 
-function proposal(tag: Proposal["_tag"], transaction: Transaction): Proposal {
+function unsigned(
+  tag: UnsignedTransaction["_tag"],
+  transaction: Transaction,
+): UnsignedTransaction {
   return {
     _tag: tag,
     transaction: transaction.toXdr(),
@@ -502,6 +532,6 @@ function hashOf(transaction: Transaction) {
 
 function settled(hash: string, { successful, ledger }: LedgerTransaction) {
   return successful
-    ? Submitted.Succeeded({ hash, ledger })
-    : Submitted.Failed({ hash, ledger });
+    ? SubmissionStatus.Succeeded({ hash, ledger })
+    : SubmissionStatus.Failed({ hash, ledger });
 }

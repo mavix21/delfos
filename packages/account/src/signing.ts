@@ -18,7 +18,7 @@ import { Ledger, RPC_URL } from "./ledger.ts";
 import { type AccountRelease, verifyRelease } from "./release.ts";
 import {
   contextRuleIds,
-  isOwnerTrade,
+  isUnsignedOwnerTrade,
   quoteTrade,
   SIGNATURE_LEDGERS,
   tradeArgs,
@@ -193,14 +193,9 @@ const exactEntry = Effect.fn("exactEntry")(function* (
   intent: TradeIntent,
   recorded: ReadonlyArray<xdr.SorobanAuthorizationEntry>,
 ) {
-  const [entry, ...others] = recorded;
+  const [entry] = recorded;
 
-  if (
-    others.length > 0 ||
-    entry?.credentials.type !== "sorobanCredentialsAddressV2" ||
-    entry.credentials.addressV2.signature.type !== "scvVoid" ||
-    !isOwnerTrade(entry, owner, intent)
-  ) {
+  if (!entry || !isUnsignedOwnerTrade(recorded, owner, intent)) {
     return yield* new TradeRejected({ reason: "authorization" });
   }
 
