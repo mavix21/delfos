@@ -80,11 +80,13 @@ export function TabPanel({
 export function InlineTabs<T extends string>({
   label,
   options,
+  disabled = false,
   value,
   onChange,
   children,
 }: {
   label: string;
+  disabled?: boolean;
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
@@ -101,6 +103,7 @@ export function InlineTabs<T extends string>({
         {options.map((option) => (
           <TabsTab
             key={option.value}
+            disabled={disabled}
             value={option.value}
             className={`${interactive} -mb-px flex min-h-12 flex-1 items-center justify-center border-b-2 border-transparent text-button text-secondary hover:text-primary data-selected:border-primary data-selected:text-primary`}
           >
