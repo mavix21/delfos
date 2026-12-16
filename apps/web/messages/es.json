@@ -87,6 +87,7 @@
   "cost": "Pagas",
   "give_up": "Premio que vendes",
   "full": "Todo",
+  "less_than_cent": "Menos de un centavo",
   "invalid_amount": "Ingresa al menos $0.01 con hasta 2 decimales.",
   "get_price": "Consultar precio",
   "review_again": "Consultar de nuevo",

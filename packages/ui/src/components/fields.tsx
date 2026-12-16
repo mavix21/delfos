@@ -160,6 +160,7 @@ export function Checkbox({
 
 export function CurrencyField({
   prefix = "$",
+  description,
   label,
   value,
   onChange,
@@ -170,6 +171,7 @@ export function CurrencyField({
   onChange: (value: string) => void;
   invalid: boolean;
   prefix?: string;
+  description?: string | undefined;
 }) {
   return (
     <FieldRoot className="grid min-w-0 gap-2 text-center">
@@ -182,6 +184,7 @@ export function CurrencyField({
           value={value}
           placeholder="0"
           aria-invalid={invalid}
+          aria-description={description}
           onChange={(event) => onChange(event.currentTarget.value)}
         />
       </div>
