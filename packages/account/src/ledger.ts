@@ -28,10 +28,16 @@ const LatestLedger = Schema.Struct({
   closeTime: Schema.BigIntFromString,
 });
 
+const CloseTime = Schema.BigIntFromString.check(Schema.isGreaterThanBigInt(0n));
+
 const RetainedHistory = {
-  latestLedgerCloseTime: Schema.BigIntFromString,
-  oldestLedgerCloseTime: Schema.BigIntFromString,
+  latestLedgerCloseTime: CloseTime,
+  oldestLedgerCloseTime: CloseTime,
 };
+
+const ResourceFees = Schema.Array(
+  Schema.BigInt.check(Schema.isGreaterThanBigInt(0n)),
+);
 
 const RpcTransaction = Schema.Union([
   Schema.Struct({
@@ -172,6 +178,13 @@ export class Ledger extends Context.Service<
       enforce: (transaction) =>
         ask("simulateTransaction", () =>
           server.simulateTransaction(transaction, undefined, "enforce"),
+        ).pipe(
+          Effect.tap((simulation) =>
+            decode(
+              "simulateTransaction",
+              ResourceFees,
+            )(footprintFees(simulation)),
+          ),
         ),
       send: (transaction) =>
         ask("sendTransaction", () => server.sendTransaction(transaction)).pipe(
@@ -242,6 +255,16 @@ export class Ledger extends Context.Service<
         ),
     });
   });
+}
+
+function footprintFees(simulation: rpc.Api.SimulateTransactionResponse) {
+  if (rpc.Api.isSimulationError(simulation)) return [];
+
+  const footprints = rpc.Api.isSimulationRestore(simulation)
+    ? [simulation.transactionData, simulation.restorePreamble.transactionData]
+    : [simulation.transactionData];
+
+  return footprints.map((footprint) => footprint.build().resourceFee);
 }
 
 function ask<A>(request: string, run: () => Promise<A>) {
