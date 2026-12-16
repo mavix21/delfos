@@ -9,8 +9,8 @@ import {
 } from "@stellar/stellar-sdk";
 import { Effect, Option, Schema } from "effect";
 import {
-  type ContractSigner,
   createWebAuthnSigner,
+  signersEqual,
   signerToScVal,
 } from "smart-account-kit";
 import { Client } from "smart-account-kit-bindings";
@@ -232,8 +232,12 @@ const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
     ledger.read(release.sponsor, expected.account, method, args).pipe(
       Effect.flatMap(Effect.fromOption),
       Effect.flatMap((value) =>
-        Schema.decodeUnknownEffect(schema)(spec.funcResToNative(method, value)),
+        Effect.try({
+          try: () => spec.funcResToNative(method, value),
+          catch: () => new AccountRejected({ reason: "rule" }),
+        }),
       ),
+      Effect.flatMap(Schema.decodeUnknownEffect(schema)),
       Effect.catchTags({
         NoSuchElementError: () => new AccountRejected({ reason: "rule" }),
         SchemaError: () => new AccountRejected({ reason: "rule" }),
@@ -248,14 +252,10 @@ const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
     OriginalRule,
   );
 
-  if (signerXdr(rule.signers[0]) !== signerXdr(expected.signer)) {
+  if (!signersEqual(rule.signers[0], expected.signer)) {
     return yield* new AccountRejected({ reason: "rule" });
   }
 });
-
-function signerXdr(signer: ContractSigner) {
-  return hex(signerToScVal(signer).toXdr());
-}
 
 function argsHash(args: ReadonlyArray<xdr.ScVal>) {
   return hex(hash(xdr.ScVal.scvVec([...args]).toXdr()));
