@@ -1,0 +1,190 @@
+import {
+  Address,
+  Networks,
+  SorobanDataBuilder,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { Schema } from "effect";
+
+const LEDGER_HEADER_BYTES = 324;
+const LEDGER_CLOSE_META_BYTES = 412;
+const TRANSACTION_META_BYTES = 8;
+const TRANSACTION_RESULT_BYTES = 20;
+
+const Call = Schema.fromJsonString(
+  Schema.Struct({
+    method: Schema.String,
+    params: Schema.NullOr(
+      Schema.Struct({
+        keys: Schema.optionalKey(Schema.Array(Schema.String)),
+        transaction: Schema.optionalKey(Schema.String),
+        authMode: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  }),
+);
+
+export interface Invocation {
+  readonly contract: string;
+  readonly method: string;
+  readonly args: ReadonlyArray<xdr.ScVal>;
+}
+
+export interface FakeRpc {
+  sequence: number;
+  closeTime: bigint;
+  creationReads: number;
+  readonly executables: Map<string, string>;
+  readonly creation: { readonly ledger: number; readonly envelope: string };
+  readonly views: Map<string, xdr.ScVal>;
+  record: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>;
+}
+
+export function fakeFetch(chain: FakeRpc) {
+  return async (url: string | URL, init?: RequestInit) => {
+    if (!init?.body || !String(url).includes("soroban")) {
+      return new Response("{}", { status: 404 });
+    }
+
+    const { method, params } = Schema.decodeUnknownSync(Call)(init.body);
+
+    return Response.json({
+      jsonrpc: "2.0",
+      id: 1,
+      result: answer(chain, method, params),
+    });
+  };
+}
+
+function answer(
+  chain: FakeRpc,
+  method: string,
+  params: (typeof Call.Type)["params"],
+) {
+  switch (method) {
+    case "getNetwork":
+      return { passphrase: Networks.TESTNET, protocolVersion: 30 };
+    case "getLatestLedger":
+      return {
+        id: "00",
+        sequence: chain.sequence,
+        protocolVersion: "30",
+        closeTime: String(chain.closeTime),
+        headerXdr: zeros(LEDGER_HEADER_BYTES),
+        metadataXdr: zeros(LEDGER_CLOSE_META_BYTES),
+      };
+    case "getTransaction":
+      return transaction(chain);
+    case "getLedgerEntries":
+      return {
+        latestLedger: chain.sequence,
+        entries: (params?.keys ?? []).map((key) => ledgerEntry(chain, key)),
+      };
+    default:
+      return simulation(
+        chain,
+        params?.transaction ?? "",
+        params?.authMode === "record",
+      );
+  }
+}
+
+function transaction(chain: FakeRpc) {
+  if (chain.creationReads === 0) return { status: "NOT_FOUND" };
+
+  chain.creationReads -= 1;
+
+  return {
+    status: "SUCCESS",
+    ledger: chain.creation.ledger,
+    envelopeXdr: chain.creation.envelope,
+    resultXdr: zeros(TRANSACTION_RESULT_BYTES),
+    resultMetaXdr: zeros(TRANSACTION_META_BYTES),
+  };
+}
+
+function ledgerEntry(chain: FakeRpc, key: string) {
+  const ledgerKey = xdr.LedgerKey.fromXdr(key, "base64");
+
+  const contract =
+    ledgerKey.type === "contractData"
+      ? Address.fromScAddress(ledgerKey.contractData.contract).toString()
+      : undefined;
+
+  const running = chain.executables.get(contract ?? "");
+
+  return { key, xdr: entryData(contract, running).toXdr("base64") };
+}
+
+function entryData(contract: string | undefined, running: string | undefined) {
+  if (contract === undefined || running === undefined) {
+    return xdr.LedgerEntryData.contractCode(
+      new xdr.ContractCodeEntry({
+        ext: xdr.ContractCodeEntryExt.v0(),
+        hash: new Uint8Array(32),
+        code: new Uint8Array(),
+      }),
+    );
+  }
+
+  return xdr.LedgerEntryData.contractData(
+    new xdr.ContractDataEntry({
+      ext: xdr.ExtensionPoint.v0(),
+      contract: Address.fromString(contract).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+      val: xdr.ScVal.scvContractInstance(
+        new xdr.ScContractInstance({
+          executable: xdr.ContractExecutable.contractExecutableWasm(
+            xdr.decodeBytes(running, "hex"),
+          ),
+          storage: null,
+        }),
+      ),
+    }),
+  );
+}
+
+function simulation(chain: FakeRpc, envelope: string, recording: boolean) {
+  const built = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
+  const [operation] = "operations" in built ? built.operations : [];
+
+  if (
+    operation?.type !== "invokeHostFunction" ||
+    operation.func.type !== "hostFunctionTypeInvokeContract"
+  ) {
+    return { error: "not an invocation", latestLedger: chain.sequence };
+  }
+
+  const invoked = operation.func.invokeContract;
+
+  const call = {
+    contract: Address.fromScAddress(invoked.contractAddress).toString(),
+    method: invoked.functionName.toString(),
+    args: invoked.args,
+  };
+
+  const auth = recording ? chain.record(call) : [];
+  const value = recording ? xdr.ScVal.scvVoid() : chain.views.get(call.method);
+
+  if (!value || (recording && auth.length === 0)) {
+    return { error: "HostError", latestLedger: chain.sequence };
+  }
+
+  return {
+    latestLedger: chain.sequence,
+    minResourceFee: "0",
+    transactionData: new SorobanDataBuilder().build().toXdr("base64"),
+    results: [
+      {
+        auth: auth.map((entry) => entry.toXdr("base64")),
+        xdr: value.toXdr("base64"),
+      },
+    ],
+  };
+}
+
+function zeros(length: number) {
+  return xdr.encodeBytes(new Uint8Array(length), "base64");
+}

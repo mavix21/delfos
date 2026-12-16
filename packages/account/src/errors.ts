@@ -61,3 +61,25 @@ export class AccountRejected extends Schema.TaggedError<AccountRejected>()(
     return `The live account no longer has only its original owner: ${this.reason}`;
   }
 }
+
+export const TradeFault = Schema.Literals([
+  "connection",
+  "market",
+  "quote",
+  "refused",
+  "authorization",
+  "superseded",
+  "cancelled",
+  "signing",
+]);
+
+export type TradeFault = typeof TradeFault.Type;
+
+export class TradeRejected extends Schema.TaggedError<TradeRejected>()(
+  "TradeRejected",
+  { reason: TradeFault },
+) {
+  override get message() {
+    return `The trade was not signed: ${this.reason}`;
+  }
+}

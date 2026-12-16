@@ -22,6 +22,11 @@ const Network = Schema.Struct({
   protocolVersion: Schema.Int,
 });
 
+const LatestLedger = Schema.Struct({
+  sequence: Schema.Int,
+  closeTime: Schema.BigIntFromString,
+});
+
 const RpcTransaction = Schema.Struct({
   status: Schema.Literals(["SUCCESS", "FAILED"]),
   ledger: Schema.Int,
@@ -44,6 +49,7 @@ export class Ledger extends Context.Service<
   Ledger,
   {
     readonly network: Effect.Effect<typeof Network.Type, LedgerUnavailable>;
+    readonly latest: Effect.Effect<typeof LatestLedger.Type, LedgerUnavailable>;
     exists(key: xdr.LedgerKey): Effect.Effect<boolean, LedgerUnavailable>;
     executableHash(
       contract: string,
@@ -54,6 +60,15 @@ export class Ledger extends Context.Service<
       method: string,
       args: Array<xdr.ScVal>,
     ): Effect.Effect<Option.Option<xdr.ScVal>, LedgerUnavailable>;
+    record(
+      source: string,
+      contract: string,
+      method: string,
+      args: Array<xdr.ScVal>,
+    ): Effect.Effect<
+      Option.Option<ReadonlyArray<xdr.SorobanAuthorizationEntry>>,
+      LedgerUnavailable
+    >;
     rpcTransaction(
       hash: string,
     ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
@@ -71,9 +86,45 @@ export class Ledger extends Context.Service<
         Effect.map(({ entries }) => Option.fromNullishOr(entries[0])),
       );
 
+    const simulate = (
+      source: string,
+      contract: string,
+      method: string,
+      args: Array<xdr.ScVal>,
+      authMode?: rpc.Api.SimulationAuthMode,
+    ) =>
+      ask("simulateTransaction", () =>
+        server.simulateTransaction(
+          new TransactionBuilder(new Account(source, "0"), {
+            fee: BASE_FEE,
+            networkPassphrase: Networks.TESTNET,
+          })
+            .addOperation(
+              Operation.invokeContractFunction({
+                contract,
+                function: method,
+                args,
+              }),
+            )
+            .setTimeout(30)
+            .build(),
+          undefined,
+          authMode,
+        ),
+      ).pipe(
+        Effect.map((response) =>
+          rpc.Api.isSimulationSuccess(response)
+            ? Option.fromNullishOr(response.result)
+            : Option.none(),
+        ),
+      );
+
     return Ledger.of({
       network: ask("getNetwork", () => server.getNetwork()).pipe(
         Effect.flatMap(decode("getNetwork", Network)),
+      ),
+      latest: ask("getLatestLedger", () => server.getLatestLedger()).pipe(
+        Effect.flatMap(decode("getLatestLedger", LatestLedger)),
       ),
       exists: (key) => entry(key).pipe(Effect.map(Option.isSome)),
       executableHash: (contract) =>
@@ -81,28 +132,12 @@ export class Ledger extends Context.Service<
           Effect.map(Option.flatMap(({ val }) => wasmHashOf(val))),
         ),
       read: (source, contract, method, args) =>
-        ask("simulateTransaction", () =>
-          server.simulateTransaction(
-            new TransactionBuilder(new Account(source, "0"), {
-              fee: BASE_FEE,
-              networkPassphrase: Networks.TESTNET,
-            })
-              .addOperation(
-                Operation.invokeContractFunction({
-                  contract,
-                  function: method,
-                  args,
-                }),
-              )
-              .setTimeout(30)
-              .build(),
-          ),
-        ).pipe(
-          Effect.map((response) =>
-            rpc.Api.isSimulationSuccess(response)
-              ? Option.fromNullishOr(response.result?.retval)
-              : Option.none(),
-          ),
+        simulate(source, contract, method, args).pipe(
+          Effect.map(Option.map(({ retval }) => retval)),
+        ),
+      record: (source, contract, method, args) =>
+        simulate(source, contract, method, args, "record").pipe(
+          Effect.map(Option.map(({ auth }) => auth)),
         ),
       rpcTransaction: (hash) =>
         ask("getTransaction", () => server.getTransaction(hash)).pipe(

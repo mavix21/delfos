@@ -7,6 +7,7 @@ mod ledger;
 mod liquidity;
 mod merge;
 mod operation;
+mod passkey;
 mod payout;
 mod pricing;
 mod recovery;

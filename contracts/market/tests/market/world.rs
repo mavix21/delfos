@@ -1,10 +1,10 @@
 use std::cell::Cell;
 
-use market::{MarketClient, MarketError, Outcome, Pool, Position, Resolution, State};
+use market::{Market, MarketClient, MarketError, Outcome, Pool, Position, Resolution, State};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{xdr, Address, Env, IntoVal, InvokeError, Val, Vec};
 
-use crate::fixture::{deploy_usdc, register_market, testnet, CUTOFF, FEE_BPS};
+use crate::fixture::{deploy_usdc, register_market, rules_hash, testnet, CUTOFF, FEE_BPS};
 use crate::signing::{invocation, Signer};
 
 const PROVIDER_SEED: u8 = 100;
@@ -79,10 +79,29 @@ impl World {
         world
     }
 
+    pub fn listed_at(env: Env, market: &Address, fee_bps: u32, liquidity: i128) -> Self {
+        let world = Self::registered(env, |env, provider| {
+            let terms = (rules_hash(env), CUTOFF, None::<Address>, provider, fee_bps);
+
+            env.register_at(market, Market, terms)
+        });
+
+        world.mint(&world.provider.address, liquidity);
+        assert_eq!(world.seed(liquidity), Ok(()));
+
+        world
+    }
+
     fn deployed(env: Env, resolver: Option<Address>, fee_bps: u32) -> Self {
+        Self::registered(env, |env, provider| {
+            register_market(env, resolver, &provider, fee_bps)
+        })
+    }
+
+    fn registered(env: Env, register: impl FnOnce(&Env, Address) -> Address) -> Self {
         let usdc = deploy_usdc(&env);
         let provider = Signer::contract(&env, PROVIDER_SEED);
-        let market = register_market(&env, resolver, &provider.address, fee_bps);
+        let market = register(&env, provider.address.clone());
         let issuer = Signer::issuer(&env);
 
         Self {

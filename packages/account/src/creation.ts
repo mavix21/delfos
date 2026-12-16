@@ -207,7 +207,7 @@ const verifyTransaction = Effect.fn("verifyTransaction")(function* (
   }
 });
 
-const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
+export const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
   release: AccountRelease,
   expected: ReturnType<typeof deriveAccount>,
 ) {
