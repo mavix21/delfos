@@ -13,16 +13,15 @@ import {
   verifyCreation,
   verifyOwnerRule,
 } from "./creation.ts";
-import { TradeRejected } from "./errors.ts";
+import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger, RPC_URL } from "./ledger.ts";
-import { verifyRelease } from "./release.ts";
+import { type AccountRelease, verifyRelease } from "./release.ts";
 import {
   quoteTrade,
   tradeArgs,
   tradeAuthorization,
   TradeIntent,
   TradeOrder,
-  type TradeRelease,
   verifyMarket,
 } from "./trade.ts";
 
@@ -31,7 +30,7 @@ const SIGNATURE_LEDGERS = 12;
 export type Passkeys = NonNullable<SmartAccountConfig["webAuthn"]>;
 
 export const connectTrader = Effect.fn("connectTrader")(function* (
-  release: TradeRelease,
+  release: AccountRelease,
   evidence: CreationEvidence,
   passkeys?: Passkeys,
 ) {
@@ -129,7 +128,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
 });
 
 const connectKit = Effect.fn("connectKit")(function* (
-  release: TradeRelease,
+  release: AccountRelease,
   owner: CreationEvidence,
   credentialId: string,
   passkeys: Passkeys | undefined,
@@ -174,7 +173,7 @@ const connectKit = Effect.fn("connectKit")(function* (
 
       return { kit, wallet: await kit.connectWallet() };
     },
-    catch: () => new TradeRejected({ reason: "connection" }),
+    catch: () => new LedgerUnavailable({ request: "connectWallet" }),
   });
 
   if (connection.wallet?.contractId !== owner.account) {

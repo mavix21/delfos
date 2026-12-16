@@ -44,7 +44,7 @@ export interface FakeRpc {
 export function fakeFetch(chain: FakeRpc) {
   return async (url: string | URL, init?: RequestInit) => {
     if (!init?.body || !String(url).includes("soroban")) {
-      return new Response("{}", { status: 404 });
+      return Response.json({ status: 404 }, { status: 404 });
     }
 
     const { method, params } = Schema.decodeUnknownSync(Call)(init.body);
