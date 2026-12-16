@@ -1,0 +1,99 @@
+import { assert, it } from "@effect/vitest";
+import { Address, xdr } from "@stellar/stellar-sdk";
+import { Effect } from "effect";
+import { afterEach, beforeEach, vi } from "vitest";
+import { LedgerUnavailable, TradeRejected } from "./errors.ts";
+import { fakeFetch } from "./fake-rpc.ts";
+import { Ledger } from "./ledger.ts";
+import { ContractId } from "./release.ts";
+import { currentRound, holdings } from "./round.ts";
+import { i128, market, NOW, struct, testTrader, u64 } from "./test/trades.ts";
+
+const { world, evidence } = testTrader({
+  credentialId: Uint8Array.of(1),
+  publicKey: new Uint8Array(65).fill(4),
+});
+
+const fixing = (timestamp: bigint) =>
+  struct([
+    [
+      "primary",
+      struct([
+        ["price", i128("9876100000000000000")],
+        ["timestamp", u64(timestamp)],
+      ]),
+    ],
+  ]);
+
+let chain = world();
+
+beforeEach(() => {
+  chain = world();
+  chain.closeTime = NOW + 299n;
+  chain.views.set("market_at", Address.fromString(market).toScVal());
+  chain.views.set("fixing", fixing(NOW));
+  vi.stubGlobal("fetch", fakeFetch(chain));
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+const round = currentRound.pipe(Effect.provide(Ledger.testnet));
+
+it.effect(
+  "keeps the opening price for the current five-minute interval until cutoff",
+  () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* round, {
+        market: ContractId.make(market),
+        end: 1800000300n,
+        opening: 9876100000000000000n,
+      });
+    }),
+);
+
+it.effect("distinguishes an unlisted interval from a failed lookup", () =>
+  Effect.gen(function* () {
+    chain.views.set("market_at", xdr.ScVal.scvVoid());
+    assert.isNull((yield* round).market);
+    chain.views.delete("market_at");
+    assert.instanceOf(yield* Effect.flip(round), LedgerUnavailable);
+  }),
+);
+
+it.effect.each([
+  {
+    name: "cutoff",
+    view: "config",
+    value: struct([["cutoff", u64(NOW + 600n)]]),
+  },
+  { name: "opening price", view: "fixing", value: fixing(NOW - 300n) },
+])("rejects another interval's $name", ({ view, value }) =>
+  Effect.gen(function* () {
+    chain.views.set(view, value);
+    const failure = yield* Effect.flip(round);
+    assert.instanceOf(failure, TradeRejected);
+    assert.equal(failure.reason, "market");
+  }),
+);
+
+it.effect(
+  "refuses a negative holding instead of treating it as available",
+  () =>
+    Effect.gen(function* () {
+      chain.views.set("balance", i128("10000000"));
+      chain.views.set(
+        "position",
+        struct([
+          ["no", i128("-1")],
+          ["yes", i128("123")],
+        ]),
+      );
+
+      const failure = yield* Effect.flip(
+        holdings(ContractId.make(market), evidence.account),
+      );
+
+      assert.instanceOf(failure, TradeRejected);
+      assert.equal(failure.reason, "market");
+    }).pipe(Effect.provide(Ledger.testnet)),
+);

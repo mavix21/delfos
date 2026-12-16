@@ -10,12 +10,14 @@ import { TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
 import { type AccountRelease, ContractId } from "./release.ts";
 
-const BTC_FACTORY = "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
+export const BTC_FACTORY =
+  "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
 
 const MARKET_WASM_HASH =
   "3b4b313993f0fb385fb3a1ed611f2dbcf5033b56499b1bb81fefd5f1e9347e10";
 
-const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+export const USDC_SAC =
+  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
 const UNITS_RANGE = Schema.isBetweenBigInt({
   minimum: 1n,
@@ -66,7 +68,7 @@ const QUOTES = {
 };
 
 export const verifyMarket = Effect.fn("verifyMarket")(function* (
-  release: AccountRelease,
+  release: Pick<AccountRelease, "sponsor">,
   market: TradeOrder["market"],
 ) {
   const ledger = yield* Ledger;
@@ -98,7 +100,7 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
 });
 
 export const quoteTrade = Effect.fn("quoteTrade")(function* (
-  release: AccountRelease,
+  release: Pick<AccountRelease, "sponsor">,
   order: TradeOrder,
 ) {
   const ledger = yield* Ledger;

@@ -1,0 +1,272 @@
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  hash,
+  Keypair,
+  nativeToScVal,
+  Networks,
+  Operation,
+  scValToNative,
+  StrKey,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { Schema } from "effect";
+import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
+
+import { CreationEvidence, deriveAccount, type Passkey } from "../creation.ts";
+import { fakeFetch, type FakeRpc, type Invocation } from "../fake-rpc.ts";
+import fixture from "../fixtures/signed-trades.json" with { type: "json" };
+import { AccountRelease } from "../release.ts";
+
+const ACCOUNT_CODE =
+  "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
+
+const VERIFIER_CODE =
+  "e63a030d0f1a1481e36059a4837c433083b33e704c1f9625b7314795b6d72b76";
+
+const MARKET_CODE =
+  "3b4b313993f0fb385fb3a1ed611f2dbcf5033b56499b1bb81fefd5f1e9347e10";
+
+const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
+export const FACTORY =
+  "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
+
+export const RP_ID = "sign.delfos.example";
+
+export const NOW = 1_800_000_000n;
+
+const SEQUENCE = 1_000;
+
+const CREATION_LEDGER = 900;
+
+const id = (name: string) => hash(new TextEncoder().encode(name));
+
+const sponsor = Keypair.fromRawEd25519Seed(id("delfos sponsor")).publicKey();
+
+export const market = StrKey.encodeContract(id("delfos test market"));
+
+export const otherContract = StrKey.encodeContract(id("another contract"));
+
+export const release = Schema.decodeSync(AccountRelease)({
+  accountWasmHash: ACCOUNT_CODE,
+  verifier: {
+    address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    wasmHash: VERIFIER_CODE,
+  },
+  sponsor,
+  relyingPartyId: RP_ID,
+  exclusiveRelyingPartyControl: true,
+});
+
+export const struct = (fields: Array<[string, xdr.ScVal]>) =>
+  xdr.ScVal.scvMap(
+    fields.map(
+      ([key, val]) =>
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val }),
+    ),
+  );
+
+const u128 = (value: string) => nativeToScVal(BigInt(value), { type: "u128" });
+
+export const u64 = (value: bigint) => nativeToScVal(value, { type: "u64" });
+
+export const i128 = (value: string) =>
+  nativeToScVal(BigInt(value), { type: "i128" });
+
+const vec = (...values: Array<xdr.ScVal>) => xdr.ScVal.scvVec(values);
+
+export const quoted = (
+  output: [string, string],
+  fee: string,
+  expiresAt = NOW + 30n,
+) =>
+  struct([
+    ["expires_at", u64(expiresAt)],
+    ["fee", u128(fee)],
+    [output[0], u128(output[1])],
+  ]);
+
+export const invocation = (
+  contract: string,
+  method: string,
+  args: ReadonlyArray<xdr.ScVal>,
+  calls: Array<xdr.SorobanAuthorizedInvocation> = [],
+) =>
+  new xdr.SorobanAuthorizedInvocation({
+    function:
+      xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(contract).toScAddress(),
+          functionName: method,
+          args: [...args],
+        }),
+      ),
+    subInvocations: calls,
+  });
+
+export const payment = (
+  from: xdr.ScVal | undefined,
+  to: string,
+  amount: xdr.ScVal | undefined,
+) =>
+  invocation(USDC, "transfer", [
+    from ?? xdr.ScVal.scvVoid(),
+    Address.fromString(to).toScVal(),
+    amount ?? xdr.ScVal.scvVoid(),
+  ]);
+
+export const marketCall = ({ contract, method, args }: Invocation) =>
+  invocation(
+    contract,
+    method,
+    args,
+    method === "buy" ? [payment(args[0], contract, args[2])] : [],
+  );
+
+export const credentials = (address: string, nonce: bigint) =>
+  new xdr.SorobanAddressCredentials({
+    address: Address.fromString(address).toScAddress(),
+    nonce,
+    signatureExpirationLedger: 0,
+    signature: xdr.ScVal.scvVoid(),
+  });
+
+export function testTrader(owner: Passkey) {
+  const derived = deriveAccount(release, owner);
+
+  const creation = new TransactionBuilder(new Account(sponsor, "1"), {
+    fee: BASE_FEE,
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.createCustomContract({
+        address: Address.fromString(sponsor),
+        wasmHash: xdr.decodeBytes(ACCOUNT_CODE, "hex"),
+        salt: derived.salt,
+        constructorArgs: [
+          xdr.ScVal.scvVec([signerToScVal(derived.signer)]),
+          xdr.ScVal.scvMap([]),
+        ],
+      }),
+    )
+    .setTimeout(0)
+    .build();
+
+  const evidence = CreationEvidence.make({
+    ...owner,
+    transactionHash: xdr.encodeBytes(creation.hash(), "hex"),
+    ledger: CREATION_LEDGER,
+    account: derived.account,
+    accountWasmHash: ACCOUNT_CODE,
+    constructorArgsHash: derived.constructorArgsHash,
+  });
+
+  const rule = struct([
+    ["context_type", vec(xdr.ScVal.scvSymbol("Default"))],
+    ["id", xdr.ScVal.scvU32(0)],
+    ["name", xdr.ScVal.scvString("multisig")],
+    ["policies", vec()],
+    ["policy_ids", vec()],
+    ["signer_ids", vec(xdr.ScVal.scvU32(0))],
+    [
+      "signers",
+      vec(
+        signerToScVal(
+          createWebAuthnSigner(
+            release.verifier.address,
+            owner.publicKey,
+            owner.credentialId,
+          ),
+        ),
+      ),
+    ],
+    ["valid_until", xdr.ScVal.scvVoid()],
+  ]);
+
+  const authorized = (
+    rootInvocation: xdr.SorobanAuthorizedInvocation,
+    nonce = 1_001n,
+  ) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+        credentials(derived.account, nonce),
+      ),
+      rootInvocation,
+    });
+
+  const world = (): FakeRpc => ({
+    sequence: SEQUENCE,
+    closeTime: NOW,
+    creationReads: Number.POSITIVE_INFINITY,
+    executables: new Map([
+      [release.verifier.address, VERIFIER_CODE],
+      [derived.account, ACCOUNT_CODE],
+      [market, MARKET_CODE],
+    ]),
+    creation: { ledger: CREATION_LEDGER, envelope: creation.toXdr() },
+    views: new Map<string, xdr.ScVal>([
+      ["get_context_rules_count", xdr.ScVal.scvU32(1)],
+      ["get_context_rule", rule],
+      [`${FACTORY}.is_market`, xdr.ScVal.scvBool(true)],
+      ["config", struct([["cutoff", u64(NOW + 300n)]])],
+      [
+        "quote_buy",
+        quoted(
+          ["shares_out", fixture.trades.buy.intent.minOut],
+          fixture.trades.buy.fee,
+        ),
+      ],
+      [
+        "quote_sell",
+        quoted(
+          ["usdc_out", fixture.trades.sell.intent.minOut],
+          fixture.trades.sell.fee,
+        ),
+      ],
+    ]),
+    record: (call) => [
+      authorized(marketCall(call), call.method === "buy" ? 1_001n : 1_002n),
+    ],
+  });
+
+  return { authorized, derived, evidence, world };
+}
+
+export function browserTrader(owner: Passkey) {
+  const { evidence, world } = testTrader(owner);
+  const chain = world();
+  let saleAmount: bigint | undefined;
+  const record = chain.record;
+  chain.record = (call) => {
+    const amount = call.args[2];
+
+    if (call.method === "sell" && amount)
+      saleAmount = Schema.decodeUnknownSync(Schema.BigInt)(
+        scValToNative(amount),
+      );
+
+    return record(call);
+  };
+
+  chain.views.set("balance", i128("100000000"));
+  chain.views.set(
+    "position",
+    struct([
+      ["no", u128("0")],
+      ["yes", u128("30000001")],
+    ]),
+  );
+
+  return {
+    rpc: fakeFetch(chain),
+    saleAmount: () => saleAmount,
+    session: {
+      release,
+      evidence: Schema.encodeSync(CreationEvidence)(evidence),
+    },
+    round: { market, end: NOW + 300n, opening: 9876100000000000000n },
+  };
+}

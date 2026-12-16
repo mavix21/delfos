@@ -126,7 +126,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
       };
     });
 
-    return { intent, fee, confirm };
+    return { intent, fee, cutoff, confirm };
   });
 
   return { account: owner.account, prepare };
