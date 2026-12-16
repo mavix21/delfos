@@ -107,23 +107,23 @@ test("cancellation preserves the order and each fresh confirmation uses one pass
 }) => {
   const attempts = await openRound(page);
   const price = page.getByRole("button", { name: "Check price" });
-  const buy = page.getByRole("button", { name: /Buy Yes/ });
+  const sign = page.getByRole("button", { name: "Sign only" });
   const done = page.getByRole("button", { name: "Done" });
   const amount = page.getByRole("textbox");
 
   await amount.fill("2,01");
   await price.click();
-  await buy.waitFor();
+  await sign.waitFor();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
   await page.evaluate(() => sessionStorage.setItem("cancelNext", "1"));
-  await buy.click();
+  await sign.click();
   await expect(amount).toHaveValue("2,01");
   expect(await attempts()).toEqual({ prompts: 1, assertions: 0 });
   await price.click();
-  await buy.click();
+  await sign.click();
   await done.click();
   expect(await attempts()).toEqual({ prompts: 2, assertions: 1 });
-  await page.getByRole("radio", { name: "Cash out" }).click();
+  await page.getByRole("tab", { name: "Buy" }).press("ArrowRight");
   await expect(amount).toHaveValue("3.0000001");
   await page.getByRole("radio", { name: "No", exact: true }).click();
   await expect(amount).toHaveValue("");
@@ -131,11 +131,11 @@ test("cancellation preserves the order and each fresh confirmation uses one pass
   await amount.fill("1,21");
   await price.click();
   await expect(page.getByRole("definition").last()).toHaveText("$1.79");
-  await page.getByRole("button", { name: "Change my pick" }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "All", exact: true }).click();
   await price.click();
   await expect(page.getByRole("definition").last()).toHaveText("$0.00");
-  await page.getByRole("button", { name: /Cash out for/ }).click();
+  await sign.click();
   await done.waitFor();
   expect(await attempts()).toEqual({ prompts: 3, assertions: 2 });
 });
@@ -144,7 +144,9 @@ test("a guest can review a price without signing", async ({ page }) => {
   const attempts = await openRound(page, true);
   await page.getByRole("button", { name: "Check price" }).click();
   await expect(page.getByRole("definition").last()).toHaveText("$3.92");
-  await expect(page.getByRole("button", { name: /Buy Yes/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Sign-in unavailable" }),
+  ).toBeDisabled();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
 
@@ -152,13 +154,13 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   page,
 }) => {
   const attempts = await openRound(page);
-  const buy = page.getByRole("button", { name: /Buy Yes/ });
+  const sign = page.getByRole("button", { name: "Sign only" });
   const refresh = page.getByRole("button", { name: "Get a new price" });
   await page.getByRole("button", { name: "Check price" }).click();
-  await buy.waitFor();
+  await sign.waitFor();
   await page.clock.setFixedTime(at(30));
   await refresh.waitFor();
-  await expect(buy).toHaveCount(0);
+  await expect(sign).toHaveCount(0);
   await page.clock.setFixedTime(at(300));
   await page.getByRole("button", { name: "Find the next round" }).waitFor();
   await expect(refresh).toHaveCount(0);
