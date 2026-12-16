@@ -19,6 +19,8 @@ const MARKET_WASM_HASH =
 export const USDC_SAC =
   "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+export const SIGNATURE_LEDGERS = 12;
+
 const UNITS_RANGE = Schema.isBetweenBigInt({
   minimum: 1n,
   maximum: (1n << 127n) - 1n,
@@ -159,7 +161,25 @@ export function tradeAuthorization(owner: string, intent: TradeIntent) {
   );
 }
 
-function invocation(
+export function contextRuleIds(action: TradeOrder["action"]) {
+  return action === "buy" ? [0, 0] : [0];
+}
+
+export function isOwnerTrade(
+  entry: xdr.SorobanAuthorizationEntry,
+  owner: string,
+  intent: TradeIntent,
+) {
+  return (
+    entry.credentials.type === "sorobanCredentialsAddressV2" &&
+    Address.fromScAddress(entry.credentials.addressV2.address).toString() ===
+      owner &&
+    entry.rootInvocation.toXdr("base64") ===
+      tradeAuthorization(owner, intent).toXdr("base64")
+  );
+}
+
+export function invocation(
   contract: string,
   method: string,
   args: Array<xdr.ScVal>,

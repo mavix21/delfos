@@ -20,12 +20,16 @@ export const ContractId = Schema.String.check(
   Schema.makeFilter((value: string) => StrKey.isValidContract(value)),
 ).pipe(Schema.brand("ContractId"));
 
-const SponsorId = Schema.String.check(
+const PayerKey = Schema.String.check(
   Schema.makeFilter(
     (value: string) =>
       StrKey.isValidEd25519PublicKey(value) && value !== PUBLIC_KIT_DEPLOYER,
   ),
-).pipe(Schema.brand("SponsorId"));
+);
+
+const SponsorId = PayerKey.pipe(Schema.brand("SponsorId"));
+
+export const TreasuryId = PayerKey.pipe(Schema.brand("TreasuryId"));
 
 const RelyingPartyId = Schema.String.check(
   Schema.isPattern(

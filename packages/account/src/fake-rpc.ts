@@ -20,6 +20,7 @@ const Call = Schema.fromJsonString(
         keys: Schema.optionalKey(Schema.Array(Schema.String)),
         transaction: Schema.optionalKey(Schema.String),
         authMode: Schema.optionalKey(Schema.String),
+        hash: Schema.optionalKey(Schema.String),
       }),
     ),
   }),
@@ -39,12 +40,38 @@ export interface FakeRpc {
   readonly creation: { readonly ledger: number; readonly envelope: string };
   readonly views: Map<string, xdr.ScVal>;
   record: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>;
+  oldestCloseTime: bigint;
+  simulated: () => Simulated;
+  submit: () => Acknowledgement;
+  readonly sent: Array<string>;
+  readonly landed: Map<string, Landed>;
+  readonly history: Map<string, Landed>;
+}
+
+export interface Simulated {
+  readonly error?: string;
+  readonly transactionData?: string;
+  readonly minResourceFee?: string;
+  readonly restorePreamble?: {
+    readonly transactionData: string;
+    readonly minResourceFee: string;
+  };
+}
+
+export interface Acknowledgement {
+  readonly status: "PENDING" | "DUPLICATE" | "TRY_AGAIN_LATER" | "ERROR";
+  readonly errorResultXdr?: string;
+}
+
+export interface Landed {
+  readonly status: "SUCCESS" | "FAILED";
+  readonly envelope: string;
 }
 
 export function fakeFetch(chain: FakeRpc) {
   return async (url: string | URL, init?: RequestInit) => {
     if (!init?.body || !String(url).includes("soroban")) {
-      return Response.json({ status: 404 }, { status: 404 });
+      return horizon(chain, String(url));
     }
 
     const { method, params } = Schema.decodeUnknownSync(Call)(init.body);
@@ -55,6 +82,18 @@ export function fakeFetch(chain: FakeRpc) {
       result: answer(chain, method, params),
     });
   };
+}
+
+function horizon(chain: FakeRpc, url: string) {
+  const found = chain.history.get(url.split("/").at(-1) ?? "");
+
+  return found
+    ? Response.json({
+        successful: found.status === "SUCCESS",
+        ledger_attr: chain.sequence,
+        envelope_xdr: found.envelope,
+      })
+    : Response.json({ status: 404 }, { status: 404 });
 }
 
 function answer(
@@ -75,33 +114,68 @@ function answer(
         metadataXdr: zeros(LEDGER_CLOSE_META_BYTES),
       };
     case "getTransaction":
-      return transaction(chain);
+      return transaction(chain, params?.hash ?? "");
+    case "sendTransaction":
+      chain.sent.push(params?.transaction ?? "");
+
+      return {
+        ...chain.submit(),
+        hash: "00",
+        latestLedger: chain.sequence,
+        latestLedgerCloseTime: String(chain.closeTime),
+      };
     case "getLedgerEntries":
       return {
         latestLedger: chain.sequence,
         entries: (params?.keys ?? []).map((key) => ledgerEntry(chain, key)),
       };
     default:
-      return simulation(
-        chain,
-        params?.transaction ?? "",
-        params?.authMode === "record",
-      );
+      return params?.authMode === "enforce"
+        ? { latestLedger: chain.sequence, ...chain.simulated() }
+        : simulation(
+            chain,
+            params?.transaction ?? "",
+            params?.authMode === "record",
+          );
   }
 }
 
-function transaction(chain: FakeRpc) {
-  if (chain.creationReads === 0) return { status: "NOT_FOUND" };
+function transaction(chain: FakeRpc, hash: string) {
+  const retained = {
+    latestLedgerCloseTime: String(chain.closeTime),
+    oldestLedgerCloseTime: String(chain.oldestCloseTime),
+  };
 
-  chain.creationReads -= 1;
+  const found =
+    hash === hashOf(chain.creation.envelope)
+      ? creation(chain)
+      : chain.landed.get(hash);
+
+  if (!found) return { status: "NOT_FOUND", ...retained };
 
   return {
-    status: "SUCCESS",
+    ...retained,
+    status: found.status,
     ledger: chain.creation.ledger,
-    envelopeXdr: chain.creation.envelope,
+    envelopeXdr: found.envelope,
     resultXdr: zeros(TRANSACTION_RESULT_BYTES),
     resultMetaXdr: zeros(TRANSACTION_META_BYTES),
   };
+}
+
+function creation(chain: FakeRpc): Landed | undefined {
+  if (chain.creationReads === 0) return undefined;
+
+  chain.creationReads -= 1;
+
+  return { status: "SUCCESS", envelope: chain.creation.envelope };
+}
+
+function hashOf(envelope: string) {
+  return xdr.encodeBytes(
+    TransactionBuilder.fromXdr(envelope, Networks.TESTNET).hash(),
+    "hex",
+  );
 }
 
 function ledgerEntry(chain: FakeRpc, key: string) {

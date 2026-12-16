@@ -207,6 +207,12 @@ export function testTrader(owner: Passkey) {
       [market, MARKET_CODE],
     ]),
     creation: { ledger: CREATION_LEDGER, envelope: creation.toXdr() },
+    oldestCloseTime: NOW - 86_400n,
+    simulated: () => ({ error: "HostError" }),
+    submit: () => ({ status: "PENDING" }),
+    sent: [],
+    landed: new Map(),
+    history: new Map(),
     views: new Map<string, xdr.ScVal>([
       ["get_context_rules_count", xdr.ScVal.scvU32(1)],
       ["get_context_rule", rule],

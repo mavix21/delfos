@@ -7,6 +7,7 @@ import {
   NotFoundError,
   Operation,
   rpc,
+  type Transaction,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -27,10 +28,27 @@ const LatestLedger = Schema.Struct({
   closeTime: Schema.BigIntFromString,
 });
 
-const RpcTransaction = Schema.Struct({
-  status: Schema.Literals(["SUCCESS", "FAILED"]),
-  ledger: Schema.Int,
-  envelope: Schema.String,
+const RetainedHistory = {
+  latestLedgerCloseTime: Schema.BigIntFromString,
+  oldestLedgerCloseTime: Schema.BigIntFromString,
+};
+
+const RpcTransaction = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("NOT_FOUND"),
+    ...RetainedHistory,
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["SUCCESS", "FAILED"]),
+    ledger: Schema.Int,
+    envelope: Schema.String,
+    ...RetainedHistory,
+  }),
+]);
+
+const SendAnswer = Schema.Struct({
+  status: Schema.Literals(["PENDING", "DUPLICATE", "TRY_AGAIN_LATER", "ERROR"]),
+  code: Schema.UndefinedOr(Schema.String),
 });
 
 const HistoryTransaction = Schema.Struct({
@@ -43,6 +61,12 @@ export interface LedgerTransaction {
   readonly successful: boolean;
   readonly ledger: number;
   readonly envelope: string;
+}
+
+export interface LedgerLookup {
+  readonly found: Option.Option<LedgerTransaction>;
+  readonly latestCloseTime: bigint;
+  readonly oldestCloseTime: bigint;
 }
 
 export class Ledger extends Context.Service<
@@ -69,9 +93,15 @@ export class Ledger extends Context.Service<
       Option.Option<ReadonlyArray<xdr.SorobanAuthorizationEntry>>,
       LedgerUnavailable
     >;
+    enforce(
+      transaction: Transaction,
+    ): Effect.Effect<rpc.Api.SimulateTransactionResponse, LedgerUnavailable>;
+    send(
+      transaction: Transaction,
+    ): Effect.Effect<typeof SendAnswer.Type, LedgerUnavailable>;
     rpcTransaction(
       hash: string,
-    ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
+    ): Effect.Effect<LedgerLookup, LedgerUnavailable>;
     historyTransaction(
       hash: string,
     ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
@@ -139,28 +169,48 @@ export class Ledger extends Context.Service<
         simulate(source, contract, method, args, "record").pipe(
           Effect.map(Option.map(({ auth }) => auth)),
         ),
+      enforce: (transaction) =>
+        ask("simulateTransaction", () =>
+          server.simulateTransaction(transaction, undefined, "enforce"),
+        ),
+      send: (transaction) =>
+        ask("sendTransaction", () => server.sendTransaction(transaction)).pipe(
+          Effect.flatMap(({ status, errorResult }) =>
+            decode(
+              "sendTransaction",
+              SendAnswer,
+            )({ status, code: errorResult?.result.type }),
+          ),
+        ),
       rpcTransaction: (hash) =>
         ask("getTransaction", () => server.getTransaction(hash)).pipe(
           Effect.flatMap((response) =>
-            response.status === rpc.Api.GetTransactionStatus.NOT_FOUND
-              ? Effect.succeedNone
-              : decode(
-                  "getTransaction",
-                  RpcTransaction,
-                )({
-                  status: response.status,
-                  ledger: response.ledger,
-                  envelope: response.envelopeXdr.toXdr("base64"),
-                }).pipe(
-                  Effect.map(({ status, ledger, envelope }) =>
-                    Option.some({
-                      successful: status === "SUCCESS",
-                      ledger,
-                      envelope,
-                    }),
-                  ),
-                ),
+            decode(
+              "getTransaction",
+              RpcTransaction,
+            )({
+              status: response.status,
+              latestLedgerCloseTime: response.latestLedgerCloseTime,
+              oldestLedgerCloseTime: response.oldestLedgerCloseTime,
+              ...(response.status !==
+                rpc.Api.GetTransactionStatus.NOT_FOUND && {
+                ledger: response.ledger,
+                envelope: response.envelopeXdr.toXdr("base64"),
+              }),
+            }),
           ),
+          Effect.map((response) => ({
+            latestCloseTime: response.latestLedgerCloseTime,
+            oldestCloseTime: response.oldestLedgerCloseTime,
+            found:
+              response.status === "NOT_FOUND"
+                ? Option.none()
+                : Option.some({
+                    successful: response.status === "SUCCESS",
+                    ledger: response.ledger,
+                    envelope: response.envelope,
+                  }),
+          })),
         ),
       historyTransaction: (hash) =>
         ask("Horizon transaction", () =>

@@ -105,6 +105,7 @@ export function deriveAccount(release: AccountRelease, passkey: Passkey) {
     account: ContractId.make(StrKey.encodeContract(hash(preimage.toXdr()))),
     salt,
     signer,
+    constructorArgs,
     constructorArgsHash: argsHash(constructorArgs),
   };
 }
@@ -118,7 +119,7 @@ export const verifyCreation = Effect.fn("verifyCreation")(function* (
   yield* verifyRelease(release);
 
   const ledger = yield* Ledger;
-  const recent = yield* ledger.rpcTransaction(claim.transactionHash);
+  const { found: recent } = yield* ledger.rpcTransaction(claim.transactionHash);
 
   const found = Option.isSome(recent)
     ? recent
