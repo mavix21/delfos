@@ -126,5 +126,6 @@
   "cancelled_error": "Confirmation cancelled. Nothing was sent.",
   "sign_error": "Your device couldn’t confirm. Nothing was sent. Please try again.",
   "checking_price": "Checking price…",
-  "reading_cash": "Checking your Cash…"
+  "reading_cash": "Checking your Cash…",
+  "sell_position": "Cash out"
 }

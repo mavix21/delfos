@@ -31,7 +31,14 @@ function Header() {
   return (
     <header className="flex h-16 items-center gap-1 mobile:h-24 mobile:gap-3">
       <img
-        className="mr-auto w-20 dark:brightness-0 dark:invert mobile:w-36"
+        src="/polaris.svg"
+        width="36"
+        height="36"
+        alt="Delfos"
+        className="mr-auto size-8 compact:hidden dark:brightness-0 dark:invert"
+      />
+      <img
+        className="mr-auto hidden compact:block compact:w-20 dark:brightness-0 dark:invert mobile:w-36"
         src="/logo.svg"
         width="150"
         height="37"
@@ -41,6 +48,7 @@ function Header() {
       <Button
         size="small"
         tone="ghost"
+        aria-label={spanish ? "English" : "Español"}
         onClick={() => void setLocale(spanish ? "en" : "es")}
       >
         <Languages size={18} className="hidden mobile:block" />
@@ -112,7 +120,8 @@ function Market() {
   const round = response && "round" in response ? response.round : null;
   const market = round?.market ?? null;
   const end = round?.end ?? 0n;
-  const closed = market !== null && now >= end;
+  const [confirmedClosed, setConfirmedClosed] = useState(false);
+  const closed = market !== null && (confirmedClosed || now >= end);
 
   function refresh() {
     setAttempt((count) => count + 1);
@@ -218,6 +227,7 @@ function Market() {
                   disabled={loading}
                   onClick={() => {
                     if (closed) {
+                      setConfirmedClosed(false);
                       setResponse(undefined);
                       setRoundKey((value) => value + 1);
                     }
@@ -236,7 +246,14 @@ function Market() {
           )}
         </section>
         <div className="nav:col-span-5 nav:row-span-2">
-          <TradePanel key={roundKey} market={market} end={end} now={now} />
+          <TradePanel
+            key={roundKey}
+            market={market}
+            closed={closed}
+            onClosed={() => setConfirmedClosed(true)}
+            end={end}
+            now={now}
+          />
         </div>
         <div className="nav:col-span-7">
           <Rules />

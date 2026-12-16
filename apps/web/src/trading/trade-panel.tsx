@@ -7,7 +7,7 @@ import { Card } from "@delfos/ui/components/surface";
 import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
 import { useEffect, useState } from "react";
 import { m } from "../paraglide/messages.js";
-import type { Failure, Offer, verifySession } from "./offer";
+import type { Failure, Offer, Session } from "./offer";
 
 const messages = {
   LedgerUnavailable: m.network_error,
@@ -26,12 +26,15 @@ const messages = {
   signing: m.sign_error,
   cash: m.no_cash,
   holding: m.no_holding,
+  closed: m.closed_round,
 } satisfies Record<Failure, () => string>;
 
 type PanelProps = {
   market: TradeOrder["market"] | null;
   end: bigint;
   now: bigint;
+  closed: boolean;
+  onClosed: () => void;
 };
 
 const outcomeLabels = { Yes: m.yes, No: m.no };
@@ -40,7 +43,9 @@ function dollars(amount: bigint, rounding?: "up" | "down") {
   return "$" + dollarAmount(amount, rounding);
 }
 
-async function loadAccount(market: TradeOrder["market"]) {
+async function loadAccount(
+  market: TradeOrder["market"],
+): Promise<Session | null | { error: Failure }> {
   const response = await fetch("/api/trader", {
     cache: "no-store",
     mode: "same-origin",
@@ -50,7 +55,7 @@ async function loadAccount(market: TradeOrder["market"]) {
 
   if (response.status === 204) return null;
 
-  if (!response.ok) throw new Error("Account unavailable");
+  if (!response.ok) return { error: "connection" };
 
   const { verifySession } = await import("./offer");
 
@@ -90,16 +95,14 @@ function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
   );
 }
 
-export function TradePanel({ market, end, now }: PanelProps) {
+export function TradePanel({ market, end, now, closed, onClosed }: PanelProps) {
   const [action, setAction] = useState<TradeOrder["action"]>("buy");
   const [outcome, setOutcome] = useState<TradeOrder["outcome"]>("Yes");
   const [input, setInput] = useState<string | null>("2");
 
-  const [account, setAccount] = useState<Awaited<
-    ReturnType<typeof verifySession>
-  > | null>();
+  const [account, setAccount] = useState<Session | null>();
 
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState<Failure | null>(null);
   const owner = account?.owner;
   const balances = account?.balances;
   const [retry, setRetry] = useState(0);
@@ -110,10 +113,10 @@ export function TradePanel({ market, end, now }: PanelProps) {
   const buy = action === "buy";
   const held = balances?.[outcome];
 
-  const value = input ?? (held === undefined ? "" : dollarAmount(held));
+  const value = input ?? (held ? dollarAmount(held) : "");
 
   const amount = parseDollars(value);
-  const closed = market !== null && now >= end;
+
   const invalid = value !== "" && amount === null;
 
   useEffect(() => {
@@ -121,10 +124,13 @@ export function TradePanel({ market, end, now }: PanelProps) {
     let current = true;
     void loadAccount(market)
       .then((data) => {
-        if (current) setAccount(data);
+        if (!current) return;
+
+        if (data && "error" in data) setUnavailable(data.error);
+        else setAccount(data);
       })
       .catch(() => {
-        if (current) setUnavailable(true);
+        if (current) setUnavailable("LedgerUnavailable");
       });
 
     return () => {
@@ -161,8 +167,10 @@ export function TradePanel({ market, end, now }: PanelProps) {
         owner,
       );
 
-      if ("error" in result) setError(result.error);
-      else setOffer(result);
+      if ("error" in result) {
+        if (result.error === "closed") onClosed();
+        else setError(result.error);
+      } else setOffer(result);
     } catch {
       setError("LedgerUnavailable");
     } finally {
@@ -206,6 +214,7 @@ export function TradePanel({ market, end, now }: PanelProps) {
 
     return (
       <Card title={m.review_trade()}>
+        <p>{m.btc_question()}</p>
         <Summary offer={offer} held={held} />
         <div role="status" className="grid gap-3">
           {signed ? (
@@ -255,7 +264,7 @@ export function TradePanel({ market, end, now }: PanelProps) {
           value={action}
           options={[
             { value: "buy", label: m.buy() },
-            { value: "sell", label: m.cash_out() },
+            { value: "sell", label: m.sell_position() },
           ]}
           onChange={(next) => {
             edit();
@@ -319,7 +328,7 @@ export function TradePanel({ market, end, now }: PanelProps) {
               ${preset}
             </Button>
           ))}
-          {!buy && held !== undefined && (
+          {!buy && held !== undefined && held > 0n && (
             <Button
               tone="outline"
               size="small"
@@ -355,10 +364,10 @@ export function TradePanel({ market, end, now }: PanelProps) {
       </div>
       {unavailable && !closed ? (
         <>
-          <p role="alert">{m.account_error()}</p>
+          <p role="alert">{messages[unavailable]()}</p>
           <Button
             onClick={() => {
-              setUnavailable(false);
+              setUnavailable(null);
               setRetry((count) => count + 1);
             }}
           >
