@@ -17,11 +17,17 @@ const MARKET_WASM_HASH =
 
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
-const MAX_I128 = (1n << 127n) - 1n;
+const UNITS_RANGE = Schema.isBetweenBigInt({
+  minimum: 1n,
+  maximum: (1n << 127n) - 1n,
+});
 
-const Units = Schema.BigIntFromString.check(
-  Schema.isBetweenBigInt({ minimum: 1n, maximum: MAX_I128 }),
-);
+const SECONDS_RANGE = Schema.isBetweenBigInt({
+  minimum: 1n,
+  maximum: (1n << 64n) - 1n,
+});
+
+const Units = Schema.BigIntFromString.check(UNITS_RANGE);
 
 export const TradeOrder = Schema.Struct({
   market: ContractId,
@@ -35,18 +41,18 @@ export type TradeOrder = typeof TradeOrder.Type;
 export const TradeIntent = Schema.Struct({
   ...TradeOrder.fields,
   minOut: Units,
-  expiresAt: Units,
+  expiresAt: Schema.BigIntFromString.check(SECONDS_RANGE),
 });
 
 export type TradeIntent = typeof TradeIntent.Type;
 
-const Positive = Schema.BigInt.check(Schema.isGreaterThanBigInt(0n));
-
 const Quote = Schema.Struct({
-  output: Positive,
-  fee: Schema.BigInt,
-  expires_at: Positive,
+  output: Schema.BigInt.check(UNITS_RANGE),
+  fee: Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n)),
+  expires_at: Schema.BigInt.check(SECONDS_RANGE),
 });
+
+const MarketConfig = Schema.Struct({ cutoff: Schema.BigInt });
 
 const QUOTES = {
   buy: {
@@ -77,6 +83,18 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
   ) {
     return yield* new TradeRejected({ reason: "market" });
   }
+
+  const config = yield* ledger.read(release.sponsor, market, "config", []);
+
+  if (Option.isNone(config)) {
+    return yield* new TradeRejected({ reason: "market" });
+  }
+
+  const { cutoff } = yield* Schema.decodeUnknownEffect(MarketConfig)(
+    scValToNative(config.value),
+  ).pipe(Effect.mapError(() => new TradeRejected({ reason: "market" })));
+
+  return cutoff;
 });
 
 export const quoteTrade = Effect.fn("quoteTrade")(function* (
@@ -97,7 +115,7 @@ export const quoteTrade = Effect.fn("quoteTrade")(function* (
 
   const quote = yield* Schema.decodeUnknownEffect(schema)(
     scValToNative(answer.value),
-  );
+  ).pipe(Effect.mapError(() => new TradeRejected({ reason: "quote" })));
 
   return {
     fee: quote.fee,
