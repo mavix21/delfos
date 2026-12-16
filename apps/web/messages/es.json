@@ -87,7 +87,7 @@
   "cost": "Pagas",
   "give_up": "Premio que vendes",
   "full": "Todo",
-  "invalid_amount": "Ingresa más de $0 con hasta 7 decimales.",
+  "invalid_amount": "Ingresa al menos $0.01 con hasta 2 decimales.",
   "get_price": "Consultar precio",
   "review_again": "Consultar de nuevo",
   "edit_pick": "Editar",
@@ -96,7 +96,6 @@
   "remaining_win": "Premio restante",
   "included_fee": "Comisión incluida",
   "expires": "Vence en {time}",
-  "signed_only": "Firmado · Sin enviar",
   "waiting_device": "Confirma en tu dispositivo…",
   "network_error": "Sin conexión a la red de prueba.",
   "market_error": "No se pudo verificar la ronda.",
@@ -114,6 +113,6 @@
   "checking_price": "Consultando el precio…",
   "reading_cash": "Consultando tu dinero…",
   "sell_position": "Vender",
-  "sign_only": "Solo firmar",
-  "sign_in_unavailable": "Inicio de sesión no disponible"
+  "buy_for": "Comprar {outcome} por {amount}",
+  "sell_for": "Vender por {amount}"
 }

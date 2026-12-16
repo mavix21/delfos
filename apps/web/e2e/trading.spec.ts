@@ -18,7 +18,12 @@ async function openRound(page: Page, guest = false) {
   );
 
   const credentialId = crypto.getRandomValues(new Uint8Array(32));
-  const { session, round, rpc } = browserTrader({ credentialId, publicKey });
+
+  const { session, round, rpc, saleAmount } = browserTrader({
+    credentialId,
+    publicKey,
+  });
+
   const device = await page.context().newCDPSession(page);
   await device.send("WebAuthn.enable");
 
@@ -94,58 +99,66 @@ async function openRound(page: Page, guest = false) {
   });
   await page.goto(origin);
 
-  return async () => ({
+  const attempts = async () => ({
     prompts: await page.evaluate(() =>
       Number(sessionStorage.getItem("prompts")),
     ),
     assertions,
   });
+
+  return { attempts, saleAmount };
 }
 
 test("cancellation preserves the order and each fresh confirmation uses one passkey assertion", async ({
   page,
 }) => {
-  const attempts = await openRound(page);
+  const { attempts, saleAmount } = await openRound(page);
   const price = page.getByRole("button", { name: "Check price" });
-  const sign = page.getByRole("button", { name: "Sign only" });
+  const buy = page.getByRole("button", { name: /Buy Yes for/ });
   const done = page.getByRole("button", { name: "Done" });
   const amount = page.getByRole("textbox");
 
   await amount.fill("2,01");
   await price.click();
-  await sign.waitFor();
+  await buy.waitFor();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
   await page.evaluate(() => sessionStorage.setItem("cancelNext", "1"));
-  await sign.click();
+  await buy.click();
   await expect(amount).toHaveValue("2,01");
   expect(await attempts()).toEqual({ prompts: 1, assertions: 0 });
   await price.click();
-  await sign.click();
+  await buy.click();
   await done.click();
   expect(await attempts()).toEqual({ prompts: 2, assertions: 1 });
   await page.getByRole("tab", { name: "Buy" }).press("ArrowRight");
-  await expect(amount).toHaveValue("3.0000001");
+  await expect(amount).toHaveValue("3.00");
+  await price.click();
+  const edit = page.getByRole("button", { name: "Edit" });
+  await edit.click();
+  expect(saleAmount()).toBe(30_000_001n);
   await page.getByRole("radio", { name: "No", exact: true }).click();
   await expect(amount).toHaveValue("");
   await page.getByRole("radio", { name: "Yes", exact: true }).click();
   await amount.fill("1,21");
   await price.click();
   await expect(page.getByRole("definition").last()).toHaveText("$1.79");
-  await page.getByRole("button", { name: "Edit" }).click();
+  expect(saleAmount()).toBe(12_100_000n);
+  await edit.click();
   await page.getByRole("button", { name: "All", exact: true }).click();
   await price.click();
   await expect(page.getByRole("definition").last()).toHaveText("$0.00");
-  await sign.click();
+  await page.getByRole("button", { name: /Cash out for/ }).click();
   await done.waitFor();
+  expect(saleAmount()).toBe(30_000_001n);
   expect(await attempts()).toEqual({ prompts: 3, assertions: 2 });
 });
 
 test("a guest can review a price without signing", async ({ page }) => {
-  const attempts = await openRound(page, true);
+  const { attempts } = await openRound(page, true);
   await page.getByRole("button", { name: "Check price" }).click();
   await expect(page.getByRole("definition").last()).toHaveText("$3.92");
   await expect(
-    page.getByRole("button", { name: "Sign-in unavailable" }),
+    page.getByRole("button", { name: /Buy Yes for/ }),
   ).toBeDisabled();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
@@ -153,14 +166,14 @@ test("a guest can review a price without signing", async ({ page }) => {
 test("an expired offer needs a new decision and cutoff ends trading", async ({
   page,
 }) => {
-  const attempts = await openRound(page);
-  const sign = page.getByRole("button", { name: "Sign only" });
+  const { attempts } = await openRound(page);
+  const buy = page.getByRole("button", { name: /Buy Yes for/ });
   const refresh = page.getByRole("button", { name: "Get a new price" });
   await page.getByRole("button", { name: "Check price" }).click();
-  await sign.waitFor();
+  await buy.waitFor();
   await page.clock.setFixedTime(at(30));
   await refresh.waitFor();
-  await expect(sign).toHaveCount(0);
+  await expect(buy).toHaveCount(0);
   await page.clock.setFixedTime(at(300));
   await page.getByRole("button", { name: "Find the next round" }).waitFor();
   await expect(refresh).toHaveCount(0);

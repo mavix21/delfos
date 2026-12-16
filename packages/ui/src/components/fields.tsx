@@ -159,6 +159,7 @@ export function Checkbox({
 }
 
 export function CurrencyField({
+  prefix = "$",
   label,
   value,
   onChange,
@@ -168,12 +169,13 @@ export function CurrencyField({
   value: string;
   onChange: (value: string) => void;
   invalid: boolean;
+  prefix?: string;
 }) {
   return (
     <FieldRoot className="grid min-w-0 gap-2 text-center">
       <FieldLabel className="text-caption text-secondary">{label}</FieldLabel>
       <div className="flex items-center justify-center rounded-md text-title font-semibold tabular-nums focus-within:outline-2 compact:text-amount">
-        <span aria-hidden="true">$</span>
+        <span aria-hidden="true">{prefix}</span>
         <TextInput
           className="min-w-6 max-w-5/6 field-sizing-content outline-none"
           inputMode="decimal"
