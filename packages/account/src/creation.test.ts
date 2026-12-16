@@ -109,19 +109,27 @@ const world = (): World => {
 interface Submission {
   readonly source?: string;
   readonly operation?: xdr.Operation;
+  readonly followedBy?: ReadonlyArray<xdr.Operation>;
 }
 
 const submit = (
   target: World,
-  { source = release.sponsor, operation = creation({}) }: Submission,
+  {
+    source = release.sponsor,
+    operation = creation({}),
+    followedBy = [],
+  }: Submission,
 ) => {
-  const transaction = new TransactionBuilder(new Account(source, "1"), {
+  const builder = new TransactionBuilder(new Account(source, "1"), {
     fee: BASE_FEE,
     networkPassphrase: Networks.TESTNET,
-  })
-    .addOperation(operation)
-    .setTimeout(0)
-    .build();
+  }).addOperation(operation);
+
+  for (const next of followedBy) {
+    builder.addOperation(next);
+  }
+
+  const transaction = builder.setTimeout(0).build();
 
   const hash = xdr.encodeBytes(transaction.hash(), "hex");
 
@@ -319,6 +327,15 @@ const refusals: ReadonlyArray<{
     reason: "operation",
   },
   {
+    name: "the transaction does more than create the account",
+    arrange: (target) =>
+      submit(target, {
+        followedBy: [Operation.bumpSequence({ bumpTo: "2" })],
+      }),
+    tag: "CreationRejected",
+    reason: "operation",
+  },
+  {
     name: "the credential ID differs",
     arrange: (target) => {
       target.claim = {
@@ -401,6 +418,31 @@ const refusals: ReadonlyArray<{
         "signers",
         xdr.ScVal.scvVec([signer(OTHER_PUBLIC_KEY)]),
       ),
+    tag: "AccountRejected",
+    reason: "rule",
+  },
+  {
+    name: "the live signer is verified by a classic account",
+    arrange: (target) =>
+      changeRule(
+        target,
+        "signers",
+        xdr.ScVal.scvVec([
+          xdr.ScVal.scvVec([
+            xdr.ScVal.scvSymbol("External"),
+            Address.fromString(OTHER_PAYER).toScVal(),
+            xdr.ScVal.scvBytes(OTHER_PUBLIC_KEY),
+          ]),
+        ]),
+      ),
+    tag: "AccountRejected",
+    reason: "rule",
+  },
+  {
+    name: "the live rule is not a rule",
+    arrange: ({ testnet }) => {
+      testnet.views.set("get_context_rule", xdr.ScVal.scvVoid());
+    },
     tag: "AccountRejected",
     reason: "rule",
   },
