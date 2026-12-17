@@ -209,6 +209,7 @@ export function testTrader(owner: Passkey) {
     creation: { ledger: CREATION_LEDGER, envelope: creation.toXdr() },
     oldestCloseTime: NOW - 86_400n,
     simulated: () => ({ error: "HostError" }),
+    restored: () => ({ error: "HostError" }),
     submit: () => ({ status: "PENDING" }),
     sent: [],
     enforced: [],

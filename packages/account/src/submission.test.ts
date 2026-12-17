@@ -1,14 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Address, Operation, xdr } from "@stellar/stellar-sdk";
-import { Effect } from "effect";
+import { Address, hash, Networks, Operation, xdr } from "@stellar/stellar-sdk";
+import { Effect, Schema } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { fakeFetch } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "./ledger.ts";
+import type { Assertion } from "./software-passkey.ts";
 import { Submission, type SubmissionRequest } from "./submission.ts";
 import {
+  INCLUSION_FEE,
   RESOURCE_FEE,
   SEQUENCE,
   accountCreation,
@@ -16,6 +18,7 @@ import {
   creation,
   derived,
   footprint,
+  ownerSigned,
   read,
   ready,
   submission,
@@ -26,7 +29,9 @@ import {
 import {
   FACTORY,
   NOW,
+  RP_ID,
   i128,
+  otherContract,
   payment,
   release,
   struct,
@@ -106,6 +111,8 @@ const createArgs = new xdr.CreateContractArgsV2({
   ],
 });
 
+const treasuryPayment = { _tag: "TreasuryPayment" as const, creation };
+
 const operations = [
   {
     name: "account creation",
@@ -146,7 +153,7 @@ const operations = [
   },
   {
     name: "treasury payment",
-    request: { _tag: "TreasuryPayment" as const, creation },
+    request: treasuryPayment,
     arrange: () => {},
     source: treasury,
     validUntil: NOW + 30n,
@@ -160,7 +167,6 @@ const resigned = (
     rules: xdr.ScMapEntry,
     signers: Array<xdr.ScMapEntry>,
   ) => Array<xdr.ScMapEntry>,
-  expiration?: number,
 ) => {
   const entry = xdr.SorobanAuthorizationEntry.fromXdr(
     fixture.trades.buy.authorization,
@@ -183,7 +189,7 @@ const resigned = (
       new xdr.SorobanAddressCredentials({
         address,
         nonce,
-        signatureExpirationLedger: expiration ?? signatureExpirationLedger,
+        signatureExpirationLedger,
         signature: xdr.ScVal.scvMap(change(rules, signers.val.map ?? [])),
       }),
     ),
@@ -209,8 +215,29 @@ const stranger = new xdr.ScMapEntry({
 
 const changedBuy = (changed: { minOut?: string; expiresAt?: string }) => ({
   ...trade("buy"),
+  quote: { ...trade("buy").quote, ...changed },
   intent: { ...trade("buy").intent, ...changed },
 });
+
+const requoted = (changed: {
+  network?: string;
+  account?: string;
+  minOut?: string;
+}) => ({
+  ...trade("buy"),
+  quote: { ...trade("buy").quote, ...changed },
+});
+
+const restoring = (restored: typeof chain.restored) => () => {
+  chain.simulated = () => ({
+    ...ready(),
+    restorePreamble: {
+      transactionData: footprint(0, "2"),
+      minResourceFee: String(RESOURCE_FEE),
+    },
+  });
+  chain.restored = restored;
+};
 
 const refusals: ReadonlyArray<{
   readonly name: string;
@@ -234,6 +261,24 @@ const refusals: ReadonlyArray<{
     request: changedBuy({ expiresAt: String(NOW + 60n) }),
     tag: "SubmissionRejected",
     reason: "authorization",
+  },
+  {
+    name: "the signed minimum is below the original quote",
+    request: requoted({ minOut: "39215572" }),
+    tag: "SubmissionRejected",
+    reason: "terms",
+  },
+  {
+    name: "the quote was issued to another account",
+    request: requoted({ account: otherContract }),
+    tag: "SubmissionRejected",
+    reason: "terms",
+  },
+  {
+    name: "the quote was issued on another network",
+    request: requoted({ network: Networks.PUBLIC }),
+    tag: "SubmissionRejected",
+    reason: "terms",
   },
   {
     name: "another signer is added",
@@ -334,6 +379,41 @@ const refusals: ReadonlyArray<{
     reason: "simulation",
   },
   {
+    name: "the simulation reserves less than its minimum resource fee",
+    arrange: () => {
+      chain.simulated = () => ({
+        ...ready(),
+        minResourceFee: String(RESOURCE_FEE + 1),
+      });
+    },
+    tag: "SubmissionRejected",
+    reason: "fee",
+  },
+  {
+    name: "the restore cannot be priced",
+    arrange: restoring(() => ({ error: "HostError" })),
+    tag: "SubmissionRejected",
+    reason: "simulation",
+  },
+  {
+    name: "the restore pricing changes what is restored",
+    arrange: restoring(() => ({
+      transactionData: footprint(0, "3"),
+      minResourceFee: String(RESOURCE_FEE),
+    })),
+    tag: "SubmissionRejected",
+    reason: "simulation",
+  },
+  {
+    name: "the restore would cost more than 0.30 XLM",
+    arrange: restoring(() => ({
+      transactionData: footprint(0, "2", 3_000_000 - INCLUSION_FEE + 1),
+      minResourceFee: String(RESOURCE_FEE),
+    })),
+    tag: "SubmissionRejected",
+    reason: "fee",
+  },
+  {
     name: "the simulation returns no footprint",
     arrange: () => {
       chain.simulated = () => ({ minResourceFee: "0" });
@@ -361,6 +441,85 @@ const refusals: ReadonlyArray<{
     request: accountCreation,
     tag: "SubmissionRejected",
     reason: "exists",
+  },
+];
+
+const ceilings = [
+  {
+    name: "account creation",
+    request: accountCreation,
+    arrange: newAccount,
+    ceiling: 5_000_000,
+  },
+  {
+    name: "owner-signed trade",
+    request: trade("sell"),
+    arrange: () => {},
+    ceiling: 3_000_000,
+  },
+  {
+    name: "treasury payment",
+    request: treasuryPayment,
+    arrange: () => {},
+    ceiling: 1_000_000,
+  },
+];
+
+const assertions: ReadonlyArray<{
+  readonly name: string;
+  readonly altered: (honest: Assertion) => Assertion;
+}> = [
+  {
+    name: "comes from another origin",
+    altered: (honest) => ({ ...honest, origin: "https://delfos.example" }),
+  },
+  {
+    name: "names another relying party",
+    altered: (honest) => ({ ...honest, rpId: "delfos.example" }),
+  },
+  {
+    name: "answers another challenge",
+    altered: (honest) => ({
+      ...honest,
+      challenge: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(
+        new Uint8Array(32),
+      ),
+    }),
+  },
+  {
+    name: "was made for registration",
+    altered: (honest) => ({ ...honest, type: "webauthn.create" }),
+  },
+  {
+    name: "ran in a cross-origin frame",
+    altered: (honest) => ({ ...honest, crossOrigin: true }),
+  },
+  {
+    name: "ran inside another site",
+    altered: (honest) => ({ ...honest, topOrigin: `https://${RP_ID}.evil` }),
+  },
+  {
+    name: "lacks user presence",
+    altered: (honest) => ({ ...honest, flags: honest.flags & ~0x01 }),
+  },
+  {
+    name: "lacks user verification",
+    altered: (honest) => ({ ...honest, flags: honest.flags & ~0x04 }),
+  },
+  {
+    name: "claims a backup the credential cannot have",
+    altered: (honest) => ({ ...honest, flags: honest.flags & ~0x08 }),
+  },
+  {
+    name: "carries registration data",
+    altered: (honest) => ({ ...honest, flags: honest.flags | 0x40 }),
+  },
+  {
+    name: "was signed by another passkey",
+    altered: (honest) => ({
+      ...honest,
+      secretKey: hash(new TextEncoder().encode("another passkey")),
+    }),
   },
 ];
 
@@ -392,12 +551,12 @@ describe("transaction submission", () => {
           {
             tag: "Operation",
             payer: source,
-            proposed: BigInt(RESOURCE_FEE + 100),
+            proposed: BigInt(RESOURCE_FEE + INCLUSION_FEE),
             validUntil,
             source,
             sequence: String(SEQUENCE),
             memo: "none",
-            fee: String(RESOURCE_FEE + 100),
+            fee: String(RESOURCE_FEE + INCLUSION_FEE),
             data: footprint(0, "1"),
             func,
             auth: [auth],
@@ -422,17 +581,51 @@ describe("transaction submission", () => {
       }).pipe(Effect.provide(submission)),
   );
 
+  it.effect.each(ceilings)(
+    "proposes a $name only up to $ceiling stroops",
+    ({ request, arrange, ceiling }) =>
+      Effect.gen(function* () {
+        arrange();
+        chain.simulated = () =>
+          ready(footprint(0, "1", ceiling - INCLUSION_FEE));
+
+        const highest = yield* assemble(request);
+
+        chain.simulated = () =>
+          ready(footprint(0, "1", ceiling - INCLUSION_FEE + 1));
+
+        const refusal = yield* Effect.flip(assemble(request));
+
+        assert.deepStrictEqual(
+          { proposed: highest.fee, refusal: refusal._tag },
+          { proposed: BigInt(ceiling), refusal: "SubmissionRejected" },
+        );
+        assert.deepInclude(refusal, { reason: "fee" });
+      }).pipe(Effect.provide(submission)),
+  );
+
+  it.effect.each(assertions)(
+    "refuses a passkey assertion that $name before paying for a restore",
+    ({ altered }) =>
+      Effect.gen(function* () {
+        const request = yield* ownerSigned(altered);
+
+        restoring(chain.restored)();
+
+        const refusal = yield* Effect.flip(assemble(request));
+
+        assert.deepInclude(refusal, { reason: "assertion" });
+        assert.deepStrictEqual(chain.enforced, []);
+      }).pipe(Effect.provide(submission)),
+  );
+
   it.effect("bounds a trade to the ledgers its signature covers", () =>
     Effect.gen(function* () {
-      const authorization = resigned(
-        (rules, signers) => [rules, signersEntry(signers)],
-        1_001,
-      );
+      chain.sequence = 989;
+      const signed = yield* ownerSigned();
+      chain.sequence = 1_000;
 
-      const { transaction } = yield* assemble({
-        ...trade("buy"),
-        authorization,
-      });
+      const { transaction } = yield* assemble(signed);
 
       assert.deepStrictEqual(read(transaction).transaction.ledgerBounds, {
         minLedger: 0,
@@ -443,15 +636,12 @@ describe("transaction submission", () => {
 
   it.effect("restores archived entries before the trade is assembled", () =>
     Effect.gen(function* () {
-      const archived = footprint(0, "2");
+      const priced = footprint(0, "2", 7_000);
 
-      chain.simulated = () => ({
-        ...ready(),
-        restorePreamble: {
-          transactionData: archived,
-          minResourceFee: String(RESOURCE_FEE),
-        },
-      });
+      restoring(() => ({
+        transactionData: priced,
+        minResourceFee: "7000",
+      }))();
 
       const restore = yield* assemble(trade("buy"));
       const restored = read(restore.transaction);
@@ -465,9 +655,9 @@ describe("transaction submission", () => {
         },
         {
           tag: "Restore",
-          fee: BigInt(RESOURCE_FEE + 100),
+          fee: BigInt(7_000 + INCLUSION_FEE),
           operation: Operation.restoreFootprint({}).body.type,
-          data: archived,
+          data: priced,
         },
       );
 
@@ -505,7 +695,11 @@ describe("transaction submission", () => {
   it.effect("refuses one key for both payers", () =>
     Effect.gen(function* () {
       const refusal = yield* Effect.flip(
-        Submission.make({ release, treasury: release.sponsor }),
+        Submission.make({
+          release,
+          treasury: release.sponsor,
+          inclusionFee: String(INCLUSION_FEE),
+        }),
       );
 
       assert.strictEqual(refusal._tag, "SchemaError");

@@ -10,34 +10,59 @@ const base64Url = Schema.encodeSync(Schema.Uint8ArrayFromBase64Url);
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
+export interface Assertion {
+  readonly type: string;
+  readonly challenge: string;
+  readonly origin: string;
+  readonly crossOrigin: boolean;
+  readonly topOrigin?: string;
+  readonly rpId: string;
+  readonly flags: number;
+  readonly secretKey: Uint8Array;
+}
+
 export function softwarePasskey(rpId: string) {
   const secretKey = hash(utf8("delfos test passkey"));
   const rawId = hash(utf8("delfos test credential"));
   const credentialId = base64Url(rawId);
 
-  const passkeys = (duringPrompt: () => void = () => {}): Passkeys => ({
+  const passkeys = (
+    duringPrompt: () => void = () => {},
+    altered: (honest: Assertion) => Assertion = (honest) => honest,
+  ): Passkeys => ({
     startRegistration: () =>
       Promise.reject(new Error("Trading never creates a passkey")),
     startAuthentication: async ({ optionsJSON }) => {
       duringPrompt();
 
+      const assertion = altered({
+        type: "webauthn.get",
+        challenge: optionsJSON.challenge,
+        origin: `https://${rpId}`,
+        crossOrigin: false,
+        rpId,
+        flags: USER_PRESENT_VERIFIED_AND_BACKED_UP,
+        secretKey,
+      });
+
       const clientData = utf8(
         JSON.stringify({
-          type: "webauthn.get",
-          challenge: optionsJSON.challenge,
-          origin: `https://${rpId}`,
-          crossOrigin: false,
+          type: assertion.type,
+          challenge: assertion.challenge,
+          origin: assertion.origin,
+          crossOrigin: assertion.crossOrigin,
+          topOrigin: assertion.topOrigin,
         }),
       );
 
       const authenticatorData = bytes(
-        hash(utf8(rpId)),
-        Uint8Array.of(USER_PRESENT_VERIFIED_AND_BACKED_UP, 0, 0, 0, 0),
+        hash(utf8(assertion.rpId)),
+        Uint8Array.of(assertion.flags, 0, 0, 0, 0),
       );
 
       const signature = p256.sign(
         bytes(authenticatorData, hash(clientData)),
-        secretKey,
+        assertion.secretKey,
         { format: "der" },
       );
 

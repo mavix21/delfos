@@ -13,7 +13,8 @@ import { Effect, Layer, Schema } from "effect";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "../ledger.ts";
 import { TreasuryId } from "../release.ts";
-import { softwarePasskey } from "../software-passkey.ts";
+import { connectTrader } from "../signing.ts";
+import { type Assertion, softwarePasskey } from "../software-passkey.ts";
 import { Submission, type SubmissionRequest } from "../submission.ts";
 import { RP_ID, i128, market, release, testTrader } from "./trades.ts";
 
@@ -30,15 +31,23 @@ export const treasury = TreasuryId.make(
   Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(7)).publicKey(),
 );
 
-export const submission = Submission.layer({ release, treasury }).pipe(
-  Layer.provide(Ledger.testnet),
-);
+export const INCLUSION_FEE = 1_000;
+
+export const submission = Submission.layer({
+  release,
+  treasury,
+  inclusionFee: String(INCLUSION_FEE),
+}).pipe(Layer.provide(Ledger.testnet));
 
 export const SEQUENCE = 42n;
 
 export const RESOURCE_FEE = 5_000;
 
-export const footprint = (archived: number, amount: string) =>
+export const footprint = (
+  archived: number,
+  amount: string,
+  resourceFee = RESOURCE_FEE,
+) =>
   new SorobanDataBuilder(
     new xdr.SorobanTransactionData({
       ext: xdr.SorobanTransactionDataExt.resourceExt(
@@ -61,7 +70,7 @@ export const footprint = (archived: number, amount: string) =>
         diskReadBytes: 1,
         writeBytes: 1,
       }),
-      resourceFee: xdr.Int64(RESOURCE_FEE),
+      resourceFee: xdr.Int64(resourceFee),
     }),
   )
     .build()
@@ -76,6 +85,10 @@ export const ready = (data = footprint(0, "1")) => ({
 export function submissionWorld() {
   const chain = world();
   chain.simulated = () => ready();
+  chain.restored = (data) => ({
+    transactionData: data,
+    minResourceFee: String(RESOURCE_FEE),
+  });
 
   return chain;
 }
@@ -87,16 +100,36 @@ export const creation = {
   ledger: evidence.ledger,
 };
 
-export const trade = (action: "buy" | "sell") => ({
-  _tag: "Trade" as const,
-  creation,
-  intent: {
+export const trade = (action: "buy" | "sell") => {
+  const intent = {
     ...fixture.trades[action].intent,
     action,
     outcome: "Yes" as const,
-  },
-  authorization: fixture.trades[action].authorization,
-});
+  };
+
+  return {
+    _tag: "Trade" as const,
+    creation,
+    quote: { network: Networks.TESTNET, account: derived.account, ...intent },
+    intent,
+    authorization: fixture.trades[action].authorization,
+  };
+};
+
+export const ownerSigned = (altered?: (honest: Assertion) => Assertion) =>
+  connectTrader(release, evidence, passkey.passkeys(undefined, altered)).pipe(
+    Effect.flatMap(({ prepare }) =>
+      prepare({
+        market,
+        action: "buy",
+        outcome: "Yes",
+        amount: fixture.trades.buy.intent.amount,
+      }),
+    ),
+    Effect.flatMap(({ confirm }) => confirm),
+    Effect.map(({ authorization }) => ({ ...trade("buy"), authorization })),
+    Effect.provide(Ledger.testnet),
+  );
 
 export const accountCreation = {
   _tag: "AccountCreation" as const,

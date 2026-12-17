@@ -48,6 +48,7 @@ const RpcTransaction = Schema.Union([
     status: Schema.Literals(["SUCCESS", "FAILED"]),
     ledger: Schema.Int,
     envelope: Schema.String,
+    charged: Schema.BigInt,
     ...RetainedHistory,
   }),
 ]);
@@ -63,10 +64,13 @@ const HistoryTransaction = Schema.Struct({
   envelope_xdr: Schema.String,
 });
 
+const FeeCharged = Schema.BigIntFromString;
+
 export interface LedgerTransaction {
   readonly successful: boolean;
   readonly ledger: number;
   readonly envelope: string;
+  readonly charged: Option.Option<bigint>;
 }
 
 export interface LedgerLookup {
@@ -100,6 +104,9 @@ export class Ledger extends Context.Service<
       LedgerUnavailable
     >;
     enforce(
+      transaction: Transaction,
+    ): Effect.Effect<rpc.Api.SimulateTransactionResponse, LedgerUnavailable>;
+    simulateRestore(
       transaction: Transaction,
     ): Effect.Effect<rpc.Api.SimulateTransactionResponse, LedgerUnavailable>;
     send(
@@ -176,16 +183,11 @@ export class Ledger extends Context.Service<
           Effect.map(Option.map(({ auth }) => auth)),
         ),
       enforce: (transaction) =>
-        ask("simulateTransaction", () =>
+        simulated(() =>
           server.simulateTransaction(transaction, undefined, "enforce"),
-        ).pipe(
-          Effect.tap((simulation) =>
-            decode(
-              "simulateTransaction",
-              ResourceFees,
-            )(footprintFees(simulation)),
-          ),
         ),
+      simulateRestore: (transaction) =>
+        simulated(() => server.simulateTransaction(transaction)),
       send: (transaction) =>
         ask("sendTransaction", () => server.sendTransaction(transaction)).pipe(
           Effect.flatMap(({ status, errorResult }) =>
@@ -209,6 +211,7 @@ export class Ledger extends Context.Service<
                 rpc.Api.GetTransactionStatus.NOT_FOUND && {
                 ledger: response.ledger,
                 envelope: response.envelopeXdr.toXdr("base64"),
+                charged: response.resultXdr.feeCharged,
               }),
             }),
           ),
@@ -222,6 +225,7 @@ export class Ledger extends Context.Service<
                     successful: response.status === "SUCCESS",
                     ledger: response.ledger,
                     envelope: response.envelope,
+                    charged: Option.some(response.charged),
                   }),
           })),
         ),
@@ -239,22 +243,34 @@ export class Ledger extends Context.Service<
         ).pipe(
           Effect.flatMap((response) =>
             Effect.transposeOption(
-              Option.map(
-                response,
-                decode("Horizon transaction", HistoryTransaction),
+              Option.map(response, (found) =>
+                decode(
+                  "Horizon transaction",
+                  HistoryTransaction,
+                )(found).pipe(
+                  Effect.map((record) => ({
+                    successful: record.successful,
+                    ledger: record.ledger_attr,
+                    envelope: record.envelope_xdr,
+                    charged: Schema.decodeUnknownOption(FeeCharged)(
+                      found.fee_charged,
+                    ),
+                  })),
+                ),
               ),
             ),
-          ),
-          Effect.map(
-            Option.map((record) => ({
-              successful: record.successful,
-              ledger: record.ledger_attr,
-              envelope: record.envelope_xdr,
-            })),
           ),
         ),
     });
   });
+}
+
+function simulated(run: () => Promise<rpc.Api.SimulateTransactionResponse>) {
+  return ask("simulateTransaction", run).pipe(
+    Effect.tap((simulation) =>
+      decode("simulateTransaction", ResourceFees)(footprintFees(simulation)),
+    ),
+  );
 }
 
 function footprintFees(simulation: rpc.Api.SimulateTransactionResponse) {
