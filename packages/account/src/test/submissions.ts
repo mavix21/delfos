@@ -15,29 +15,36 @@ import { Ledger } from "../ledger.ts";
 import { TreasuryId } from "../release.ts";
 import { connectTrader } from "../signing.ts";
 import { type Assertion, softwarePasskey } from "../software-passkey.ts";
-import { Submission, type SubmissionRequest } from "../submission.ts";
+import type { SubmissionRequest } from "../sponsored-operation.ts";
+import { Submission } from "../submission.ts";
 import { RP_ID, i128, market, release, testTrader } from "./trades.ts";
 
 const passkey = softwarePasskey(RP_ID);
 
 const bytes = Schema.decodeSync(Schema.Uint8ArrayFromBase64Url);
 
-const { derived, evidence, world } = testTrader({
+const { authorized, derived, evidence, world } = testTrader({
   credentialId: bytes(passkey.credentialId),
   publicKey: bytes(passkey.publicKey),
 });
 
-export const treasury = TreasuryId.make(
-  Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(7)).publicKey(),
+export const treasuryKeys = Keypair.fromRawEd25519Seed(
+  new Uint8Array(32).fill(7),
 );
+
+export const treasury = TreasuryId.make(treasuryKeys.publicKey());
 
 export const INCLUSION_FEE = 1_000;
 
-export const submission = Submission.layer({
+export const submissionConfig = {
   release,
   treasury,
   inclusionFee: String(INCLUSION_FEE),
-}).pipe(Layer.provide(Ledger.testnet));
+};
+
+export const submission = Submission.layer(submissionConfig).pipe(
+  Layer.provide(Ledger.testnet),
+);
 
 export const SEQUENCE = 42n;
 
@@ -86,6 +93,7 @@ export const ready = (data = footprint(0, "1")) => ({
 export function submissionWorld() {
   const chain = world();
   chain.simulated = () => ready();
+  chain.sequences.set(release.sponsor, SEQUENCE).set(treasury, SEQUENCE);
   chain.restored = (data) => ({
     transactionData: data,
     minResourceFee: String(RESOURCE_FEE),
@@ -138,6 +146,11 @@ export const accountCreation = {
   publicKey: passkey.publicKey,
 };
 
+export const treasuryPayment = {
+  _tag: "TreasuryPayment" as const,
+  creation,
+};
+
 export const assemble = (
   request: typeof SubmissionRequest.Encoded,
   sequence = SEQUENCE,
@@ -170,4 +183,4 @@ export const read = (envelope: string) => {
   };
 };
 
-export { derived };
+export { authorized, derived };

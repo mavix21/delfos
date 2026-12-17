@@ -1,0 +1,93 @@
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+
+const submissionJournal = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+
+  yield* sql`
+    create table payer_claim (
+      network text not null,
+      payer text not null,
+      holder uuid not null,
+      held_until timestamptz not null,
+      primary key (network, payer)
+    )
+  `;
+
+  yield* sql`
+    create table fee_budget (
+      network text primary key,
+      paused_on date
+    )
+  `;
+
+  yield* sql`
+    create table sponsored_request (
+      network text not null,
+      account text not null,
+      request_id uuid not null,
+      intent_hash text not null,
+      nonce bigint,
+      created_at timestamptz not null default now(),
+      primary key (network, account, request_id),
+      unique (network, account, nonce)
+    )
+  `;
+
+  yield* sql`
+    create table sponsored_envelope (
+      hash text primary key,
+      position bigint generated always as identity,
+      network text not null,
+      account text not null,
+      request_id uuid not null,
+      purpose text not null check (purpose in ('Operation', 'Restore')),
+      payer text not null,
+      sequence bigint not null,
+      fee bigint not null check (fee > 0),
+      valid_until bigint not null,
+      sealed bytea,
+      outcome text check (outcome in ('Succeeded', 'Failed', 'Expired')),
+      ledger integer,
+      charged bigint check (charged > 0 and charged <= fee),
+      charged_on date,
+      foreign key (network, account, request_id)
+        references sponsored_request (network, account, request_id),
+      check ((charged is null) = (charged_on is null)),
+      check ((ledger is null) = (outcome is null or outcome = 'Expired')),
+      check (charged is null or ledger is not null),
+      check (
+        (sealed is null) = (charged is not null or outcome is not distinct from 'Expired')
+      )
+    )
+  `;
+
+  yield* sql`
+    create unique index one_unsettled_envelope_per_payer
+      on sponsored_envelope (network, payer)
+      where outcome is null
+  `;
+
+  yield* sql`
+    create unique index one_envelope_per_sequence
+      on sponsored_envelope (network, payer, sequence)
+      where outcome is distinct from 'Expired'
+  `;
+
+  yield* sql`
+    create index envelopes_by_request
+      on sponsored_envelope (network, account, request_id, position)
+  `;
+
+  yield* sql`
+    create index outstanding_fees
+      on sponsored_envelope (network, payer)
+      where sealed is not null
+  `;
+
+  yield* sql`
+    create index charged_fees on sponsored_envelope (network, charged_on)
+  `;
+});
+
+export const migrations = { "0001_submission_journal": submissionJournal };

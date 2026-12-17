@@ -2,7 +2,7 @@ import { hash, Keypair, Networks, StrKey, xdr } from "@stellar/stellar-sdk";
 import { Effect, Option, Schema } from "effect";
 
 import { ReleaseRejected } from "./errors.ts";
-import { Ledger } from "./ledger.ts";
+import { accountKey, Ledger } from "./ledger.ts";
 
 const PROTOCOL_VERSION = 30;
 
@@ -80,14 +80,6 @@ export const verifyRelease = Effect.fn("verifyRelease")(function* (
     return yield* new ReleaseRejected({ reason: "verifier" });
   }
 });
-
-function accountKey(address: string) {
-  return xdr.LedgerKey.account(
-    new xdr.LedgerKeyAccount({
-      accountId: Keypair.fromPublicKey(address).xdrAccountId(),
-    }),
-  );
-}
 
 function codeKey(wasmHash: string) {
   return xdr.LedgerKey.contractCode(

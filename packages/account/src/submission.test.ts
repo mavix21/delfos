@@ -8,14 +8,14 @@ import { fakeFetch } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "./ledger.ts";
 import type { Assertion } from "./software-passkey.ts";
-import { Submission, type SubmissionRequest } from "./submission.ts";
+import type { SubmissionRequest } from "./sponsored-operation.ts";
+import { Submission } from "./submission.ts";
 import {
   INCLUSION_FEE,
   RESOURCE_FEE,
   SEQUENCE,
   accountCreation,
   assemble,
-  creation,
   derived,
   footprint,
   ownerSigned,
@@ -25,6 +25,7 @@ import {
   submissionWorld,
   trade,
   treasury,
+  treasuryPayment,
 } from "./test/submissions.ts";
 import {
   FACTORY,
@@ -110,8 +111,6 @@ const createArgs = new xdr.CreateContractArgsV2({
     xdr.ScVal.scvMap([]),
   ],
 });
-
-const treasuryPayment = { _tag: "TreasuryPayment" as const, creation };
 
 const operations = [
   {

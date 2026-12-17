@@ -1,7 +1,9 @@
 import {
   Address,
+  Keypair,
   Networks,
   SorobanDataBuilder,
+  StrKey,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -36,6 +38,7 @@ export interface FakeRpc {
   closeTime: bigint;
   creationReads: number;
   readonly executables: Map<string, string>;
+  readonly sequences: Map<string, bigint>;
   readonly creation: { readonly ledger: number; readonly envelope: string };
   readonly views: Map<string, xdr.ScVal>;
   record: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>;
@@ -159,6 +162,7 @@ function answer(
 
 function transaction(chain: FakeRpc, hash: string) {
   const retained = {
+    latestLedger: chain.sequence,
     latestLedgerCloseTime: String(chain.closeTime),
     oldestLedgerCloseTime: String(chain.oldestCloseTime),
   };
@@ -221,6 +225,19 @@ function hashOf(envelope: string) {
 function ledgerEntry(chain: FakeRpc, key: string) {
   const ledgerKey = xdr.LedgerKey.fromXdr(key, "base64");
 
+  if (ledgerKey.type === "account") {
+    const payer = StrKey.encodeEd25519PublicKey(
+      ledgerKey.account.accountId.ed25519.toBytes(),
+    );
+
+    return {
+      key,
+      xdr: accountEntry(payer, chain.sequences.get(payer) ?? 0n).toXdr(
+        "base64",
+      ),
+    };
+  }
+
   const contract =
     ledgerKey.type === "contractData"
       ? Address.fromScAddress(ledgerKey.contractData.contract).toString()
@@ -229,6 +246,23 @@ function ledgerEntry(chain: FakeRpc, key: string) {
   const running = chain.executables.get(contract ?? "");
 
   return { key, xdr: entryData(contract, running).toXdr("base64") };
+}
+
+function accountEntry(payer: string, sequence: bigint) {
+  return xdr.LedgerEntryData.account(
+    new xdr.AccountEntry({
+      accountId: Keypair.fromPublicKey(payer).xdrAccountId(),
+      balance: xdr.Int64(100_000_000_000n),
+      seqNum: xdr.Int64(sequence),
+      numSubEntries: 0,
+      inflationDest: null,
+      flags: 0,
+      homeDomain: "",
+      thresholds: new Uint8Array([1, 0, 0, 0]),
+      signers: [],
+      ext: xdr.AccountEntryExt.v0(),
+    }),
+  );
 }
 
 function entryData(contract: string | undefined, running: string | undefined) {

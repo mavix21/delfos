@@ -17,6 +17,9 @@
       "cache": false,
       "persistent": true
     },
+    "@delfos/relayer#test": {
+      "cache": false
+    },
     "@delfos/contracts#build": {
       "cache": false,
       "outputs": ["dist/**"]

@@ -11,7 +11,10 @@
     "./release": "./src/release.ts",
     "./round": "./src/round.ts",
     "./signing": "./src/signing.ts",
+    "./sponsored-operation": "./src/sponsored-operation.ts",
     "./submission": "./src/submission.ts",
+    "./test/fake-rpc": "./src/fake-rpc.ts",
+    "./test/submissions": "./src/test/submissions.ts",
     "./test/trades": "./src/test/trades.ts",
     "./trade": "./src/trade.ts"
   },

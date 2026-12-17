@@ -45,30 +45,36 @@ The TanStack Start app in `apps/web` previews markets, trading and Cash with sam
 
 The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json). Event markets and event resolution are not built yet.
 
+The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget. No app route calls it yet.
+
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
 ## Development
 
-Use Bun 1.4.5 or newer and Node.js 22.12 or newer for the web tools. The contracts in `contracts/` also need [rustup](https://rustup.rs), which installs the pinned toolchain, and [Stellar CLI 30.0.1](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) to build and test.
+Use Bun 1.4.5 or newer and Node.js 22.12 or newer for the web tools. The contracts in `contracts/` also need [rustup](https://rustup.rs), which installs the pinned toolchain, and [Stellar CLI 30.0.1](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) to build and test. Local Postgres runs in [Docker](https://docs.docker.com/get-docker/); the relayer tests use it too.
 
 ```sh
-bun install
+bun run setup
 bun run check
 bun run dev
 ```
 
+`bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`.
+
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 
-| Command                | What it does                                      |
-| ---------------------- | ------------------------------------------------- |
-| `bun run dev`          | Start the local Workers preview                   |
-| `bun run build`        | Build the UI package, Worker and contract Wasm    |
-| `bun run test`         | Build, then run the contract and script tests     |
-| `bun run check`        | Format check, lint and typecheck                  |
-| `bun run format`       | Format with `oxfmt`                               |
-| `bun run format:check` | Verify formatting                                 |
-| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint |
-| `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck` |
+| Command                | What it does                                           |
+| ---------------------- | ------------------------------------------------------ |
+| `bun run setup`        | Prepare this machine; safe to run again                |
+| `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`             |
+| `bun run dev`          | Start the local Workers preview                        |
+| `bun run build`        | Build the UI package, Worker and contract Wasm         |
+| `bun run test`         | Build, then run the package, contract and script tests |
+| `bun run check`        | Format check, lint and typecheck                       |
+| `bun run format`       | Format with `oxfmt`                                    |
+| `bun run format:check` | Verify formatting                                      |
+| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint      |
+| `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck`      |
 
 Run the browser checks against a fresh build. Install the Chromium shell once.
 
