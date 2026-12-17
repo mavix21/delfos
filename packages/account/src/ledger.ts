@@ -39,6 +39,10 @@ const ResourceFees = Schema.Array(
   Schema.BigInt.check(Schema.isGreaterThanBigInt(0n)),
 );
 
+const MinimumFees = Schema.Array(
+  Schema.BigIntFromString.check(Schema.isGreaterThanBigInt(0n)),
+);
+
 const RpcTransaction = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("NOT_FOUND"),
@@ -268,9 +272,20 @@ export class Ledger extends Context.Service<
 function simulated(run: () => Promise<rpc.Api.SimulateTransactionResponse>) {
   return ask("simulateTransaction", run).pipe(
     Effect.tap((simulation) =>
-      decode("simulateTransaction", ResourceFees)(footprintFees(simulation)),
+      Effect.all([
+        decode("simulateTransaction", ResourceFees)(footprintFees(simulation)),
+        decode("simulateTransaction", MinimumFees)(minimumFees(simulation)),
+      ]),
     ),
   );
+}
+
+function minimumFees(simulation: rpc.Api.SimulateTransactionResponse) {
+  if (rpc.Api.isSimulationError(simulation)) return [];
+
+  return rpc.Api.isSimulationRestore(simulation)
+    ? [simulation.minResourceFee, simulation.restorePreamble.minResourceFee]
+    : [simulation.minResourceFee];
 }
 
 function footprintFees(simulation: rpc.Api.SimulateTransactionResponse) {
