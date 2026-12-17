@@ -44,7 +44,9 @@ const CREATION_LEDGER = 900;
 
 const id = (name: string) => hash(new TextEncoder().encode(name));
 
-const sponsor = Keypair.fromRawEd25519Seed(id("delfos sponsor")).publicKey();
+export const sponsorKeys = Keypair.fromRawEd25519Seed(id("delfos sponsor"));
+
+const sponsor = sponsorKeys.publicKey();
 
 export const market = StrKey.encodeContract(id("delfos test market"));
 
@@ -206,6 +208,7 @@ export function testTrader(owner: Passkey) {
       [derived.account, ACCOUNT_CODE],
       [market, MARKET_CODE],
     ]),
+    sequences: new Map(),
     creation: { ledger: CREATION_LEDGER, envelope: creation.toXdr() },
     oldestCloseTime: NOW - 86_400n,
     simulated: () => ({ error: "HostError" }),

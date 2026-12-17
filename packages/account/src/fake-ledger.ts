@@ -40,11 +40,14 @@ export function fakeLedger(testnet: FakeTestnet) {
         Effect.sync(() =>
           Option.fromNullishOr(testnet.executables.get(contract)),
         ),
+      payerSequence: () =>
+        Effect.die("The creation path reads no payer sequence"),
       read: (_source, _contract, method) =>
         Effect.sync(() => Option.fromNullishOr(testnet.views.get(method))),
       rpcTransaction: (hash) =>
         Effect.sync(() => ({
           found: Option.fromNullishOr(testnet.rpc.get(hash)),
+          latestLedger: 0,
           latestCloseTime: 0n,
           oldestCloseTime: 0n,
         })),

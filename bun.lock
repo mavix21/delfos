@@ -82,6 +82,23 @@
         "vitest": "5.1.2",
       },
     },
+    "packages/relayer": {
+      "name": "@delfos/relayer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@delfos/account": "workspace:*",
+        "@effect/sql-pg": "4.2.1",
+        "@stellar/stellar-sdk": "17.5.0",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@delfos/tsconfig": "workspace:*",
+        "@effect/vitest": "4.2.1",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
+        "vitest": "5.1.2",
+      },
+    },
     "packages/tsconfig": {
       "name": "@delfos/tsconfig",
       "version": "0.0.0",
@@ -199,11 +216,15 @@
 
     "@delfos/contracts": ["@delfos/contracts@workspace:contracts"],
 
+    "@delfos/relayer": ["@delfos/relayer@workspace:packages/relayer"],
+
     "@delfos/tsconfig": ["@delfos/tsconfig@workspace:packages/tsconfig"],
 
     "@delfos/ui": ["@delfos/ui@workspace:packages/ui"],
 
     "@delfos/web": ["@delfos/web@workspace:apps/web"],
+
+    "@effect/sql-pg": ["@effect/sql-pg@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-C4WzGmF60i0oss4KAxw4XRgquLIx/dciz3DVFAxNluho0to5DXzfHLYXbvO00YNz/pngc3K89bTO8kmAFweV2w=="],
 
     "@effect/tsgo": ["@effect/tsgo@0.76.2", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.76.2", "@effect/tsgo-darwin-x64": "0.76.2", "@effect/tsgo-linux-arm": "0.76.2", "@effect/tsgo-linux-arm64": "0.76.2", "@effect/tsgo-linux-x64": "0.76.2", "@effect/tsgo-win32-arm64": "0.76.2", "@effect/tsgo-win32-x64": "0.76.2" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-IzF38vGxb71R1kAHDkYlQKxgVDtA0DbFJQI5sj9DG2tW6KSSy2lCNa8wHojw9NfBGaMCqLT3vIAhkX10kNuHRg=="],
 

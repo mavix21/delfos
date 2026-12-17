@@ -1,9 +1,7 @@
 import {
   Account,
-  Address,
-  BASE_FEE,
   FeeBumpTransaction,
-  nativeToScVal,
+  hash,
   Networks,
   Operation,
   rpc,
@@ -13,85 +11,30 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Context, Data, Effect, Layer, Match, Option, Schema } from "effect";
-import { signerToScVal } from "smart-account-kit";
 
-import { CreationClaim, deriveAccount, verifyCreation } from "./creation.ts";
+import { CreationClaim, verifyCreation } from "./creation.ts";
 import { SubmissionRejected } from "./errors.ts";
 import { Ledger, type LedgerTransaction } from "./ledger.ts";
-import { isOwnerAssertion } from "./owner-proof.ts";
+import { type AccountRelease, verifyRelease } from "./release.ts";
 import {
-  AccountRelease,
-  ContractId,
-  TreasuryId,
-  verifyRelease,
-} from "./release.ts";
+  FEE_CEILINGS,
+  operationOf,
+  type OwnerAuthorization,
+  type RequestOf,
+  type SponsoredOperation,
+  SubmissionConfig,
+  SubmissionRequest,
+} from "./sponsored-operation.ts";
 import {
-  contextRuleIds,
-  invocation,
-  isOwnerTrade,
   isUnsignedOwnerTrade,
   SIGNATURE_LEDGERS,
   tradeArgs,
-  TradeIntent,
-  USDC_SAC,
   verifyMarket,
 } from "./trade.ts";
-
-export const TEST_CREDIT = 100_000_000n;
 
 const TRANSACTION_SECONDS = 30n;
 
 const RPC_LEDGER_LAG = 2;
-
-const FEE_CEILINGS = {
-  AccountCreation: 5_000_000n,
-  Trade: 3_000_000n,
-  TreasuryPayment: 1_000_000n,
-  Restore: 3_000_000n,
-};
-
-export const SubmissionConfig = Schema.Struct({
-  release: AccountRelease,
-  treasury: TreasuryId,
-  inclusionFee: Schema.BigIntFromString.check(
-    Schema.isBetweenBigInt({
-      minimum: BigInt(BASE_FEE),
-      maximum: FEE_CEILINGS.TreasuryPayment - 1n,
-    }),
-  ),
-}).check(
-  Schema.makeFilter(
-    ({ release, treasury }) => String(release.sponsor) !== String(treasury),
-  ),
-);
-
-export type SubmissionConfig = typeof SubmissionConfig.Type;
-
-export const QuoteRecord = Schema.Struct({
-  network: Schema.String,
-  account: ContractId,
-  ...TradeIntent.fields,
-});
-
-export type QuoteRecord = typeof QuoteRecord.Type;
-
-export const SubmissionRequest = Schema.Union([
-  Schema.TaggedStruct("AccountCreation", {
-    credentialId: CreationClaim.fields.credentialId,
-    publicKey: CreationClaim.fields.publicKey,
-  }),
-  Schema.TaggedStruct("Trade", {
-    creation: CreationClaim,
-    quote: QuoteRecord,
-    intent: TradeIntent,
-    authorization: Schema.String,
-  }),
-  Schema.TaggedStruct("TreasuryPayment", { creation: CreationClaim }),
-]);
-
-export type SubmissionRequest = typeof SubmissionRequest.Type;
-
-type RequestOf<Tag> = Extract<SubmissionRequest, { readonly _tag: Tag }>;
 
 export interface UnsignedTransaction {
   readonly _tag: "Operation" | "Restore";
@@ -99,6 +42,17 @@ export interface UnsignedTransaction {
   readonly payer: string;
   readonly fee: bigint;
   readonly validUntil: bigint;
+}
+
+export interface SubmissionIdentity {
+  readonly payer: string;
+  readonly account: string;
+  readonly nonce: Option.Option<bigint>;
+  readonly intentHash: string;
+}
+
+export interface ApprovedTransaction extends UnsignedTransaction {
+  readonly hash: string;
 }
 
 export type NetworkCharge = Data.TaggedEnum<{
@@ -138,10 +92,17 @@ export class Submission extends Context.Service<Submission>()(
       const provided = Effect.provideService(Ledger, ledger);
 
       return {
+        identify: (submitted: typeof SubmissionRequest.Encoded) =>
+          identify(config, submitted),
         assemble: (
           submitted: typeof SubmissionRequest.Encoded,
           sequence: bigint,
         ) => assemble(config, submitted, sequence).pipe(provided),
+        approve: (
+          submitted: typeof SubmissionRequest.Encoded,
+          sequence: bigint,
+          proposal: UnsignedTransaction,
+        ) => approve(config, submitted, sequence, proposal),
         send: (envelope: string) => send(config, envelope).pipe(provided),
         reconcile: (envelope: string) =>
           submittable(config, envelope).pipe(
@@ -156,26 +117,50 @@ export class Submission extends Context.Service<Submission>()(
     Layer.effect(Submission, Submission.make(config));
 }
 
+const identify = Effect.fn("identify")(function* (
+  config: SubmissionConfig,
+  submitted: typeof SubmissionRequest.Encoded,
+) {
+  const request = yield* Schema.decodeEffect(SubmissionRequest)(submitted);
+
+  const { payer, account, operation, authorization } = yield* operationOf(
+    config,
+    request,
+  );
+
+  return {
+    payer,
+    account,
+    nonce: Option.map(authorization, ({ nonce }) => nonce),
+    intentHash: xdr.encodeBytes(hash(operation.toXdr()), "hex"),
+  } satisfies SubmissionIdentity;
+});
+
 const assemble = Effect.fn("assemble")(function* (
   config: SubmissionConfig,
   submitted: typeof SubmissionRequest.Encoded,
   sequence: bigint,
 ) {
   const request = yield* Schema.decodeEffect(SubmissionRequest)(submitted);
-  const plan = yield* rebuild(config, request);
+  const sponsored = yield* operationOf(config, request);
+
+  yield* verifyOnLedger(config, request, sponsored);
+
   const ledger = yield* Ledger;
+  const owner = Option.getOrUndefined(sponsored.authorization);
 
   const requireCurrent = Effect.gen(function* () {
     const latest = yield* ledger.latest;
-    yield* plan.requireCurrent(latest);
+
+    if (owner) yield* requireLive(owner, latest);
 
     return latest.closeTime;
   });
 
   const lifetime = (openedAt: bigint) => ({
     minTime: openedAt,
-    maxTime: earliest(openedAt + TRANSACTION_SECONDS, plan.deadline),
-    lastLedger: plan.lastLedger,
+    maxTime: earliest(openedAt + TRANSACTION_SECONDS, owner?.deadline),
+    lastLedger: owner?.lastLedger,
   });
 
   const transaction = (
@@ -184,7 +169,7 @@ const assemble = Effect.fn("assemble")(function* (
     sorobanData?: xdr.SorobanTransactionData,
   ) =>
     compose(
-      plan.payer,
+      sponsored.payer,
       sequence,
       config.inclusionFee,
       bounds,
@@ -193,7 +178,7 @@ const assemble = Effect.fn("assemble")(function* (
     );
 
   const simulation = yield* ledger.enforce(
-    transaction(lifetime(yield* requireCurrent), plan.operation),
+    transaction(lifetime(yield* requireCurrent), sponsored.operation),
   );
 
   if (!rpc.Api.isSimulationSuccess(simulation)) {
@@ -230,7 +215,7 @@ const assemble = Effect.fn("assemble")(function* (
 
   return yield* proposal(
     "Operation",
-    transaction(lifetime(checkedAt), plan.operation),
+    transaction(lifetime(checkedAt), sponsored.operation),
     simulation,
     FEE_CEILINGS[request._tag],
   );
@@ -252,148 +237,109 @@ function proposal(
     : Effect.fail(new SubmissionRejected({ reason: "fee" }));
 }
 
-interface Plan {
-  readonly payer: string;
-  readonly operation: xdr.Operation;
-  readonly deadline: Option.Option<bigint>;
-  readonly lastLedger: number | undefined;
-  requireCurrent(latest: {
-    readonly sequence: number;
-    readonly closeTime: bigint;
-  }): Effect.Effect<void, SubmissionRejected>;
-}
+const approve = Effect.fn("approve")(function* (
+  config: SubmissionConfig,
+  submitted: typeof SubmissionRequest.Encoded,
+  sequence: bigint,
+  proposal: UnsignedTransaction,
+) {
+  const request = yield* Schema.decodeEffect(SubmissionRequest)(submitted);
+  const sponsored = yield* operationOf(config, request);
+  const transaction = yield* submittable(config, proposal.transaction);
+  const resources = sorobanDataOf(transaction);
+  const rejected = new SubmissionRejected({ reason: "envelope" });
 
-const unbounded = {
-  deadline: Option.none<bigint>(),
-  lastLedger: undefined,
-  requireCurrent: () => Effect.void,
-};
+  if (!resources) return yield* rejected;
 
-function rebuild(config: SubmissionConfig, request: SubmissionRequest) {
-  return Match.value(request).pipe(
+  const operation = Match.value(proposal).pipe(
     Match.tagsExhaustive({
-      AccountCreation: (creation) => accountCreation(config, creation),
-      Trade: (trade) => ownerTrade(config, trade),
-      TreasuryPayment: (payment) => treasuryPayment(config, payment),
+      Operation: () => ({
+        call: sponsored.operation,
+        owner: Option.getOrUndefined(sponsored.authorization),
+        ceiling: FEE_CEILINGS[request._tag],
+      }),
+      Restore: () => ({
+        call: Operation.restoreFootprint({}),
+        owner: undefined,
+        ceiling: FEE_CEILINGS.Restore,
+      }),
     }),
   );
-}
 
-const accountCreation = Effect.fn("accountCreation")(function* (
+  const minTime = timeBound(transaction, "minTime");
+  const maxTime = timeBound(transaction, "maxTime");
+
+  const expected = yield* Effect.try({
+    try: () =>
+      compose(
+        sponsored.payer,
+        sequence,
+        config.inclusionFee,
+        { minTime, maxTime, lastLedger: operation.owner?.lastLedger },
+        operation.call,
+        resources,
+      ),
+    catch: () => rejected,
+  });
+
+  const latestEnd = earliest(
+    minTime + TRANSACTION_SECONDS,
+    operation.owner?.deadline,
+  );
+
+  if (
+    expected.toXdr() !== transaction.toXdr() ||
+    maxTime <= minTime ||
+    maxTime > latestEnd
+  ) {
+    return yield* rejected;
+  }
+
+  if (BigInt(expected.fee) > operation.ceiling) {
+    return yield* new SubmissionRejected({ reason: "fee" });
+  }
+
+  return {
+    ...unsigned(proposal._tag, expected),
+    hash: hashOf(expected),
+  } satisfies ApprovedTransaction;
+});
+
+const verifyOnLedger = Effect.fn("verifyOnLedger")(function* (
+  config: SubmissionConfig,
+  request: SubmissionRequest,
+  sponsored: SponsoredOperation,
+) {
+  return yield* Match.value(request).pipe(
+    Match.tagsExhaustive({
+      AccountCreation: () => verifyVacancy(config, sponsored),
+      Trade: (trade) => verifyTrade(config, trade, sponsored),
+      TreasuryPayment: ({ creation }) =>
+        Effect.asVoid(verifyOwner(config.release, creation)),
+    }),
+  );
+});
+
+const verifyVacancy = Effect.fn("verifyVacancy")(function* (
   { release }: SubmissionConfig,
-  passkey: RequestOf<"AccountCreation">,
+  { account }: SponsoredOperation,
 ) {
   yield* verifyRelease(release);
 
   const ledger = yield* Ledger;
-  const derived = deriveAccount(release, passkey);
 
-  if (Option.isSome(yield* ledger.executableHash(derived.account))) {
+  if (Option.isSome(yield* ledger.executableHash(account))) {
     return yield* new SubmissionRejected({ reason: "exists" });
   }
-
-  const create = new xdr.CreateContractArgsV2({
-    contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-      new xdr.ContractIdPreimageFromAddress({
-        address: Address.fromString(release.sponsor).toScAddress(),
-        salt: derived.salt,
-      }),
-    ),
-    executable: xdr.ContractExecutable.contractExecutableWasm(
-      xdr.decodeBytes(release.accountWasmHash, "hex"),
-    ),
-    constructorArgs: derived.constructorArgs,
-  });
-
-  const deployer = bySource(
-    new xdr.SorobanAuthorizedInvocation({
-      function:
-        xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeCreateContractV2HostFn(
-          create,
-        ),
-      subInvocations: [],
-    }),
-  );
-
-  return {
-    ...unbounded,
-    payer: release.sponsor,
-    operation: Operation.invokeHostFunction({
-      func: xdr.HostFunction.hostFunctionTypeCreateContractV2(create),
-      auth: [deployer],
-    }),
-  } satisfies Plan;
 });
 
-const treasuryPayment = Effect.fn("treasuryPayment")(function* (
-  { release, treasury }: SubmissionConfig,
-  { creation }: RequestOf<"TreasuryPayment">,
-) {
-  const { account } = yield* verified(release, creation);
-
-  const args = [
-    Address.fromString(treasury).toScVal(),
-    Address.fromString(account).toScVal(),
-    nativeToScVal(TEST_CREDIT, { type: "i128" }),
-  ];
-
-  return {
-    ...unbounded,
-    payer: treasury,
-    operation: Operation.invokeContractFunction({
-      contract: USDC_SAC,
-      function: "transfer",
-      args,
-      auth: [bySource(invocation(USDC_SAC, "transfer", args))],
-    }),
-  } satisfies Plan;
-});
-
-const ownerTrade = Effect.fn("ownerTrade")(function* (
+const verifyTrade = Effect.fn("verifyTrade")(function* (
   { release }: SubmissionConfig,
-  { creation, quote, intent, authorization }: RequestOf<"Trade">,
+  { creation, intent }: RequestOf<"Trade">,
+  { account }: SponsoredOperation,
 ) {
-  const { account, signer } = deriveAccount(release, creation);
+  yield* verifyOwner(release, creation);
 
-  if (!isQuoted(quote, account, intent)) {
-    return yield* new SubmissionRejected({ reason: "terms" });
-  }
-
-  const unauthorized = new SubmissionRejected({ reason: "authorization" });
-
-  const entry = yield* Effect.try({
-    try: () => xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
-    catch: () => unauthorized,
-  });
-
-  if (
-    entry.credentials.type !== "sorobanCredentialsAddressV2" ||
-    !isOwnerTrade(entry, account, intent)
-  ) {
-    return yield* unauthorized;
-  }
-
-  const assertion = ownerSignature(
-    entry.credentials.addressV2.signature,
-    signerToScVal(signer),
-    contextRuleIds(intent.action),
-  );
-
-  if (Option.isNone(assertion)) return yield* unauthorized;
-
-  if (
-    !isOwnerAssertion(
-      release,
-      creation,
-      entry,
-      contextRuleIds(intent.action),
-      assertion.value,
-    )
-  ) {
-    return yield* new SubmissionRejected({ reason: "assertion" });
-  }
-
-  const owner = yield* verified(release, creation);
   const cutoff = yield* verifyMarket(release, intent.market);
 
   if (intent.expiresAt > cutoff) {
@@ -406,60 +352,19 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
     release.sponsor,
     intent.market,
     intent.action,
-    tradeArgs(owner.account, intent),
+    tradeArgs(account, intent),
   );
 
   if (Option.isNone(recorded)) {
     return yield* new SubmissionRejected({ reason: "simulation" });
   }
 
-  if (!isUnsignedOwnerTrade(recorded.value, owner.account, intent)) {
-    return yield* unauthorized;
+  if (!isUnsignedOwnerTrade(recorded.value, account, intent)) {
+    return yield* new SubmissionRejected({ reason: "authorization" });
   }
-
-  const expiration = entry.credentials.addressV2.signatureExpirationLedger;
-
-  return {
-    payer: release.sponsor,
-    deadline: Option.some(intent.expiresAt - 1n),
-    lastLedger: expiration,
-    requireCurrent: ({ sequence, closeTime }) => {
-      if (closeTime >= intent.expiresAt - 1n) {
-        return Effect.fail(new SubmissionRejected({ reason: "quote" }));
-      }
-
-      return expiration > sequence &&
-        expiration <= sequence + SIGNATURE_LEDGERS + RPC_LEDGER_LAG
-        ? Effect.void
-        : Effect.fail(unauthorized);
-    },
-    operation: Operation.invokeContractFunction({
-      contract: intent.market,
-      function: intent.action,
-      args: tradeArgs(owner.account, intent),
-      auth: [entry],
-    }),
-  } satisfies Plan;
 });
 
-function isQuoted(quote: QuoteRecord, account: string, intent: TradeIntent) {
-  return (
-    quote.network === Networks.TESTNET &&
-    quote.account === account &&
-    QUOTED_TERMS.every((term) => quote[term] === intent[term])
-  );
-}
-
-const QUOTED_TERMS = [
-  "market",
-  "action",
-  "outcome",
-  "amount",
-  "minOut",
-  "expiresAt",
-] as const;
-
-const verified = Effect.fn("verifiedOwner")(function* (
+const verifyOwner = Effect.fn("verifyOwner")(function* (
   release: AccountRelease,
   creation: CreationClaim,
 ) {
@@ -468,11 +373,30 @@ const verified = Effect.fn("verifiedOwner")(function* (
   return yield* verifyCreation(release, claim);
 });
 
+function requireLive(
+  { deadline, lastLedger }: OwnerAuthorization,
+  latest: { readonly sequence: number; readonly closeTime: bigint },
+) {
+  if (latest.closeTime >= deadline) {
+    return Effect.fail(new SubmissionRejected({ reason: "quote" }));
+  }
+
+  return lastLedger > latest.sequence &&
+    lastLedger <= latest.sequence + SIGNATURE_LEDGERS + RPC_LEDGER_LAG
+    ? Effect.void
+    : Effect.fail(new SubmissionRejected({ reason: "authorization" }));
+}
+
 const send = Effect.fn("send")(function* (
   config: SubmissionConfig,
   envelope: string,
 ) {
   const transaction = yield* submittable(config, envelope);
+
+  if (BigInt(transaction.fee) > ceilingOf(config, transaction)) {
+    return yield* new SubmissionRejected({ reason: "fee" });
+  }
+
   const ledger = yield* Ledger;
   const { closeTime } = yield* ledger.latest;
 
@@ -518,7 +442,7 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
   const ledger = yield* Ledger;
   const hash = hashOf(transaction);
 
-  const { found, latestCloseTime, oldestCloseTime } =
+  const { found, latestLedger, latestCloseTime, oldestCloseTime } =
     yield* ledger.rpcTransaction(hash);
 
   if (Option.isSome(found)) return settled(transaction, found.value);
@@ -533,10 +457,34 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
 
   const recorded = yield* ledger.historyTransaction(hash);
 
-  return Option.isSome(recorded)
-    ? settled(transaction, recorded.value)
+  if (Option.isSome(recorded)) return settled(transaction, recorded.value);
+
+  const payer = yield* ledger.payerSequence(transaction.source);
+
+  return Option.exists(
+    payer,
+    ({ sequence, ledger: readAt }) =>
+      readAt >= latestLedger && sequence < BigInt(transaction.sequence),
+  )
+    ? SubmissionStatus.Expired({ hash })
     : SubmissionStatus.Uncertain({ hash });
 });
+
+function ceilingOf({ treasury }: SubmissionConfig, transaction: Transaction) {
+  const [operation, ...others] = transaction.operations;
+
+  if (others.length > 0) return 0n;
+
+  if (operation?.type === "restoreFootprint") return FEE_CEILINGS.Restore;
+
+  if (operation?.type !== "invokeHostFunction") return 0n;
+
+  if (transaction.source === treasury) return FEE_CEILINGS.TreasuryPayment;
+
+  return operation.func.type === "hostFunctionTypeCreateContractV2"
+    ? FEE_CEILINGS.AccountCreation
+    : FEE_CEILINGS.Trade;
+}
 
 const submittable = Effect.fn("submittable")(function* (
   { release, treasury }: SubmissionConfig,
@@ -610,46 +558,6 @@ function unsigned(
   };
 }
 
-function bySource(rootInvocation: xdr.SorobanAuthorizedInvocation) {
-  return new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-    rootInvocation,
-  });
-}
-
-function ownerSignature(
-  signature: xdr.ScVal,
-  signer: xdr.ScVal,
-  ruleIds: ReadonlyArray<number>,
-) {
-  if (signature.type !== "scvMap") return Option.none();
-
-  const [rules, signers, ...others] = signature.map ?? [];
-
-  if (
-    others.length > 0 ||
-    rules?.key.toXdr("base64") !== symbol("context_rule_ids") ||
-    signers?.key.toXdr("base64") !== symbol("signers") ||
-    signers.val.type !== "scvMap"
-  ) {
-    return Option.none();
-  }
-
-  const [only, ...more] = signers.val.map ?? [];
-  const expected = xdr.ScVal.scvVec(ruleIds.map((id) => xdr.ScVal.scvU32(id)));
-
-  return more.length === 0 &&
-    only?.key.toXdr("base64") === signer.toXdr("base64") &&
-    only.val.type === "scvBytes" &&
-    rules?.val.toXdr("base64") === expected.toXdr("base64")
-    ? Option.some(only.val.bytes.toBytes())
-    : Option.none();
-}
-
-function symbol(name: string) {
-  return xdr.ScVal.scvSymbol(name).toXdr("base64");
-}
-
 function footprintOf(data: xdr.SorobanTransactionData) {
   const { readOnly, readWrite } = data.resources.footprint;
 
@@ -663,11 +571,17 @@ function footprintOf(data: xdr.SorobanTransactionData) {
     .join("|");
 }
 
-function earliest(bound: bigint, deadline: Option.Option<bigint>) {
-  return Option.match(deadline, {
-    onNone: () => bound,
-    onSome: (limit) => (limit < bound ? limit : bound),
-  });
+function sorobanDataOf(transaction: Transaction) {
+  const envelope = transaction.toEnvelope();
+
+  return envelope.type === "envelopeTypeTx" &&
+    envelope.value.tx.ext.type === "sorobanData"
+    ? envelope.value.tx.ext.value
+    : undefined;
+}
+
+function earliest(bound: bigint, deadline = bound) {
+  return deadline < bound ? deadline : bound;
 }
 
 function timeBound(transaction: Transaction, bound: "minTime" | "maxTime") {

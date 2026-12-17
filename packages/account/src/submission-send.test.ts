@@ -5,15 +5,18 @@ import {
   Keypair,
   Networks,
   Operation,
+  SorobanDataBuilder,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
 import { Effect } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import type { SubmissionFault } from "./errors.ts";
 import { fakeFetch, type Landed } from "./fake-rpc.ts";
 import { NetworkCharge, SubmissionStatus } from "./submission.ts";
 import {
+  SEQUENCE,
   assemble,
   read,
   reconcile,
@@ -173,6 +176,15 @@ const reconciliations: ReadonlyArray<{
     expected: "Uncertain",
   },
   {
+    name: "its payer never used its sequence after its validity",
+    arrange: () => {
+      chain.closeTime = NOW + 30n;
+      chain.oldestCloseTime = NOW + 1n;
+      chain.sequences.set(release.sponsor, SEQUENCE - 1n);
+    },
+    expected: "Expired",
+  },
+  {
     name: "only the network history still has it",
     arrange: (envelope) => {
       chain.closeTime = NOW + 30n;
@@ -194,16 +206,33 @@ const reconciliations: ReadonlyArray<{
   },
 ];
 
-const unsendable = [
+const excessive = new SorobanDataBuilder().setResourceFee(3_000_000).build();
+
+const unsendable: ReadonlyArray<{
+  readonly name: string;
+  readonly source: string;
+  readonly minTime: number;
+  readonly sorobanData?: xdr.SorobanTransactionData;
+  readonly reason: SubmissionFault;
+}> = [
   {
     name: "an envelope from another payer",
     source: Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(9)).publicKey(),
     minTime: Number(NOW),
+    reason: "envelope",
   },
   {
     name: "an envelope that is valid from any time",
     source: release.sponsor,
     minTime: 0,
+    reason: "envelope",
+  },
+  {
+    name: "an envelope above its fee ceiling",
+    source: release.sponsor,
+    minTime: Number(NOW),
+    sorobanData: excessive,
+    reason: "fee",
   },
 ];
 
@@ -256,22 +285,23 @@ describe("sending and reconciling", () => {
     }).pipe(Effect.provide(submission)),
   );
 
-  it.effect.each(unsendable)("never sends $name", ({ source, minTime }) =>
-    Effect.gen(function* () {
-      const envelope = new TransactionBuilder(new Account(source, "1"), {
-        fee: BASE_FEE,
-        networkPassphrase: Networks.TESTNET,
-        timebounds: { minTime, maxTime: Number(NOW + 30n) },
-      })
-        .addOperation(Operation.restoreFootprint({}))
-        .build()
-        .toXdr();
+  it.effect.each(unsendable)(
+    "never sends $name",
+    ({ source, minTime, sorobanData, reason }) =>
+      Effect.gen(function* () {
+        const draft = new TransactionBuilder(new Account(source, "1"), {
+          fee: BASE_FEE,
+          networkPassphrase: Networks.TESTNET,
+          timebounds: { minTime, maxTime: Number(NOW + 30n) },
+        })
+          .addOperation(Operation.restoreFootprint({}))
+          .setSorobanData(sorobanData ?? new SorobanDataBuilder().build());
 
-      const refusal = yield* Effect.flip(send(envelope));
+        const refusal = yield* Effect.flip(send(draft.build().toXdr()));
 
-      assert.deepInclude(refusal, { reason: "envelope" });
-      assert.deepStrictEqual(chain.sent, []);
-    }).pipe(Effect.provide(submission)),
+        assert.deepInclude(refusal, { reason });
+        assert.deepStrictEqual(chain.sent, []);
+      }).pipe(Effect.provide(submission)),
   );
 
   it.effect("claims no expiry without a retention window", () =>

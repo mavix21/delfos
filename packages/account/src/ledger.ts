@@ -3,6 +3,7 @@ import {
   Address,
   BASE_FEE,
   Horizon,
+  Keypair,
   Networks,
   NotFoundError,
   Operation,
@@ -31,6 +32,7 @@ const LatestLedger = Schema.Struct({
 const CloseTime = Schema.BigIntFromString.check(Schema.isGreaterThanBigInt(0n));
 
 const RetainedHistory = {
+  latestLedger: Schema.Int,
   latestLedgerCloseTime: CloseTime,
   oldestLedgerCloseTime: CloseTime,
 };
@@ -77,8 +79,14 @@ export interface LedgerTransaction {
   readonly charged: Option.Option<bigint>;
 }
 
+export interface PayerSequence {
+  readonly sequence: bigint;
+  readonly ledger: number;
+}
+
 export interface LedgerLookup {
   readonly found: Option.Option<LedgerTransaction>;
+  readonly latestLedger: number;
   readonly latestCloseTime: bigint;
   readonly oldestCloseTime: bigint;
 }
@@ -92,6 +100,9 @@ export class Ledger extends Context.Service<
     executableHash(
       contract: string,
     ): Effect.Effect<Option.Option<string>, LedgerUnavailable>;
+    payerSequence(
+      payer: string,
+    ): Effect.Effect<Option.Option<PayerSequence>, LedgerUnavailable>;
     read(
       source: string,
       contract: string,
@@ -128,8 +139,11 @@ export class Ledger extends Context.Service<
     const server = new rpc.Server(RPC_URL);
     const horizon = new Horizon.Server(HORIZON_URL);
 
+    const lookup = (key: xdr.LedgerKey) =>
+      ask("getLedgerEntries", () => server.getLedgerEntries(key));
+
     const entry = (key: xdr.LedgerKey) =>
-      ask("getLedgerEntries", () => server.getLedgerEntries(key)).pipe(
+      lookup(key).pipe(
         Effect.map(({ entries }) => Option.fromNullishOr(entries[0])),
       );
 
@@ -178,6 +192,21 @@ export class Ledger extends Context.Service<
         entry(instanceKey(contract)).pipe(
           Effect.map(Option.flatMap(({ val }) => wasmHashOf(val))),
         ),
+      payerSequence: (payer) =>
+        lookup(accountKey(payer)).pipe(
+          Effect.map(({ entries, latestLedger }) =>
+            Option.fromNullishOr(entries[0]).pipe(
+              Option.flatMap(({ val }) =>
+                val.type === "account"
+                  ? Option.some({
+                      sequence: val.account.seqNum,
+                      ledger: latestLedger,
+                    })
+                  : Option.none(),
+              ),
+            ),
+          ),
+        ),
       read: (source, contract, method, args) =>
         simulate(source, contract, method, args).pipe(
           Effect.map(Option.map(({ retval }) => retval)),
@@ -209,6 +238,7 @@ export class Ledger extends Context.Service<
               RpcTransaction,
             )({
               status: response.status,
+              latestLedger: response.latestLedger,
               latestLedgerCloseTime: response.latestLedgerCloseTime,
               oldestLedgerCloseTime: response.oldestLedgerCloseTime,
               ...(response.status !==
@@ -220,6 +250,7 @@ export class Ledger extends Context.Service<
             }),
           ),
           Effect.map((response) => ({
+            latestLedger: response.latestLedger,
             latestCloseTime: response.latestLedgerCloseTime,
             oldestCloseTime: response.oldestLedgerCloseTime,
             found:
@@ -310,6 +341,14 @@ function decode<S extends Schema.Top>(request: string, schema: S) {
     Schema.decodeUnknownEffect(schema)(input).pipe(
       Effect.mapError(() => new LedgerUnavailable({ request })),
     );
+}
+
+export function accountKey(address: string) {
+  return xdr.LedgerKey.account(
+    new xdr.LedgerKeyAccount({
+      accountId: Keypair.fromPublicKey(address).xdrAccountId(),
+    }),
+  );
 }
 
 function instanceKey(contract: string) {
