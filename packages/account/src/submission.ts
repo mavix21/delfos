@@ -654,7 +654,16 @@ function resourceFeeOf(transaction: Transaction) {
 }
 
 function footprintOf(data: xdr.SorobanTransactionData) {
-  return data.resources.footprint.toXdr("base64");
+  const { readOnly, readWrite } = data.resources.footprint;
+
+  return [readOnly, readWrite]
+    .map((keys) =>
+      keys
+        .map((key) => key.toXdr("base64"))
+        .toSorted()
+        .join(),
+    )
+    .join("|");
 }
 
 function earliest(bound: bigint, deadline: Option.Option<bigint>) {

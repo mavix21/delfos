@@ -223,6 +223,7 @@ const requoted = (changed: {
   network?: string;
   account?: string;
   minOut?: string;
+  expiresAt?: string;
 }) => ({
   ...trade("buy"),
   quote: { ...trade("buy").quote, ...changed },
@@ -232,7 +233,7 @@ const restoring = (restored: typeof chain.restored) => () => {
   chain.simulated = () => ({
     ...ready(),
     restorePreamble: {
-      transactionData: footprint(0, "2"),
+      transactionData: footprint(0, "2", RESOURCE_FEE, ["4"]),
       minResourceFee: String(RESOURCE_FEE),
     },
   });
@@ -265,6 +266,12 @@ const refusals: ReadonlyArray<{
   {
     name: "the signed minimum is below the original quote",
     request: requoted({ minOut: "39215572" }),
+    tag: "SubmissionRejected",
+    reason: "terms",
+  },
+  {
+    name: "the signed expiry outlives the original quote",
+    request: requoted({ expiresAt: String(NOW + 29n) }),
     tag: "SubmissionRejected",
     reason: "terms",
   },
@@ -407,7 +414,7 @@ const refusals: ReadonlyArray<{
   {
     name: "the restore would cost more than 0.30 XLM",
     arrange: restoring(() => ({
-      transactionData: footprint(0, "2", 3_000_000 - INCLUSION_FEE + 1),
+      transactionData: footprint(0, "4", 3_000_000 - INCLUSION_FEE + 1, ["2"]),
       minResourceFee: String(RESOURCE_FEE),
     })),
     tag: "SubmissionRejected",
@@ -636,7 +643,7 @@ describe("transaction submission", () => {
 
   it.effect("restores archived entries before the trade is assembled", () =>
     Effect.gen(function* () {
-      const priced = footprint(0, "2", 7_000);
+      const priced = footprint(0, "4", 7_000, ["2"]);
 
       restoring(() => ({
         transactionData: priced,

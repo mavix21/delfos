@@ -47,6 +47,7 @@ export const footprint = (
   archived: number,
   amount: string,
   resourceFee = RESOURCE_FEE,
+  alsoWritten: ReadonlyArray<string> = [],
 ) =>
   new SorobanDataBuilder(
     new xdr.SorobanTransactionData({
@@ -56,15 +57,15 @@ export const footprint = (
       resources: new xdr.SorobanResources({
         footprint: new xdr.LedgerFootprint({
           readOnly: [],
-          readWrite: [
+          readWrite: [amount, ...alsoWritten].map((written) =>
             xdr.LedgerKey.contractData(
               new xdr.LedgerKeyContractData({
                 contract: Address.fromString(market).toScAddress(),
-                key: i128(amount),
+                key: i128(written),
                 durability: xdr.ContractDataDurability.persistent,
               }),
             ),
-          ],
+          ),
         }),
         instructions: 1,
         diskReadBytes: 1,
