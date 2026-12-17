@@ -9,7 +9,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 
 import { CreationClaim, CreationEvidence, verifyCreation } from "./creation.ts";
@@ -78,6 +78,7 @@ const world = (): World => {
     successful: true,
     ledger: fixture.ledger,
     envelope: fixture.envelope,
+    charged: Option.none(),
   };
 
   return {
@@ -138,6 +139,7 @@ const submit = (
     successful: true,
     ledger: fixture.ledger,
     envelope: transaction.toXdr(),
+    charged: Option.none(),
   });
 };
 
@@ -260,6 +262,7 @@ const refusals: ReadonlyArray<{
         successful: false,
         ledger: fixture.ledger,
         envelope: fixture.envelope,
+        charged: Option.none(),
       });
     },
     tag: "CreationRejected",
@@ -280,6 +283,7 @@ const refusals: ReadonlyArray<{
         successful: true,
         ledger: fixture.ledger,
         envelope: "AAAA",
+        charged: Option.none(),
       });
     },
     tag: "CreationRejected",
@@ -295,6 +299,7 @@ const refusals: ReadonlyArray<{
         successful: true,
         ledger: fixture.ledger,
         envelope: fixture.envelope,
+        charged: Option.none(),
       });
     },
     tag: "CreationRejected",

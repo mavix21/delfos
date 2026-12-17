@@ -86,7 +86,10 @@ export class TradeRejected extends Schema.TaggedError<TradeRejected>()(
 
 export const SubmissionFault = Schema.Literals([
   "authorization",
+  "assertion",
+  "terms",
   "quote",
+  "fee",
   "exists",
   "simulation",
   "envelope",

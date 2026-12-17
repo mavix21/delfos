@@ -33,6 +33,8 @@ export function fakeLedger(testnet: FakeTestnet) {
       latest: Effect.die("The creation path reads no ledger clock"),
       record: () => Effect.die("The creation path records no authorization"),
       enforce: () => Effect.die("The creation path simulates no transaction"),
+      simulateRestore: () =>
+        Effect.die("The creation path simulates no restore"),
       send: () => Effect.die("The creation path sends nothing"),
       executableHash: (contract) =>
         Effect.sync(() =>

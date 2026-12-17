@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/curves": "2.5.0",
     "@stellar/stellar-sdk": "17.5.0",
     "effect": "catalog:",
     "smart-account-kit": "0.11.1",
@@ -28,7 +29,6 @@
   "devDependencies": {
     "@delfos/tsconfig": "workspace:*",
     "@effect/vitest": "4.2.1",
-    "@noble/curves": "2.5.0",
     "typescript": "catalog:",
     "vitest": "5.1.2"
   }

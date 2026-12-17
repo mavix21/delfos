@@ -10,7 +10,6 @@ import { Schema } from "effect";
 const LEDGER_HEADER_BYTES = 324;
 const LEDGER_CLOSE_META_BYTES = 412;
 const TRANSACTION_META_BYTES = 8;
-const TRANSACTION_RESULT_BYTES = 20;
 
 const Call = Schema.fromJsonString(
   Schema.Struct({
@@ -42,6 +41,7 @@ export interface FakeRpc {
   record: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>;
   oldestCloseTime: bigint;
   simulated: () => Simulated;
+  restored: (footprint: string) => Simulated;
   submit: () => Acknowledgement;
   readonly sent: Array<string>;
   readonly enforced: Array<string>;
@@ -67,6 +67,7 @@ export interface Acknowledgement {
 export interface Landed {
   readonly status: "SUCCESS" | "FAILED";
   readonly envelope: string;
+  readonly charged?: bigint;
 }
 
 export function fakeFetch(chain: FakeRpc) {
@@ -93,6 +94,9 @@ function horizon(chain: FakeRpc, url: string) {
         successful: found.status === "SUCCESS",
         ledger_attr: chain.sequence,
         envelope_xdr: found.envelope,
+        ...(found.charged !== undefined && {
+          fee_charged: String(found.charged),
+        }),
       })
     : Response.json({ status: 404 }, { status: 404 });
 }
@@ -137,6 +141,14 @@ function answer(
         return { latestLedger: chain.sequence, ...chain.simulated() };
       }
 
+      if (params?.authMode === undefined) {
+        const restoring = restoredFootprint(params?.transaction ?? "");
+
+        if (restoring !== undefined) {
+          return { latestLedger: chain.sequence, ...chain.restored(restoring) };
+        }
+      }
+
       return simulation(
         chain,
         params?.transaction ?? "",
@@ -163,7 +175,14 @@ function transaction(chain: FakeRpc, hash: string) {
     status: found.status,
     ledger: chain.creation.ledger,
     envelopeXdr: found.envelope,
-    resultXdr: zeros(TRANSACTION_RESULT_BYTES),
+    resultXdr: new xdr.TransactionResult({
+      feeCharged: xdr.Int64(found.charged ?? 0n),
+      result:
+        found.status === "SUCCESS"
+          ? xdr.TransactionResultResult.txSuccess([])
+          : xdr.TransactionResultResult.txFailed([]),
+      ext: xdr.TransactionResultExt.v0(),
+    }).toXdr("base64"),
     resultMetaXdr: zeros(TRANSACTION_META_BYTES),
   };
 }
@@ -174,6 +193,22 @@ function creation(chain: FakeRpc): Landed | undefined {
   chain.creationReads -= 1;
 
   return { status: "SUCCESS", envelope: chain.creation.envelope };
+}
+
+function restoredFootprint(envelope: string) {
+  const built = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
+  const body = built.toEnvelope();
+
+  if (
+    body.type !== "envelopeTypeTx" ||
+    body.value.tx.ext.type !== "sorobanData" ||
+    !("operations" in built) ||
+    built.operations[0]?.type !== "restoreFootprint"
+  ) {
+    return undefined;
+  }
+
+  return body.value.tx.ext.value.toXdr("base64");
 }
 
 function hashOf(envelope: string) {

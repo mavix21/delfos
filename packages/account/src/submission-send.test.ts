@@ -12,7 +12,7 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { fakeFetch, type Landed } from "./fake-rpc.ts";
-import { SubmissionStatus } from "./submission.ts";
+import { NetworkCharge, SubmissionStatus } from "./submission.ts";
 import {
   assemble,
   read,
@@ -44,13 +44,18 @@ const badSequence = new xdr.TransactionResult({
 const hashOf = (envelope: string) =>
   xdr.encodeBytes(read(envelope).transaction.hash(), "hex");
 
+const CHARGED = 3_210n;
+
 const land = (
   records: Map<string, Landed>,
   envelope: string,
   status: Landed["status"] = "SUCCESS",
+  charged = CHARGED,
 ) => {
-  records.set(hashOf(envelope), { status, envelope });
+  records.set(hashOf(envelope), { status, envelope, charged });
 };
+
+const charged = NetworkCharge.Charged({ stroops: CHARGED });
 
 const lostAcknowledgement = () => {
   throw new TypeError("connection reset");
@@ -94,7 +99,8 @@ const sends: ReadonlyArray<{
       chain.submit = () => ({ status: "ERROR", errorResultXdr: badSequence });
       land(chain.landed, envelope);
     },
-    expected: (hash) => SubmissionStatus.Succeeded({ hash, ledger: 900 }),
+    expected: (hash) =>
+      SubmissionStatus.Succeeded({ hash, ledger: 900, charge: charged }),
   },
   {
     name: "the acknowledgement is lost",
@@ -109,7 +115,8 @@ const sends: ReadonlyArray<{
       chain.submit = lostAcknowledgement;
       land(chain.landed, envelope);
     },
-    expected: (hash) => SubmissionStatus.Succeeded({ hash, ledger: 900 }),
+    expected: (hash) =>
+      SubmissionStatus.Succeeded({ hash, ledger: 900, charge: charged }),
   },
 ];
 
@@ -117,16 +124,31 @@ const reconciliations: ReadonlyArray<{
   readonly name: string;
   readonly arrange: (envelope: string) => void;
   readonly expected: SubmissionStatus["_tag"];
+  readonly charge?: NetworkCharge;
 }> = [
   {
     name: "the ledger applied it",
     arrange: (envelope) => land(chain.landed, envelope),
     expected: "Succeeded",
+    charge: charged,
   },
   {
     name: "the ledger failed it",
     arrange: (envelope) => land(chain.landed, envelope, "FAILED"),
     expected: "Failed",
+    charge: charged,
+  },
+  {
+    name: "the ledger reports no charge for an included transaction",
+    arrange: (envelope) => land(chain.landed, envelope, "SUCCESS", 0n),
+    expected: "Succeeded",
+    charge: NetworkCharge.Inconsistent({ stroops: 0n }),
+  },
+  {
+    name: "the ledger reports a charge above the envelope's fee",
+    arrange: (envelope) => land(chain.landed, envelope, "SUCCESS", 6_001n),
+    expected: "Succeeded",
+    charge: NetworkCharge.Inconsistent({ stroops: 6_001n }),
   },
   {
     name: "it can still be included",
@@ -155,9 +177,20 @@ const reconciliations: ReadonlyArray<{
     arrange: (envelope) => {
       chain.closeTime = NOW + 30n;
       chain.oldestCloseTime = NOW + 1n;
-      land(chain.history, envelope);
+      land(chain.history, envelope, "FAILED");
+    },
+    expected: "Failed",
+    charge: charged,
+  },
+  {
+    name: "the network history omits the charge",
+    arrange: (envelope) => {
+      chain.closeTime = NOW + 30n;
+      chain.oldestCloseTime = NOW + 1n;
+      chain.history.set(hashOf(envelope), { status: "SUCCESS", envelope });
     },
     expected: "Succeeded",
+    charge: NetworkCharge.Missing(),
   },
 ];
 
@@ -192,7 +225,7 @@ describe("sending and reconciling", () => {
 
   it.effect.each(reconciliations)(
     "reconciles a send by its hash when $name",
-    ({ arrange, expected }) =>
+    ({ arrange, expected, charge }) =>
       Effect.gen(function* () {
         const { transaction } = yield* assemble(trade("buy"));
 
@@ -200,8 +233,14 @@ describe("sending and reconciling", () => {
 
         const outcome = yield* reconcile(transaction);
 
-        assert.strictEqual(outcome._tag, expected);
-        assert.strictEqual(outcome.hash, hashOf(transaction));
+        assert.deepStrictEqual(
+          {
+            tag: outcome._tag,
+            hash: outcome.hash,
+            charge: "charge" in outcome ? outcome.charge : undefined,
+          },
+          { tag: expected, hash: hashOf(transaction), charge },
+        );
       }).pipe(Effect.provide(submission)),
   );
 

@@ -17,7 +17,13 @@ import { signerToScVal } from "smart-account-kit";
 import { CreationClaim, deriveAccount, verifyCreation } from "./creation.ts";
 import { SubmissionRejected } from "./errors.ts";
 import { Ledger, type LedgerTransaction } from "./ledger.ts";
-import { AccountRelease, TreasuryId, verifyRelease } from "./release.ts";
+import { isOwnerAssertion } from "./owner-proof.ts";
+import {
+  AccountRelease,
+  ContractId,
+  TreasuryId,
+  verifyRelease,
+} from "./release.ts";
 import {
   contextRuleIds,
   invocation,
@@ -36,9 +42,22 @@ const TRANSACTION_SECONDS = 30n;
 
 const RPC_LEDGER_LAG = 2;
 
+const FEE_CEILINGS = {
+  AccountCreation: 5_000_000n,
+  Trade: 3_000_000n,
+  TreasuryPayment: 1_000_000n,
+  Restore: 3_000_000n,
+};
+
 export const SubmissionConfig = Schema.Struct({
   release: AccountRelease,
   treasury: TreasuryId,
+  inclusionFee: Schema.BigIntFromString.check(
+    Schema.isBetweenBigInt({
+      minimum: BigInt(BASE_FEE),
+      maximum: FEE_CEILINGS.TreasuryPayment - 1n,
+    }),
+  ),
 }).check(
   Schema.makeFilter(
     ({ release, treasury }) => String(release.sponsor) !== String(treasury),
@@ -47,6 +66,14 @@ export const SubmissionConfig = Schema.Struct({
 
 export type SubmissionConfig = typeof SubmissionConfig.Type;
 
+export const QuoteRecord = Schema.Struct({
+  network: Schema.String,
+  account: ContractId,
+  ...TradeIntent.fields,
+});
+
+export type QuoteRecord = typeof QuoteRecord.Type;
+
 export const SubmissionRequest = Schema.Union([
   Schema.TaggedStruct("AccountCreation", {
     credentialId: CreationClaim.fields.credentialId,
@@ -54,6 +81,7 @@ export const SubmissionRequest = Schema.Union([
   }),
   Schema.TaggedStruct("Trade", {
     creation: CreationClaim,
+    quote: QuoteRecord,
     intent: TradeIntent,
     authorization: Schema.String,
   }),
@@ -72,9 +100,23 @@ export interface UnsignedTransaction {
   readonly validUntil: bigint;
 }
 
+export type NetworkCharge = Data.TaggedEnum<{
+  Charged: { readonly stroops: bigint };
+  Missing: {};
+  Inconsistent: { readonly stroops: bigint };
+}>;
+
+export const NetworkCharge = Data.taggedEnum<NetworkCharge>();
+
+interface Settlement {
+  readonly hash: string;
+  readonly ledger: number;
+  readonly charge: NetworkCharge;
+}
+
 export type SubmissionStatus = Data.TaggedEnum<{
-  Succeeded: { readonly hash: string; readonly ledger: number };
-  Failed: { readonly hash: string; readonly ledger: number };
+  Succeeded: Settlement;
+  Failed: Settlement;
   Pending: { readonly hash: string };
   Duplicate: { readonly hash: string };
   Uncertain: { readonly hash: string; readonly rejection?: string };
@@ -135,49 +177,83 @@ const assemble = Effect.fn("assemble")(function* (
     lastLedger: plan.lastLedger,
   });
 
-  const draft = compose(
-    plan.payer,
-    sequence,
-    lifetime(yield* requireCurrent),
-    plan.operation,
+  const transaction = (
+    bounds: Bounds,
+    operation: xdr.Operation,
+    sorobanData?: xdr.SorobanTransactionData,
+  ) =>
+    compose(
+      plan.payer,
+      sequence,
+      config.inclusionFee,
+      bounds,
+      operation,
+      sorobanData,
+    );
+
+  const simulation = yield* ledger.enforce(
+    transaction(lifetime(yield* requireCurrent), plan.operation),
   );
 
-  const simulation = yield* ledger.enforce(draft);
-
-  if (rpc.Api.isSimulationError(simulation)) {
+  if (!rpc.Api.isSimulationSuccess(simulation)) {
     return yield* new SubmissionRejected({ reason: "simulation" });
   }
 
   const checkedAt = yield* requireCurrent;
 
   if (rpc.Api.isSimulationRestore(simulation)) {
-    return unsigned(
+    const archived = simulation.restorePreamble.transactionData.build();
+
+    const restore = transaction(
+      { minTime: checkedAt, maxTime: checkedAt + TRANSACTION_SECONDS },
+      Operation.restoreFootprint({}),
+      archived,
+    );
+
+    const priced = yield* ledger.simulateRestore(restore);
+
+    if (
+      !rpc.Api.isSimulationSuccess(priced) ||
+      rpc.Api.isSimulationRestore(priced) ||
+      footprintOf(priced.transactionData.build()) !== footprintOf(archived)
+    ) {
+      return yield* new SubmissionRejected({ reason: "simulation" });
+    }
+
+    return yield* proposal(
       "Restore",
-      compose(
-        plan.payer,
-        sequence,
-        {
-          minTime: checkedAt,
-          maxTime: checkedAt + TRANSACTION_SECONDS,
-        },
-        Operation.restoreFootprint({}),
-        simulation.restorePreamble.transactionData.build(),
-      ),
+      rpc.assembleTransaction(restore, priced).build(),
+      priced.minResourceFee,
+      FEE_CEILINGS.Restore,
     );
   }
 
-  const unsimulated = compose(
-    plan.payer,
-    sequence,
-    lifetime(checkedAt),
-    plan.operation,
-  );
-
-  return unsigned(
+  return yield* proposal(
     "Operation",
-    rpc.assembleTransaction(unsimulated, simulation).build(),
+    rpc
+      .assembleTransaction(
+        transaction(lifetime(checkedAt), plan.operation),
+        simulation,
+      )
+      .build(),
+    simulation.minResourceFee,
+    FEE_CEILINGS[request._tag],
   );
 });
+
+function proposal(
+  tag: UnsignedTransaction["_tag"],
+  transaction: Transaction,
+  minResourceFee: string,
+  ceiling: bigint,
+) {
+  const reserved = resourceFeeOf(transaction);
+
+  return reserved >= BigInt(minResourceFee) &&
+    BigInt(transaction.fee) <= ceiling
+    ? Effect.succeed(unsigned(tag, transaction))
+    : Effect.fail(new SubmissionRejected({ reason: "fee" }));
+}
 
 interface Plan {
   readonly payer: string;
@@ -278,13 +354,12 @@ const treasuryPayment = Effect.fn("treasuryPayment")(function* (
 
 const ownerTrade = Effect.fn("ownerTrade")(function* (
   { release }: SubmissionConfig,
-  { creation, intent, authorization }: RequestOf<"Trade">,
+  { creation, quote, intent, authorization }: RequestOf<"Trade">,
 ) {
-  const owner = yield* verified(release, creation);
-  const cutoff = yield* verifyMarket(release, intent.market);
+  const { account, signer } = deriveAccount(release, creation);
 
-  if (intent.expiresAt > cutoff) {
-    return yield* new SubmissionRejected({ reason: "quote" });
+  if (!isQuoted(quote, account, intent)) {
+    return yield* new SubmissionRejected({ reason: "terms" });
   }
 
   const unauthorized = new SubmissionRejected({ reason: "authorization" });
@@ -293,6 +368,40 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
     try: () => xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
     catch: () => unauthorized,
   });
+
+  if (
+    entry.credentials.type !== "sorobanCredentialsAddressV2" ||
+    !isOwnerTrade(entry, account, intent)
+  ) {
+    return yield* unauthorized;
+  }
+
+  const assertion = ownerSignature(
+    entry.credentials.addressV2.signature,
+    signerToScVal(signer),
+    contextRuleIds(intent.action),
+  );
+
+  if (Option.isNone(assertion)) return yield* unauthorized;
+
+  if (
+    !isOwnerAssertion(
+      release,
+      creation,
+      entry,
+      contextRuleIds(intent.action),
+      assertion.value,
+    )
+  ) {
+    return yield* new SubmissionRejected({ reason: "assertion" });
+  }
+
+  const owner = yield* verified(release, creation);
+  const cutoff = yield* verifyMarket(release, intent.market);
+
+  if (intent.expiresAt > cutoff) {
+    return yield* new SubmissionRejected({ reason: "quote" });
+  }
 
   const ledger = yield* Ledger;
 
@@ -308,20 +417,6 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
   }
 
   if (!isUnsignedOwnerTrade(recorded.value, owner.account, intent)) {
-    return yield* unauthorized;
-  }
-
-  const { signer } = deriveAccount(release, owner);
-
-  if (
-    entry.credentials.type !== "sorobanCredentialsAddressV2" ||
-    !isOwnerTrade(entry, owner.account, intent) ||
-    !namesOnly(
-      entry.credentials.addressV2.signature,
-      signerToScVal(signer),
-      contextRuleIds(intent.action),
-    )
-  ) {
     return yield* unauthorized;
   }
 
@@ -349,6 +444,23 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
     }),
   } satisfies Plan;
 });
+
+function isQuoted(quote: QuoteRecord, account: string, intent: TradeIntent) {
+  return (
+    quote.network === Networks.TESTNET &&
+    quote.account === account &&
+    QUOTED_TERMS.every((term) => quote[term] === intent[term])
+  );
+}
+
+const QUOTED_TERMS = [
+  "market",
+  "action",
+  "outcome",
+  "amount",
+  "minOut",
+  "expiresAt",
+] as const;
 
 const verified = Effect.fn("verifiedOwner")(function* (
   release: AccountRelease,
@@ -412,7 +524,7 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
   const { found, latestCloseTime, oldestCloseTime } =
     yield* ledger.rpcTransaction(hash);
 
-  if (Option.isSome(found)) return settled(hash, found.value);
+  if (Option.isSome(found)) return settled(transaction, found.value);
 
   if (latestCloseTime <= timeBound(transaction, "maxTime")) {
     return SubmissionStatus.Pending({ hash });
@@ -425,7 +537,7 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
   const recorded = yield* ledger.historyTransaction(hash);
 
   return Option.isSome(recorded)
-    ? settled(hash, recorded.value)
+    ? settled(transaction, recorded.value)
     : SubmissionStatus.Uncertain({ hash });
 });
 
@@ -454,21 +566,24 @@ const submittable = Effect.fn("submittable")(function* (
   return transaction;
 });
 
+interface Bounds {
+  readonly minTime: bigint;
+  readonly maxTime: bigint;
+  readonly lastLedger?: number | undefined;
+}
+
 function compose(
   payer: string,
   sequence: bigint,
-  bounds: {
-    readonly minTime: bigint;
-    readonly maxTime: bigint;
-    readonly lastLedger?: number | undefined;
-  },
+  inclusionFee: bigint,
+  bounds: Bounds,
   operation: xdr.Operation,
   sorobanData?: xdr.SorobanTransactionData,
 ) {
   const builder = new TransactionBuilder(
     new Account(payer, String(sequence - 1n)),
     {
-      fee: BASE_FEE,
+      fee: String(inclusionFee),
       networkPassphrase: Networks.TESTNET,
       timebounds: {
         minTime: Number(bounds.minTime),
@@ -505,25 +620,41 @@ function bySource(rootInvocation: xdr.SorobanAuthorizedInvocation) {
   });
 }
 
-function namesOnly(
+function ownerSignature(
   signature: xdr.ScVal,
   signer: xdr.ScVal,
   ruleIds: ReadonlyArray<number>,
 ) {
-  if (signature.type !== "scvMap") return false;
+  if (signature.type !== "scvMap") return Option.none();
 
   const [rules, signers, ...others] = signature.map ?? [];
 
-  if (others.length > 0 || signers?.val.type !== "scvMap") return false;
+  if (others.length > 0 || signers?.val.type !== "scvMap") {
+    return Option.none();
+  }
 
   const [only, ...more] = signers.val.map ?? [];
   const expected = xdr.ScVal.scvVec(ruleIds.map((id) => xdr.ScVal.scvU32(id)));
 
-  return (
-    more.length === 0 &&
+  return more.length === 0 &&
     only?.key.toXdr("base64") === signer.toXdr("base64") &&
+    only.val.type === "scvBytes" &&
     rules?.val.toXdr("base64") === expected.toXdr("base64")
-  );
+    ? Option.some(only.val.bytes.toBytes())
+    : Option.none();
+}
+
+function resourceFeeOf(transaction: Transaction) {
+  const envelope = transaction.toEnvelope();
+
+  return envelope.type === "envelopeTypeTx" &&
+    envelope.value.tx.ext.type === "sorobanData"
+    ? envelope.value.tx.ext.value.resourceFee
+    : 0n;
+}
+
+function footprintOf(data: xdr.SorobanTransactionData) {
+  return data.resources.footprint.toXdr("base64");
 }
 
 function earliest(bound: bigint, deadline: Option.Option<bigint>) {
@@ -541,8 +672,27 @@ function hashOf(transaction: Transaction) {
   return xdr.encodeBytes(transaction.hash(), "hex");
 }
 
-function settled(hash: string, { successful, ledger }: LedgerTransaction) {
+function settled(
+  transaction: Transaction,
+  { successful, ledger, charged }: LedgerTransaction,
+) {
+  const settlement = {
+    hash: hashOf(transaction),
+    ledger,
+    charge: chargeOf(transaction, charged),
+  };
+
   return successful
-    ? SubmissionStatus.Succeeded({ hash, ledger })
-    : SubmissionStatus.Failed({ hash, ledger });
+    ? SubmissionStatus.Succeeded(settlement)
+    : SubmissionStatus.Failed(settlement);
+}
+
+function chargeOf(transaction: Transaction, charged: Option.Option<bigint>) {
+  return Option.match(charged, {
+    onNone: () => NetworkCharge.Missing(),
+    onSome: (stroops) =>
+      stroops > 0n && stroops <= BigInt(transaction.fee)
+        ? NetworkCharge.Charged({ stroops })
+        : NetworkCharge.Inconsistent({ stroops }),
+  });
 }
