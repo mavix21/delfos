@@ -397,6 +397,21 @@ const refusals: ReadonlyArray<{
     reason: "fee",
   },
   {
+    name: "the simulation asks for more than an envelope can carry",
+    arrange: () => {
+      chain.simulated = () => ready(footprint(0, "1", 2 ** 32));
+    },
+    tag: "SubmissionRejected",
+    reason: "fee",
+  },
+  {
+    name: "the simulation reports no minimum resource fee",
+    arrange: () => {
+      chain.simulated = () => ({ ...ready(), minResourceFee: "" });
+    },
+    tag: "LedgerUnavailable",
+  },
+  {
     name: "the restore cannot be priced",
     arrange: restoring(() => ({ error: "HostError" })),
     tag: "SubmissionRejected",

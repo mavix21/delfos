@@ -7,6 +7,7 @@ import {
   Networks,
   Operation,
   rpc,
+  SorobanDataBuilder,
   type Transaction,
   TransactionBuilder,
   xdr,
@@ -202,7 +203,11 @@ const assemble = Effect.fn("assemble")(function* (
   const checkedAt = yield* requireCurrent;
 
   if (rpc.Api.isSimulationRestore(simulation)) {
-    const archived = simulation.restorePreamble.transactionData.build();
+    const archived = new SorobanDataBuilder(
+      simulation.restorePreamble.transactionData.build(),
+    )
+      .setResourceFee(0)
+      .build();
 
     const restore = transaction(
       { minTime: checkedAt, maxTime: checkedAt + TRANSACTION_SECONDS },
@@ -220,38 +225,30 @@ const assemble = Effect.fn("assemble")(function* (
       return yield* new SubmissionRejected({ reason: "simulation" });
     }
 
-    return yield* proposal(
-      "Restore",
-      rpc.assembleTransaction(restore, priced).build(),
-      priced.minResourceFee,
-      FEE_CEILINGS.Restore,
-    );
+    return yield* proposal("Restore", restore, priced, FEE_CEILINGS.Restore);
   }
 
   return yield* proposal(
     "Operation",
-    rpc
-      .assembleTransaction(
-        transaction(lifetime(checkedAt), plan.operation),
-        simulation,
-      )
-      .build(),
-    simulation.minResourceFee,
+    transaction(lifetime(checkedAt), plan.operation),
+    simulation,
     FEE_CEILINGS[request._tag],
   );
 });
 
 function proposal(
   tag: UnsignedTransaction["_tag"],
-  transaction: Transaction,
-  minResourceFee: string,
+  unpriced: Transaction,
+  simulation: rpc.Api.SimulateTransactionSuccessResponse,
   ceiling: bigint,
 ) {
-  const reserved = resourceFeeOf(transaction);
+  const { resourceFee } = simulation.transactionData.build();
 
-  return reserved >= BigInt(minResourceFee) &&
-    BigInt(transaction.fee) <= ceiling
-    ? Effect.succeed(unsigned(tag, transaction))
+  return resourceFee >= BigInt(simulation.minResourceFee) &&
+    BigInt(unpriced.fee) + resourceFee <= ceiling
+    ? Effect.sync(() =>
+        unsigned(tag, rpc.assembleTransaction(unpriced, simulation).build()),
+      )
     : Effect.fail(new SubmissionRejected({ reason: "fee" }));
 }
 
@@ -629,7 +626,12 @@ function ownerSignature(
 
   const [rules, signers, ...others] = signature.map ?? [];
 
-  if (others.length > 0 || signers?.val.type !== "scvMap") {
+  if (
+    others.length > 0 ||
+    rules?.key.toXdr("base64") !== symbol("context_rule_ids") ||
+    signers?.key.toXdr("base64") !== symbol("signers") ||
+    signers.val.type !== "scvMap"
+  ) {
     return Option.none();
   }
 
@@ -644,13 +646,8 @@ function ownerSignature(
     : Option.none();
 }
 
-function resourceFeeOf(transaction: Transaction) {
-  const envelope = transaction.toEnvelope();
-
-  return envelope.type === "envelopeTypeTx" &&
-    envelope.value.tx.ext.type === "sorobanData"
-    ? envelope.value.tx.ext.value.resourceFee
-    : 0n;
+function symbol(name: string) {
+  return xdr.ScVal.scvSymbol(name).toXdr("base64");
 }
 
 function footprintOf(data: xdr.SorobanTransactionData) {
