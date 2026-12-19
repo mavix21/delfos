@@ -1,6 +1,7 @@
 import { trade, treasuryPayment } from "@delfos/account/test/submissions";
+import { NOW } from "@delfos/account/test/trades";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Logger } from "effect";
+import { Effect, Logger, References } from "effect";
 import { TestClock } from "effect/testing";
 
 import { CHARGED, PROPOSED_FEE, relayerWorld, request } from "./test/world.ts";
@@ -10,10 +11,10 @@ const world = relayerWorld();
 const oneMore = { dailyFeeBudget: PROPOSED_FEE + CHARGED };
 
 const alertsDuring = <A, E>(work: Effect.Effect<A, E>) => {
-  const alerts: Array<string> = [];
+  const alerts: Array<typeof References.CurrentLogAnnotations.Service> = [];
 
-  const collector = Logger.make(({ message }) => {
-    alerts.push(String(message));
+  const collector = Logger.make(({ fiber }) => {
+    alerts.push(fiber.getRef(References.CurrentLogAnnotations));
   });
 
   return work.pipe(
@@ -47,7 +48,13 @@ describe("sharing one daily fee budget", () => {
         ]);
         assert.strictEqual(world.chain.sent.length, 1);
         assert.deepStrictEqual(alerts, [
-          "Sponsorship paused: daily fee budget exhausted",
+          {
+            alert: "fee-budget-exhausted",
+            day: "2027-01-15",
+            limit: String(PROPOSED_FEE + CHARGED),
+            committed: String(PROPOSED_FEE),
+            proposed: String(PROPOSED_FEE),
+          },
         ]);
 
         world.land(world.lastSent);
@@ -103,18 +110,28 @@ describe("sharing one daily fee budget", () => {
     }),
   );
 
-  it.effect("carries an open liability across midnight", () =>
+  it.effect("pauses for an open liability carried across midnight", () =>
     Effect.gen(function* () {
       yield* world.startClock;
       yield* world.relayer(({ submit }) => submit(request(trade("buy"))));
       yield* TestClock.adjust("1 day");
 
-      const refused = yield* world.relayer(
+      const pay = world.relayer(
         ({ submit }) => submit(request(treasuryPayment)),
         oneMore,
       );
 
+      const refused = yield* pay;
+
+      yield* TestClock.setTime(Number(NOW) * 1_000);
+      const refusedByLaggingWorker = yield* pay;
+
+      yield* TestClock.adjust("1 day");
+      const { paused } = yield* world.relayer(({ budget }) => budget, oneMore);
+
       assert.strictEqual(refused._tag, "Exhausted");
+      assert.strictEqual(refusedByLaggingWorker._tag, "Exhausted");
+      assert.isTrue(paused);
     }),
   );
 });

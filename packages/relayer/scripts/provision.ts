@@ -1,7 +1,8 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { Console, Effect, Redacted } from "effect";
+import { Console, Effect, Redacted, Schema } from "effect";
 
 import { databaseLayer, migrate } from "../src/database.ts";
+import { EnvelopeKey } from "../src/envelope-vault.ts";
 import { LOCAL_DATABASE, LOCAL_DATABASE_URL } from "../src/local-database.ts";
 import {
   addMissingDevVars,
@@ -14,6 +15,11 @@ import { SetupFailed } from "./setup-failed.ts";
 import { ensureAccount, ensureTestDollars } from "./testnet-accounts.ts";
 
 const ENVELOPE_KEY_BYTES = 32;
+
+const invalidKey = (name: string, kind: string) =>
+  new SetupFailed({
+    problem: `${name} in ${DEV_VARS} is not a valid ${kind}. Remove that line and run setup again to create a new one.`,
+  });
 
 const POSTGRES_PROGRESS = {
   missing: "was created",
@@ -30,11 +36,19 @@ const accountKeys = (present: DevVars, name: string) => {
     ? Effect.sync(() => Keypair.random())
     : Effect.try({
         try: () => Keypair.fromSecret(secret),
-        catch: () =>
-          new SetupFailed({
-            problem: `${name} in ${DEV_VARS} is not a valid Stellar secret key. Remove that line and run setup again to create a new one.`,
-          }),
+        catch: () => invalidKey(name, "Stellar secret key"),
       });
+};
+
+const envelopeKey = (present: DevVars) => {
+  const key = present.get("ENVELOPE_KEY");
+
+  return key === undefined
+    ? randomKey
+    : Schema.decodeEffect(EnvelopeKey)(key).pipe(
+        Effect.as(key),
+        Effect.mapError(() => invalidKey("ENVELOPE_KEY", "32-byte base64 key")),
+      );
 };
 
 const randomKey = Effect.sync(() =>
@@ -83,7 +97,7 @@ const provisionAccounts = Effect.gen(function* () {
       ["DATABASE_URL", LOCAL_DATABASE_URL],
       ["SPONSOR_SECRET", sponsor.secret()],
       ["TREASURY_SECRET", treasury.secret()],
-      ["ENVELOPE_KEY", yield* randomKey],
+      ["ENVELOPE_KEY", yield* envelopeKey(present)],
     ]),
   );
 

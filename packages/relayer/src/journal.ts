@@ -1,6 +1,6 @@
 import { NetworkCharge, SubmissionStatus } from "@delfos/account/submission";
 import { Networks } from "@stellar/stellar-sdk";
-import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import { Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
@@ -153,7 +153,7 @@ export class Journal extends Context.Service<Journal>()(
               coalesce(sum(fee) filter (where sealed is not null), 0)::bigint as reserved,
               exists (
                 select from fee_budget
-                where network = ${network} and paused_on = ${day}::date
+                where network = ${network} and paused_on >= ${day}::date
               ) as paused
             from sponsored_envelope
             where network = ${network}
@@ -226,19 +226,19 @@ export class Journal extends Context.Service<Journal>()(
 
         claim: Effect.fn("claimPayer")(function* (
           claim: Claim,
-          now: Date,
-          until: Date,
+          lifetime: Duration.Duration,
         ) {
           const claimed = yield* sql`
-            insert into payer_claim ${sql.insert({
-              network,
-              payer: claim.payer,
-              holder: claim.holder,
-              held_until: until,
-            })}
+            insert into payer_claim (network, payer, holder, held_until)
+            values (
+              ${network},
+              ${claim.payer},
+              ${claim.holder},
+              now() + ${Duration.toSeconds(lifetime)}::int * interval '1 second'
+            )
             on conflict (network, payer) do update
               set holder = excluded.holder, held_until = excluded.held_until
-              where payer_claim.held_until <= ${now}
+              where payer_claim.held_until <= now()
             returning holder
           `;
 
