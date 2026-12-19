@@ -101,15 +101,12 @@ export class Relayer extends Context.Service<Relayer>()(
         work: (claim: Claim) => Effect.Effect<A, E, R>,
       ) =>
         Effect.acquireUseRelease(
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-
-            return yield* journal.claim(
+          Effect.suspend(() =>
+            journal.claim(
               { payer, holder: crypto.randomUUID() },
-              new Date(now),
-              new Date(now + Duration.toMillis(CLAIM_LIFETIME)),
-            );
-          }),
+              CLAIM_LIFETIME,
+            ),
+          ),
           Option.match({
             onNone: () => Effect.succeed(whileClaimed),
             onSome: (claim) =>

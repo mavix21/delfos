@@ -6,7 +6,7 @@ import { EnvelopeUnreadable, RelayerMisconfigured } from "./errors.ts";
 
 const { keyLength, nonceLength } = Aead.aes256Gcm;
 
-const EnvelopeKey = Schema.Uint8ArrayFromBase64.check(
+export const EnvelopeKey = Schema.Uint8ArrayFromBase64.check(
   Schema.makeFilter((bytes: Uint8Array) => bytes.length === keyLength),
 );
 

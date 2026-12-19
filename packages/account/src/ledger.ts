@@ -37,6 +37,8 @@ const RetainedHistory = {
   oldestLedgerCloseTime: CloseTime,
 };
 
+const ReadLedger = Schema.Struct({ latestLedger: Schema.Int });
+
 const ResourceFees = Schema.Array(
   Schema.BigInt.check(Schema.isGreaterThanBigInt(0n)),
 );
@@ -194,15 +196,22 @@ export class Ledger extends Context.Service<
         ),
       payerSequence: (payer) =>
         lookup(accountKey(payer)).pipe(
-          Effect.map(({ entries, latestLedger }) =>
-            Option.fromNullishOr(entries[0]).pipe(
-              Option.flatMap(({ val }) =>
-                val.type === "account"
-                  ? Option.some({
-                      sequence: val.account.seqNum,
-                      ledger: latestLedger,
-                    })
-                  : Option.none(),
+          Effect.flatMap((response) =>
+            decode(
+              "getLedgerEntries",
+              ReadLedger,
+            )(response).pipe(
+              Effect.map(({ latestLedger }) =>
+                Option.fromNullishOr(response.entries[0]).pipe(
+                  Option.flatMap(({ val }) =>
+                    val.type === "account"
+                      ? Option.some({
+                          sequence: val.account.seqNum,
+                          ledger: latestLedger,
+                        })
+                      : Option.none(),
+                  ),
+                ),
               ),
             ),
           ),
