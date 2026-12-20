@@ -131,6 +131,20 @@ export const quoteTrade = Effect.fn("quoteTrade")(function* (
   };
 });
 
+export const offerTrade = Effect.fn("offerTrade")(function* (
+  release: Pick<AccountRelease, "sponsor">,
+  order: TradeOrder,
+) {
+  const cutoff = yield* verifyMarket(release, order.market);
+  const { intent, fee } = yield* quoteTrade(release, order);
+
+  if (intent.expiresAt > cutoff) {
+    return yield* new TradeRejected({ reason: "quote" });
+  }
+
+  return { intent, fee, cutoff };
+});
+
 export function tradeArgs(owner: string, intent: TradeIntent) {
   return [
     Address.fromString(owner).toScVal(),
