@@ -104,16 +104,19 @@ export class Relayer extends Context.Service<Relayer>()(
         work: (claim: Claim) => Effect.Effect<A, E, R>,
       ) =>
         Effect.acquireUseRelease(
-          Effect.suspend(() =>
-            journal.claim(
-              {
-                payer,
-                capability: payers.capabilityOf(payer),
-                holder: crypto.randomUUID(),
-              },
-              CLAIM_LIFETIME,
-            ),
-          ),
+          Effect.suspend(() => {
+            const claim = {
+              payer,
+              capability: payers.capabilityOf(payer),
+              holder: crypto.randomUUID(),
+            };
+
+            return journal
+              .claim(claim, CLAIM_LIFETIME)
+              .pipe(
+                Effect.tapError(() => Effect.ignore(journal.release(claim))),
+              );
+          }),
           Option.match({
             onNone: () => otherwise,
             onSome: (claim) =>

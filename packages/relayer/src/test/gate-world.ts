@@ -248,6 +248,17 @@ export function gateWorld() {
     expireTickets: world.query(
       (sql) => sql`update sponsor_queue set held_until = 'epoch'`,
     ),
+    lapseTickets: world.query(
+      (sql) => sql`update sponsor_queue set held_until = now()`,
+    ),
+    untilBlocked: world
+      .query(
+        (sql) => sql`
+          select from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `,
+      )
+      .pipe(Effect.repeat({ until: (blocked) => blocked.length > 0 })),
     untilWaiting: (count: number) =>
       SponsorQueue.pipe(
         Effect.flatMap(({ length }) => length),
@@ -272,14 +283,17 @@ export function gateWorld() {
           Effect.andThen(clock.adjust(passed * 1_000)),
         ),
       ),
-    whileQueueIsLocked: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    whileLocked: <A, E, R>(
+      table: "fee_budget" | "payer_claim" | "sponsor_queue",
+      work: Effect.Effect<A, E, R>,
+    ) =>
       Effect.gen(function* () {
         const locked = yield* Deferred.make<void>();
 
         const holder = yield* Effect.forkChild(
           world.query((sql) =>
             sql.withTransaction(
-              sql`lock table sponsor_queue`.pipe(
+              sql`lock table ${sql(table)} in exclusive mode`.pipe(
                 Effect.andThen(Deferred.succeed(locked, undefined)),
                 Effect.andThen(Effect.never),
               ),

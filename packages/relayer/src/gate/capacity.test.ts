@@ -23,6 +23,19 @@ const credit = () => ({
 
 const distinctSent = () => new Set(world.chain.sent).size;
 
+const stalls = [
+  {
+    table: "sponsor_queue" as const,
+    limits: [45],
+    answer: Pending.make({}),
+  },
+  {
+    table: "payer_claim" as const,
+    limits: [5, 5],
+    answer: Unavailable.make({}),
+  },
+];
+
 const simulations = [
   {
     name: "unavailable when restoring the Market would cost too much",
@@ -93,7 +106,7 @@ describe("sharing the sponsor between traders", () => {
     }),
   );
 
-  it.effect("signs nothing for work that lost its place while stalled", () =>
+  it.effect("signs once when stalled work is replaced", () =>
     Effect.gen(function* () {
       yield* world.startClock;
       const trader = yield* world.open().visit();
@@ -110,35 +123,64 @@ describe("sharing the sponsor between traders", () => {
       yield* stalled.resume;
       yield* world.passAfterAsleep(2, 1);
 
-      assert.deepStrictEqual(yield* Fiber.join(work), BUSY);
+      assert.deepStrictEqual(yield* Fiber.join(work), Pending.make({}));
       assert.deepStrictEqual(
         yield* Fiber.join(retried),
         Pending.make({ hash: world.lastHash }),
       );
+      assert.strictEqual(distinctSent(), 1);
     }),
   );
 
-  it.effect("stops waiting on a database that never answers", () =>
+  it.effect("signs nothing once its place lapses behind another payer", () =>
     Effect.gen(function* () {
       yield* world.startClock;
       const trader = yield* world.open().visit();
       const signed = yield* trader.signed(1_001n);
 
-      const answer = yield* world.whileQueueIsLocked(
+      const work = yield* world.whileLocked(
+        "fee_budget",
         Effect.gen(function* () {
-          const work = yield* Effect.forkChild(trader.submit(signed));
+          const reserving = yield* Effect.forkChild(trader.submit(signed));
 
-          yield* world.passAfterAsleep(1, 45);
+          yield* world.untilBlocked;
+          yield* world.lapseTickets;
 
-          return yield* Fiber.join(work);
+          return reserving;
         }),
       );
 
-      const retried = yield* trader.submit(signed);
+      yield* world.passAfterAsleep(1, 1);
 
-      assert.deepStrictEqual(answer, Pending.make({}));
-      assert.deepStrictEqual(retried, Expired.make({}));
+      assert.deepStrictEqual(yield* Fiber.join(work), BUSY);
+      assert.deepStrictEqual(world.chain.sent, []);
     }),
+  );
+
+  it.effect.each(stalls)(
+    "stops waiting when $table never answers",
+    ({ table, limits, answer }) =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const trader = yield* world.open().visit();
+        const signed = yield* trader.signed(1_001n);
+
+        const stopped = yield* world.whileLocked(
+          table,
+          Effect.gen(function* () {
+            const work = yield* Effect.forkChild(trader.submit(signed));
+
+            yield* world.untilBlocked;
+            yield* Effect.forEach(limits, (seconds) =>
+              world.passAfterAsleep(1, seconds),
+            );
+
+            return yield* Fiber.join(work);
+          }),
+        );
+
+        assert.deepStrictEqual(stopped, answer);
+      }),
   );
 
   it.effect("calls a trade pending when its send never answers", () =>

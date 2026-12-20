@@ -237,9 +237,9 @@ export class SponsorshipGate {
         ),
         Effect.provide(this.#sponsorship(settings)),
         Effect.catch(({ _tag }) => unavailable(_tag)),
-        answerWithin(QUOTE_LIMIT, unavailable("QuoteTimeout")),
         this.#quotes.withPermitsIfAvailable(1),
         this.#unlessThrottled("quotes", busy),
+        answerWithin(QUOTE_LIMIT, unavailable("QuoteTimeout")),
       );
     },
   );
@@ -248,27 +248,38 @@ export class SponsorshipGate {
     { request, account, expiresAt }: VerifiedTrade,
     settings: GateSettings,
   ) {
-    return Effect.suspend(() => {
-      const key = `${account} ${request.requestId}`;
+    const work = Sponsorship.pipe(
+      Effect.flatMap(({ trade }) => trade(request, expiresAt)),
+      Effect.provide(this.#sponsorship(settings)),
+      Effect.catch(({ _tag }) => Effect.as(unavailable(_tag), maybeSent)),
+      this.#trades.withPermitsIfAvailable(1),
+      this.#unlessThrottled("trades", maybeSent),
+    );
 
-      if (this.#submitting.has(key)) return Effect.succeed(maybeSent);
+    return this.#unlessSubmitting(`${account} ${request.requestId}`, work).pipe(
+      answerWithin(
+        TRADE_LIMIT,
+        Effect.as(unavailable("TradeTimeout"), maybeSent),
+      ),
+    );
+  }
 
-      this.#submitting.add(key);
-      this.#tally.admitted();
+  #unlessSubmitting(key: string, work: Effect.Effect<SponsorshipAnswer>) {
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        if (this.#submitting.has(key)) return false;
 
-      return Sponsorship.pipe(
-        Effect.flatMap(({ trade }) => trade(request, expiresAt)),
-        Effect.provide(this.#sponsorship(settings)),
-        Effect.catch(({ _tag }) => Effect.as(unavailable(_tag), maybeSent)),
-        answerWithin(
-          TRADE_LIMIT,
-          Effect.as(unavailable("TradeTimeout"), maybeSent),
-        ),
-        this.#trades.withPermitsIfAvailable(1),
-        this.#unlessThrottled("trades", maybeSent),
-        Effect.ensuring(Effect.sync(() => this.#submitting.delete(key))),
-      );
-    });
+        this.#submitting.add(key);
+        this.#tally.admitted();
+
+        return true;
+      }),
+      (isFirst) => (isFirst ? work : Effect.succeed(maybeSent)),
+      (isFirst) =>
+        Effect.sync(() => {
+          if (isFirst) this.#submitting.delete(key);
+        }),
+    );
   }
 
   #sponsorship(settings: GateSettings) {
