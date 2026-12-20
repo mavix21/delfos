@@ -149,13 +149,21 @@ describe("gating sponsorship requests", () => {
     }),
   );
 
-  it.effect("sponsors nobody until onboarding supplies its records", () =>
-    Effect.gen(function* () {
-      yield* world.startClock;
-      const visitor = yield* world.open(Onboarding.closed).visit();
+  it.effect(
+    "sponsors nobody, at no shared cost, until onboarding has records",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
 
-      assert.deepStrictEqual(yield* visitor.quote(), Unavailable.make({}));
-    }),
+        const visitor = yield* world
+          .open(Onboarding.closed)
+          .visit({ env: withoutDatabase() });
+
+        const { value: quoted, logs } = yield* logsDuring(visitor.quote());
+
+        assert.deepStrictEqual(quoted, Unavailable.make({}));
+        assert.deepStrictEqual(logs, []);
+      }),
   );
 
   it.effect("reports its health without naming anyone", () =>
