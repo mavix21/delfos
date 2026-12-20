@@ -36,16 +36,18 @@ const stalls = [
   },
 ];
 
+const archived = () => ({
+  ...ready(),
+  restorePreamble: {
+    transactionData: footprint(0, "2"),
+    minResourceFee: "5000",
+  },
+});
+
 const simulations = [
   {
     name: "unavailable when restoring the Market would cost too much",
-    simulated: () => ({
-      ...ready(),
-      restorePreamble: {
-        transactionData: footprint(0, "2"),
-        minResourceFee: "5000",
-      },
-    }),
+    simulated: archived,
     answer: Unavailable.make({}),
   },
   {
@@ -121,14 +123,53 @@ describe("sharing the sponsor between traders", () => {
 
       yield* world.passAfterAsleep(1, 1, 0);
       yield* stalled.resume;
+      yield* world.passAfterAsleep(2, 1, 0);
+      const replacement = world.halt("simulateTransaction", "before");
       yield* world.passAfterAsleep(2, 1);
 
       assert.deepStrictEqual(yield* Fiber.join(work), Pending.make({}));
+      yield* replacement.resume;
       assert.deepStrictEqual(
         yield* Fiber.join(retried),
         Pending.make({ hash: world.lastHash }),
       );
       assert.strictEqual(distinctSent(), 1);
+    }),
+  );
+
+  it.effect("calls replaced work pending while the Market is restored", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const elsewhere = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+      const stalled = world.halt("simulateTransaction", "before");
+      const work = yield* Effect.forkChild(trader.submit(signed));
+
+      yield* stalled.reached;
+      yield* world.expireTickets;
+      yield* world.expireClaims;
+      world.chain.simulated = archived;
+      world.chain.restored = () => ready(footprint(0, "2"));
+      const retried = yield* Effect.forkChild(elsewhere.submit(signed));
+
+      yield* world.passAfterAsleep(1, 1, 0);
+      const restore = world.lastSent;
+      yield* stalled.resume;
+      yield* world.passAfterAsleep(2, 1);
+
+      assert.deepStrictEqual(yield* Fiber.join(work), Pending.make({}));
+
+      yield* world.passAfterAsleep(1, 1, 0);
+      world.land(restore);
+      world.chain.simulated = () => ready();
+      yield* world.passAfterAsleep(1, 1);
+
+      assert.deepStrictEqual(
+        yield* Fiber.join(retried),
+        Pending.make({ hash: world.lastHash }),
+      );
+      assert.notStrictEqual(world.lastSent, restore);
     }),
   );
 
