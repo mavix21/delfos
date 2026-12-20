@@ -63,6 +63,14 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
       const submission = yield* Submission;
       const ledger = yield* Ledger;
 
+      const sentAnswer = (request: SponsorshipRequest) =>
+        relayer
+          .find(request)
+          .pipe(
+            Effect.map(Option.map(answerOutcome)),
+            Effect.map(Option.filter((answer) => !isUnsent(answer))),
+          );
+
       const waitInLine = Effect.fn("waitInLine")(function* (
         ticket: Ticket,
         expiresAt: Option.Option<bigint>,
@@ -112,10 +120,7 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
         ) {
           const { account } = yield* submission.identify(request.submission);
 
-          const known = Option.filter(
-            Option.map(yield* relayer.find(request), answerOutcome),
-            (answer) => !isUnsent(answer),
-          );
+          const known = yield* sentAnswer(request);
 
           if (Option.isSome(known) && isFinal(known.value)) return known.value;
 
@@ -135,10 +140,9 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
           return yield* Effect.gen(function* () {
             const isElsewhere = yield* queue.isWaiting(ticket);
 
-            return Option.match(yield* relayer.find(request), {
-              onNone: () => (isElsewhere ? maybeSent : answer),
-              onSome: answerOutcome,
-            });
+            return Option.getOrElse(yield* sentAnswer(request), () =>
+              isElsewhere ? maybeSent : answer,
+            );
           }).pipe(
             Effect.catchTag("JournalUnavailable", () =>
               Effect.succeed(Option.getOrElse(known, () => maybeSent)),
