@@ -13,7 +13,7 @@ import {
 import { NOW, sponsorKeys } from "@delfos/account/test/trades";
 import { assert } from "@effect/vitest";
 import { Keypair, xdr } from "@stellar/stellar-sdk";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Logger, Redacted, References, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
@@ -204,5 +204,18 @@ export function relayerWorld() {
       ),
   };
 }
+
+export const logsDuring = <A, E>(work: Effect.Effect<A, E>) => {
+  const logs: Array<typeof References.CurrentLogAnnotations.Service> = [];
+
+  const collector = Logger.make(({ fiber }) => {
+    logs.push(fiber.getRef(References.CurrentLogAnnotations));
+  });
+
+  return work.pipe(
+    Effect.provide(Logger.layer([collector])),
+    Effect.map((value) => ({ value, logs })),
+  );
+};
 
 export { SEQUENCE };

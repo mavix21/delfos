@@ -2,10 +2,12 @@ import { derived, footprint, ready } from "@delfos/account/test/submissions";
 import { market } from "@delfos/account/test/trades";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { SponsorshipAnswer } from "../answer.ts";
 import { NotAdmitted } from "../errors.ts";
-import { gateWorld, logsDuring, REGISTRATION } from "../test/gate-world.ts";
+import { gateWorld, REGISTRATION } from "../test/gate-world.ts";
+import { logsDuring } from "../test/world.ts";
 
 const world = gateWorld();
 
@@ -70,17 +72,18 @@ describe("sharing the sponsor between traders", () => {
       assert.strictEqual(distinctSent(), 1);
 
       world.land(world.lastSent);
+      yield* world.passAfterAsleep(waiting.length, 1);
       const [first, ...behind] = waiting;
 
       assert(first);
-      const served = yield* world.whileTimePasses(Fiber.join(first));
+      const served = yield* Fiber.join(first);
 
       assert.deepStrictEqual(served, Pending.make({ hash: world.lastHash }));
       assert.strictEqual(distinctSent(), 2);
 
-      const unserved = yield* world.whileTimePasses(
-        Effect.forEach(behind, Fiber.join),
-      );
+      yield* world.passAfterAsleep(behind.length, 1, 30);
+      yield* world.passAfterAsleep(behind.length, 1);
+      const unserved = yield* Effect.forEach(behind, Fiber.join);
 
       assert.deepStrictEqual(
         unserved,
@@ -94,18 +97,47 @@ describe("sharing the sponsor between traders", () => {
     Effect.gen(function* () {
       yield* world.startClock;
       const trader = yield* world.open().visit();
+      const elsewhere = yield* world.open().visit();
       const signed = yield* trader.signed(1_001n);
       const stalled = world.halt("simulateTransaction", "before");
       const work = yield* Effect.forkChild(trader.submit(signed));
 
       yield* stalled.reached;
       yield* world.expireTickets;
+      const retried = yield* Effect.forkChild(elsewhere.submit(signed));
+
+      yield* world.passAfterAsleep(1, 1, 0);
       yield* stalled.resume;
+      yield* world.passAfterAsleep(2, 1);
 
-      const lapsed = yield* world.whileTimePasses(Fiber.join(work));
+      assert.deepStrictEqual(yield* Fiber.join(work), BUSY);
+      assert.deepStrictEqual(
+        yield* Fiber.join(retried),
+        Pending.make({ hash: world.lastHash }),
+      );
+    }),
+  );
 
-      assert.deepStrictEqual(lapsed, BUSY);
-      assert.deepStrictEqual(world.chain.sent, []);
+  it.effect("stops waiting on a database that never answers", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+
+      const answer = yield* world.whileQueueIsLocked(
+        Effect.gen(function* () {
+          const work = yield* Effect.forkChild(trader.submit(signed));
+
+          yield* world.passAfterAsleep(1, 45);
+
+          return yield* Fiber.join(work);
+        }),
+      );
+
+      const retried = yield* trader.submit(signed);
+
+      assert.deepStrictEqual(answer, Pending.make({}));
+      assert.deepStrictEqual(retried, Expired.make({}));
     }),
   );
 
@@ -121,7 +153,8 @@ describe("sharing the sponsor between traders", () => {
 
       assert.deepStrictEqual(yield* trader.submit(signed), Pending.make({}));
 
-      const unanswered = yield* world.whileTimePasses(Fiber.join(work));
+      yield* TestClock.adjust("20 seconds");
+      const unanswered = yield* Fiber.join(work);
 
       assert.deepStrictEqual(
         unanswered,

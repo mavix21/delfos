@@ -19,6 +19,7 @@ import { sharedCapacity } from "../shared-capacity.ts";
 import { SponsorQueue } from "../sponsor-queue.ts";
 import { requestFor, Sponsorship } from "../sponsorship.ts";
 import { readBody } from "./body.ts";
+import { answerWithin } from "./deadline.ts";
 import {
   type Browser,
   browserCookie,
@@ -39,6 +40,10 @@ export const SPONSORSHIP_PATH = "/api/sponsorship/";
 const CONCURRENT_QUOTES = 32;
 
 const CONCURRENT_TRADES = 16;
+
+const QUOTE_LIMIT = "12 seconds";
+
+const TRADE_LIMIT = "45 seconds";
 
 const ROUTE_METHODS = { browser: "GET", quote: "POST", trade: "POST" } as const;
 
@@ -101,9 +106,9 @@ export class SponsorshipGate {
       yield* Effect.sleep("10 seconds");
 
       const settings = yield* this.#settingsOf(env);
-      const answers = this.#tally.finishReport();
+      const { answers, admitted } = this.#tally.finishReport();
 
-      const capacity = yield* Effect.fromOption(settings).pipe(
+      const readCapacity = Effect.fromOption(settings).pipe(
         Effect.flatMap(({ databaseUrl, dailyFeeBudget }) =>
           Effect.provide(
             sharedCapacity,
@@ -112,14 +117,14 @@ export class SponsorshipGate {
             ),
           ),
         ),
-        Effect.timeout("10 seconds"),
-        Effect.option,
+        Effect.orElseSucceed(() => "unreadable" as const),
+        answerWithin("10 seconds", Effect.succeed("unreadable" as const)),
       );
 
       yield* Effect.logInfo("Sponsorship health").pipe(
         Effect.annotateLogs({
           answers,
-          capacity: Option.getOrElse(capacity, () => "unreadable"),
+          ...(admitted && { capacity: yield* readCapacity }),
         }),
       );
     },
@@ -224,10 +229,15 @@ export class SponsorshipGate {
       const body = yield* readBody(request, QuoteBody);
 
       return yield* Sponsorship.pipe(
-        Effect.flatMap(({ quote }) => quote(body)),
+        Effect.flatMap(({ quote }) =>
+          quote(
+            body,
+            Effect.sync(() => this.#tally.admitted()),
+          ),
+        ),
         Effect.provide(this.#sponsorship(settings)),
-        Effect.timeout("12 seconds"),
         Effect.catch(({ _tag }) => unavailable(_tag)),
+        answerWithin(QUOTE_LIMIT, unavailable("QuoteTimeout")),
         this.#quotes.withPermitsIfAvailable(1),
         this.#unlessThrottled("quotes", busy),
       );
@@ -244,11 +254,16 @@ export class SponsorshipGate {
       if (this.#submitting.has(key)) return Effect.succeed(maybeSent);
 
       this.#submitting.add(key);
+      this.#tally.admitted();
 
       return Sponsorship.pipe(
         Effect.flatMap(({ trade }) => trade(request, expiresAt)),
         Effect.provide(this.#sponsorship(settings)),
         Effect.catch(({ _tag }) => Effect.as(unavailable(_tag), maybeSent)),
+        answerWithin(
+          TRADE_LIMIT,
+          Effect.as(unavailable("TradeTimeout"), maybeSent),
+        ),
         this.#trades.withPermitsIfAvailable(1),
         this.#unlessThrottled("trades", maybeSent),
         Effect.ensuring(Effect.sync(() => this.#submitting.delete(key))),
@@ -354,7 +369,16 @@ const verifyTrade = Effect.fn("verifyTrade")(function* (request: Request) {
   );
 
   const { identify } = yield* Submission;
-  const { account } = yield* identify(sponsored.submission);
+
+  const { account } = yield* identify(sponsored.submission).pipe(
+    Effect.catchTag("SubmissionRejected", (rejected) =>
+      Effect.fail(
+        rejected.reason === "authorization"
+          ? new RequestRejected({ reason: "authorization" })
+          : rejected,
+      ),
+    ),
+  );
 
   return {
     request: sponsored,

@@ -5,6 +5,7 @@ export type Pool = "source" | "quotes" | "trades";
 export class Tally {
   #counts = new Map<string, number>();
   #reporting = false;
+  #admitted = false;
 
   answer(answer: SponsorshipAnswer) {
     this.#count(
@@ -16,6 +17,10 @@ export class Tally {
     this.#count(`Throttled.${pool}`);
   }
 
+  admitted() {
+    this.#admitted = true;
+  }
+
   startReport() {
     if (this.#reporting || this.#counts.size === 0) return false;
 
@@ -25,12 +30,16 @@ export class Tally {
   }
 
   finishReport() {
-    const counts = Object.fromEntries(this.#counts);
+    const report = {
+      answers: Object.fromEntries(this.#counts),
+      admitted: this.#admitted,
+    };
 
     this.#counts.clear();
     this.#reporting = false;
+    this.#admitted = false;
 
-    return counts;
+    return report;
   }
 
   #count(event: string) {
