@@ -124,20 +124,22 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               .submit(request, hold)
               .pipe(Effect.map(answerOutcome), Effect.catch(answerFailure));
 
+          const ticket = { account, requestId: request.requestId, lane };
+
           const answer = Option.isSome(known)
             ? yield* attempt(Effect.fail(new TicketLapsed()))
-            : yield* waitInLine(
-                { account, requestId: request.requestId, lane },
-                expiresAt,
-                attempt,
-              );
+            : yield* waitInLine(ticket, expiresAt, attempt);
 
           if (!isUnsent(answer)) return answer;
 
-          return yield* relayer.find(request).pipe(
-            Effect.map(
-              Option.match({ onNone: () => answer, onSome: answerOutcome }),
-            ),
+          return yield* Effect.gen(function* () {
+            const isElsewhere = yield* queue.isWaiting(ticket);
+
+            return Option.match(yield* relayer.find(request), {
+              onNone: () => (isElsewhere ? maybeSent : answer),
+              onSome: answerOutcome,
+            });
+          }).pipe(
             Effect.catchTag("JournalUnavailable", () =>
               Effect.succeed(Option.getOrElse(known, () => maybeSent)),
             ),

@@ -16,6 +16,8 @@ export const DAILY_FEE_CEILING = 2_000_000_000n;
 
 const LOCK_WAIT = "2s";
 
+const STATEMENT_LIMIT = Duration.seconds(5);
+
 export const Purpose = Schema.Literals(["Operation", "Restore"]);
 
 export type Purpose = typeof Purpose.Type;
@@ -254,11 +256,9 @@ export class Journal extends Context.Service<Journal>()(
           return Option.fromNullishOr(latest);
         }, available("the request lookup")),
 
-        claim: Effect.fn("claimPayer")(function* (
-          claim: Claim,
-          lifetime: Duration.Duration,
-        ) {
-          const claimed = yield* sql`
+        claim: Effect.fn("claimPayer")(
+          function* (claim: Claim, lifetime: Duration.Duration) {
+            const claimed = yield* sql`
             insert into payer_claim (network, payer, holder, held_until)
             values (
               ${network},
@@ -272,8 +272,11 @@ export class Journal extends Context.Service<Journal>()(
             returning holder
           `;
 
-          return claimed.length > 0 ? Option.some(claim) : Option.none();
-        }, available("the payer claim")),
+            return claimed.length > 0 ? Option.some(claim) : Option.none();
+          },
+          available("the payer claim"),
+          bounded("the payer claim"),
+        ),
 
         release: (claim: Claim) =>
           sql`
@@ -281,7 +284,7 @@ export class Journal extends Context.Service<Journal>()(
             where network = ${network}
               and payer = ${claim.payer}
               and holder = ${claim.holder}
-          `.pipe(available("the payer release")),
+          `.pipe(available("the payer release"), bounded("the payer release")),
 
         outstanding: (payer: string) =>
           rows(
@@ -500,5 +503,15 @@ export function available(operation: string) {
       (error): error is E & (SqlError | Schema.SchemaError) =>
         isSqlError(error) || Schema.isSchemaError(error),
       () => Effect.fail(new JournalUnavailable({ operation })),
+    );
+}
+
+export function bounded(operation: string) {
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.interruptible(effect).pipe(
+      Effect.timeoutOrElse({
+        duration: STATEMENT_LIMIT,
+        orElse: () => Effect.fail(new JournalUnavailable({ operation })),
+      }),
     );
 }

@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { TicketLapsed } from "./errors.ts";
-import { available, network } from "./journal.ts";
+import { available, bounded, network } from "./journal.ts";
 
 const DEPTHS = { creation: 2, trade: 4 };
 
@@ -17,14 +17,19 @@ const Place = Schema.Struct({ position: Schema.BigInt });
 
 const Turn = Schema.Struct({ ahead: Schema.BigInt });
 
+const Liveness = Schema.Struct({ live: Schema.Boolean });
+
 const Length = Schema.Struct({
   waiting: Schema.Int,
   oldestSeconds: Schema.Int,
 });
 
-export interface Ticket {
+interface Request {
   readonly account: string;
   readonly requestId: string;
+}
+
+export interface Ticket extends Request {
   readonly lane: Lane;
 }
 
@@ -38,9 +43,15 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
 
       const leased = sql`now() + ${LEASE}::int * interval '1 second'`;
 
-      const isLive = (tickets = "sponsor_queue") => sql`(
-        ${sql(tickets)}.held_until > now()
-          and ${sql(tickets)}.joined_at > now() - ${LONGEST_WAIT}::int * interval '1 second'
+      const isLive = (tickets = "sponsor_queue", at = sql`now()`) => sql`(
+        ${sql(tickets)}.held_until > ${at}
+          and ${sql(tickets)}.joined_at > ${at} - ${LONGEST_WAIT}::int * interval '1 second'
+      )`;
+
+      const isFor = ({ account, requestId }: Request) => sql`(
+        network = ${network}
+          and account = ${account}
+          and request_id = ${requestId}
       )`;
 
       const atMostOne = <S extends Schema.Top>(
@@ -72,10 +83,7 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
                   select ${network}, ${ticket.account}, ${ticket.requestId}::uuid, ${ticket.lane}, ${leased}
                   where (${waitingIn(ticket.lane)}) < ${DEPTHS[ticket.lane]}
                     or exists (
-                      select from sponsor_queue
-                      where network = ${network}
-                        and account = ${ticket.account}
-                        and request_id = ${ticket.requestId}
+                      select from sponsor_queue where ${isFor(ticket)}
                     )
                   on conflict (network, account, request_id) do update
                     set held_until = excluded.held_until
@@ -106,10 +114,14 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
           Effect.gen(function* () {
             const reservation = yield* SqlClient;
 
+            yield* reservation`
+              select from sponsor_queue where position = ${position} for update
+            `;
+
             const held = yield* reservation`
               select from sponsor_queue
-              where position = ${position} and ${isLive()}
-              for update
+              where position = ${position}
+                and ${isLive("sponsor_queue", sql`clock_timestamp()`)}
             `;
 
             if (held.length === 0) return yield* new TicketLapsed();
@@ -118,6 +130,20 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
         leave: ({ position }: Place) =>
           sql`delete from sponsor_queue where position = ${position}`.pipe(
             available("the queue exit"),
+            bounded("the queue exit"),
+          ),
+
+        isWaiting: (request: Request) =>
+          atMostOne(
+            Liveness,
+            sql`
+              select ${isLive()} as live from sponsor_queue
+              where ${isFor(request)}
+              for update
+            `,
+          ).pipe(
+            Effect.map(Option.exists(({ live }) => live)),
+            available("the queue lookup"),
           ),
 
         isFull: (lane: Lane) =>
