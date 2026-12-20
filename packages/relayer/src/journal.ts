@@ -10,7 +10,7 @@ import {
   SponsorshipRejected,
 } from "./errors.ts";
 
-const network = Networks.TESTNET;
+export const network = Networks.TESTNET;
 
 export const DAILY_FEE_CEILING = 2_000_000_000n;
 
@@ -19,6 +19,10 @@ const LOCK_WAIT = "2s";
 export const Purpose = Schema.Literals(["Operation", "Restore"]);
 
 export type Purpose = typeof Purpose.Type;
+
+export const Capability = Schema.Literals(["sponsorship", "funding"]);
+
+export type Capability = typeof Capability.Type;
 
 const Outcome = Schema.Literals(["Succeeded", "Failed", "Expired"]);
 
@@ -63,6 +67,7 @@ export interface RequestIdentity {
 
 export interface Claim {
   readonly payer: string;
+  readonly capability: Capability;
   readonly holder: string;
 }
 
@@ -90,7 +95,9 @@ export interface FeeBudget {
 export type Reservation = Data.TaggedEnum<{
   Reserved: { readonly envelope: string };
   Exhausted: {};
+  Paused: {};
   Superseded: {};
+  Unconfirmed: {};
 }>;
 
 export const Reservation = Data.taggedEnum<Reservation>();
@@ -189,6 +196,29 @@ export class Journal extends Context.Service<Journal>()(
           }),
         );
 
+      const admitsFee = Effect.fn("admitsFee")(function* (
+        day: string,
+        fee: bigint,
+      ) {
+        yield* lockBudget;
+
+        const { charged, reserved, paused } = yield* feeTotals(day);
+
+        if (paused) return false;
+
+        if (charged + reserved + fee <= dailyLimit) return true;
+
+        yield* pause(day, charged + reserved, fee);
+
+        return false;
+      });
+
+      const isPaused = (capability: Capability) =>
+        sql`
+          select from capability_pause
+          where network = ${network} and capability = ${capability}
+        `.pipe(Effect.map((found) => found.length > 0));
+
       const isUsed = (payer: string, sequence: bigint) =>
         sql`
           select from sponsored_envelope
@@ -265,6 +295,18 @@ export class Journal extends Context.Service<Journal>()(
             `,
           ).pipe(available("the outstanding envelopes")),
 
+        isOverdue: (payer: string, now: bigint) =>
+          sql`
+            select from sponsored_envelope
+            where network = ${network}
+              and payer = ${payer}
+              and outcome is null
+              and valid_until < ${now}
+          `.pipe(
+            Effect.map((found) => found.length > 0),
+            available("the overdue envelopes"),
+          ),
+
         budget: (day: string) =>
           feeTotals(day).pipe(
             Effect.map(
@@ -273,6 +315,43 @@ export class Journal extends Context.Service<Journal>()(
             ),
             available("the fee budget"),
           ),
+
+        hasHeadroom: Effect.fn("hasHeadroom")(function* (
+          day: string,
+          fee: bigint,
+        ) {
+          const { charged, reserved, paused } = yield* feeTotals(day);
+
+          if (paused) return false;
+
+          return (
+            charged + reserved + fee <= dailyLimit ||
+            (yield* sql.withTransaction(admitsFee(day, fee)))
+          );
+        }, available("the fee headroom")),
+
+        isPaused: (capability: Capability) =>
+          isPaused(capability).pipe(available("the pause lookup")),
+
+        setPaused: (capability: Capability, paused: boolean) =>
+          sql
+            .withTransaction(
+              lockBudget.pipe(
+                Effect.andThen(
+                  paused
+                    ? sql`
+                        insert into capability_pause (network, capability)
+                        values (${network}, ${capability})
+                        on conflict (network, capability) do nothing
+                      `
+                    : sql`
+                        delete from capability_pause
+                        where network = ${network} and capability = ${capability}
+                      `,
+                ),
+              ),
+            )
+            .pipe(Effect.asVoid, available("the pause")),
 
         reserve: <E, SealE>(
           claim: Claim,
@@ -300,17 +379,11 @@ export class Journal extends Context.Service<Journal>()(
               return Reservation.Superseded();
             }
 
-            yield* lockBudget;
-
-            const { charged, reserved, paused } = yield* feeTotals(day);
-
-            if (paused) return Reservation.Exhausted();
-
-            if (charged + reserved + envelope.fee > dailyLimit) {
-              yield* pause(day, charged + reserved, envelope.fee);
-
+            if (!(yield* admitsFee(day, envelope.fee))) {
               return Reservation.Exhausted();
             }
+
+            if (yield* isPaused(claim.capability)) return Reservation.Paused();
 
             if (Option.isNone(yield* boundRequest(request))) {
               yield* sql`
@@ -344,11 +417,9 @@ export class Journal extends Context.Service<Journal>()(
             `;
 
             return Reservation.Reserved({ envelope: signed });
-          });
+          }).pipe(available("the reservation"));
 
-          return sql
-            .withTransaction(reservation)
-            .pipe(available("the reservation"));
+          return sql.withTransaction(reservation).pipe(unlessUnconfirmed);
         },
 
         settle: Effect.fn("settleEnvelope")(function* (
@@ -414,13 +485,20 @@ function included({
   };
 }
 
-function available(operation: string) {
-  return <A, E, R>(
-    effect: Effect.Effect<A, E | SqlError | Schema.SchemaError, R>,
-  ): Effect.Effect<A, E | JournalUnavailable, R> =>
-    Effect.mapError(effect, (error) =>
-      isSqlError(error) || Schema.isSchemaError(error)
-        ? new JournalUnavailable({ operation })
-        : error,
+function unlessUnconfirmed<A, E, R>(reserved: Effect.Effect<A, E, R>) {
+  return Effect.catchIf(
+    reserved,
+    (error): error is E & SqlError => isSqlError(error),
+    () => Effect.succeed(Reservation.Unconfirmed()),
+  );
+}
+
+export function available(operation: string) {
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.catchIf(
+      effect,
+      (error): error is E & (SqlError | Schema.SchemaError) =>
+        isSqlError(error) || Schema.isSchemaError(error),
+      () => Effect.fail(new JournalUnavailable({ operation })),
     );
 }

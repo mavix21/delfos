@@ -1,0 +1,190 @@
+import { read, trade } from "@delfos/account/test/submissions";
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+
+import { SponsorshipAnswer } from "../answer.ts";
+import { Onboarding } from "../onboarding.ts";
+import { gateWorld, logsDuring, type Visitor } from "../test/gate-world.ts";
+import { SEQUENCE } from "../test/world.ts";
+
+const world = gateWorld();
+
+const { Busy, Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
+
+const BUSY = Busy.make({ retryAfterSeconds: 5 });
+
+const VENUE = "2001:db8:aa:bb::1";
+
+const VENUE_NEIGHBOUR = "2001:db8:aa:bb:ffff::2";
+
+const withoutDatabase = () => ({
+  ...world.env(),
+  DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+});
+
+const refusals = [
+  {
+    name: "another site's page",
+    reason: "origin" as const,
+    ask: ({ quote }: Visitor) =>
+      quote({}, { headers: { Origin: "https://elsewhere.example" } }),
+  },
+  {
+    name: "a browser without its cookie",
+    reason: "browser" as const,
+    ask: ({ quote }: Visitor) => quote({}, { headers: { Cookie: "" } }),
+  },
+  {
+    name: "a missing anti-forgery token",
+    reason: "browser" as const,
+    ask: ({ quote }: Visitor) => quote({}, { headers: { "X-CSRF-Token": "" } }),
+  },
+  {
+    name: "a body over 16 KiB",
+    reason: "size" as const,
+    ask: ({ post }: Visitor) => post("trade", " ".repeat(16 * 1_024 + 1)),
+  },
+  {
+    name: "a client-selected fee",
+    reason: "schema" as const,
+    ask: ({ quote }: Visitor) => quote({ fee: "1" }),
+  },
+];
+
+describe("gating sponsorship requests", () => {
+  it.effect.each(refusals)(
+    "refuses $name before any shared work",
+    ({ ask, reason }) =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const visitor = yield* world.open().visit({ env: withoutDatabase() });
+
+        assert.deepStrictEqual(yield* ask(visitor), Rejected.make({ reason }));
+      }),
+  );
+
+  it.effect(
+    "refuses a forged record or altered terms before any shared work",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const buyer = yield* world.open().visit();
+        const signed = yield* buyer.signed(1_001n);
+        const gate = yield* world.open().visit({ env: withoutDatabase() });
+
+        const altered = yield* gate.submit({
+          ...signed,
+          intent: { ...signed.intent, amount: "1" },
+        });
+
+        const [payload = "", seal = ""] = signed.record.split(".");
+
+        const forged = yield* gate.submit({
+          ...signed,
+          record: `${btoa(atob(payload).replace("buy", "sell")).replace(/=+$/, "")}.${seal}`,
+        });
+
+        assert.deepStrictEqual(forged, Rejected.make({ reason: "record" }));
+        assert.deepStrictEqual(altered, Rejected.make({ reason: "terms" }));
+        assert.deepStrictEqual(yield* gate.submit(signed), Pending.make({}));
+      }),
+  );
+
+  it.effect(
+    "keeps a trader buying while others flood from the same address",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const { visit } = world.open();
+        const trader = yield* visit({ ip: VENUE });
+        const first = yield* trader.signed(1_001n);
+        const attacker = yield* visit({ ip: VENUE_NEIGHBOUR });
+
+        yield* Effect.forEach(
+          Array.from({ length: 20 }),
+          () => attacker.post("trade", "{"),
+          { concurrency: 10 },
+        );
+
+        const stalled = yield* Effect.forkChild(
+          attacker.post("trade", new ReadableStream()),
+        );
+
+        yield* Effect.yieldNow;
+
+        const newcomer = yield* visit({ ip: VENUE });
+        const flooded = yield* newcomer.quote();
+        const bought = yield* trader.submit(first);
+
+        assert.deepStrictEqual(flooded, BUSY);
+        assert.deepStrictEqual(bought, Pending.make({ hash: world.lastHash }));
+
+        world.land(world.lastSent);
+
+        const settled = yield* trader.submit(first);
+        const again = yield* trader.submit(yield* trader.signed(2_001n));
+
+        assert.strictEqual(settled._tag, "Settled");
+        assert.deepStrictEqual(again, Pending.make({ hash: world.lastHash }));
+        assert.strictEqual(
+          read(world.lastSent).transaction.sequence,
+          String(SEQUENCE + 2n),
+        );
+
+        yield* Fiber.interrupt(stalled);
+      }),
+  );
+
+  it.effect("quotes only accounts with a verified creation", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const { visit } = world.open();
+      const visitor = yield* visit();
+
+      const stranger = yield* visitor.quote({
+        account: trade("buy").intent.market,
+      });
+
+      assert.deepStrictEqual(stranger, Rejected.make({ reason: "account" }));
+    }),
+  );
+
+  it.effect("sponsors nobody until onboarding supplies its records", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const visitor = yield* world.open(Onboarding.closed).visit();
+
+      assert.deepStrictEqual(yield* visitor.quote(), Unavailable.make({}));
+    }),
+  );
+
+  it.effect("reports its health without naming anyone", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const { visit, report } = world.open();
+      const visitor = yield* visit();
+      yield* visitor.post("quote", "{");
+      yield* visitor.submit(yield* visitor.signed(1_001n));
+
+      const { logs } = yield* logsDuring(world.whileTimePasses(report));
+
+      assert.deepStrictEqual(logs, [
+        {
+          answers: {
+            Browser: 1,
+            "Rejected.schema": 1,
+            Quoted: 1,
+            Pending: 1,
+          },
+          capacity: {
+            queue: { waiting: 0, oldestSeconds: 0 },
+            remainingFeeStroops: "1999985000",
+            feeBudgetExhausted: false,
+            sponsorshipPaused: false,
+            fundingPaused: false,
+          },
+        },
+      ]);
+    }),
+  );
+});

@@ -5,7 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/relayer.ts",
-    "./database": "./src/database.ts"
+    "./answer": "./src/answer.ts",
+    "./database": "./src/database.ts",
+    "./gate": "./src/gate/gate.ts",
+    "./onboarding": "./src/onboarding.ts",
+    "./settings": "./src/gate/settings.ts"
   },
   "scripts": {
     "provision": "bun scripts/provision.ts",

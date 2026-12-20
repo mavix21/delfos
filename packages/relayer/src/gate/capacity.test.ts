@@ -1,0 +1,249 @@
+import { derived, footprint, ready } from "@delfos/account/test/submissions";
+import { market } from "@delfos/account/test/trades";
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+
+import { SponsorshipAnswer } from "../answer.ts";
+import { NotAdmitted } from "../errors.ts";
+import { gateWorld, logsDuring, REGISTRATION } from "../test/gate-world.ts";
+
+const world = gateWorld();
+
+const { Busy, Expired, Pending, Refused, Unavailable } =
+  SponsorshipAnswer.cases;
+
+const BUSY = Busy.make({ retryAfterSeconds: 5 });
+
+const credit = () => ({
+  requestId: crypto.randomUUID(),
+  account: derived.account,
+});
+
+const distinctSent = () => new Set(world.chain.sent).size;
+
+const simulations = [
+  {
+    name: "unavailable when restoring the Market would cost too much",
+    simulated: () => ({
+      ...ready(),
+      restorePreamble: {
+        transactionData: footprint(0, "2"),
+        minResourceFee: "5000",
+      },
+    }),
+    answer: Unavailable.make({}),
+  },
+  {
+    name: "refused when the Market would not take the trade",
+    simulated: () => ({ error: "HostError" }),
+    answer: Refused.make({}),
+  },
+];
+
+describe("sharing the sponsor between traders", () => {
+  it.effect("queues a burst in order and turns the rest away unsigned", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const { visit } = world.open();
+      const trader = yield* visit();
+
+      const signed = yield* Effect.forEach([1n, 2n, 3n, 4n, 5n, 6n], (nonce) =>
+        trader.signed(nonce),
+      );
+
+      const [sent, next, ...others] = signed;
+
+      assert(sent && next);
+      const latecomer = others.pop();
+
+      assert(latecomer);
+      yield* trader.submit(sent);
+
+      const waiting = yield* Effect.forEach([next, ...others], (body, index) =>
+        Effect.forkChild(trader.submit(body)).pipe(
+          Effect.tap(() => world.untilWaiting(index + 1)),
+        ),
+      );
+
+      assert.deepStrictEqual(yield* trader.quote(), BUSY);
+      assert.deepStrictEqual(yield* trader.submit(latecomer), BUSY);
+      assert.strictEqual(distinctSent(), 1);
+
+      world.land(world.lastSent);
+      const [first, ...behind] = waiting;
+
+      assert(first);
+      const served = yield* world.whileTimePasses(Fiber.join(first));
+
+      assert.deepStrictEqual(served, Pending.make({ hash: world.lastHash }));
+      assert.strictEqual(distinctSent(), 2);
+
+      const unserved = yield* world.whileTimePasses(
+        Effect.forEach(behind, Fiber.join),
+      );
+
+      assert.deepStrictEqual(
+        unserved,
+        behind.map(() => Expired.make({})),
+      );
+      assert.strictEqual(distinctSent(), 2);
+    }),
+  );
+
+  it.effect("signs nothing for work that lost its place while stalled", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+      const stalled = world.halt("simulateTransaction", "before");
+      const work = yield* Effect.forkChild(trader.submit(signed));
+
+      yield* stalled.reached;
+      yield* world.expireTickets;
+      yield* stalled.resume;
+
+      const lapsed = yield* world.whileTimePasses(Fiber.join(work));
+
+      assert.deepStrictEqual(lapsed, BUSY);
+      assert.deepStrictEqual(world.chain.sent, []);
+    }),
+  );
+
+  it.effect("calls a trade pending when its send never answers", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+      const stalled = world.halt("sendTransaction", "after");
+      const work = yield* Effect.forkChild(trader.submit(signed));
+
+      yield* stalled.reached;
+
+      assert.deepStrictEqual(yield* trader.submit(signed), Pending.make({}));
+
+      const unanswered = yield* world.whileTimePasses(Fiber.join(work));
+
+      assert.deepStrictEqual(
+        unanswered,
+        Pending.make({ hash: world.lastHash }),
+      );
+    }),
+  );
+
+  it.effect.each(simulations)("calls a trade $name", ({ simulated, answer }) =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+      world.chain.simulated = simulated;
+      world.chain.restored = () => ({
+        ...ready(footprint(0, "2", 3_000_000)),
+        minResourceFee: "3000000",
+      });
+
+      assert.deepStrictEqual(yield* trader.submit(signed), answer);
+      assert.deepStrictEqual(world.chain.sent, []);
+    }),
+  );
+});
+
+describe("pausing shared capacity", () => {
+  it.effect("pauses trades without pausing payouts or recovery", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const sent = yield* trader.signed(1_001n);
+      const unsent = yield* trader.signed(2_001n);
+      yield* trader.submit(sent);
+      const { lastHash, lastSent } = world;
+
+      yield* world.setPaused("sponsorship", true);
+      world.land(lastSent);
+
+      const recovered = yield* trader.submit(sent);
+      const refused = yield* trader.submit(unsent);
+      const quoted = yield* trader.quote();
+
+      assert(SponsorshipAnswer.guards.Settled(recovered));
+      assert.strictEqual(recovered.hash, lastHash);
+      assert.deepStrictEqual(refused, Unavailable.make({}));
+      assert.deepStrictEqual(quoted, Unavailable.make({}));
+      assert.strictEqual(distinctSent(), 1);
+
+      const payout = yield* world.internal(({ fund }) => fund(credit()));
+
+      assert.strictEqual(payout._tag, "Pending");
+
+      yield* world.setPaused("sponsorship", false);
+
+      assert.strictEqual((yield* trader.submit(unsent))._tag, "Pending");
+    }),
+  );
+
+  it.effect("pauses payouts without pausing trades", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      yield* world.setPaused("funding", true);
+
+      const payout = yield* world.internal(({ fund }) => fund(credit()));
+      const bought = yield* trader.submit(yield* trader.signed(1_001n));
+
+      assert.strictEqual(payout._tag, "Paused");
+      assert.strictEqual(bought._tag, "Pending");
+    }),
+  );
+
+  it.effect("alerts and turns everyone away once the day's fees are gone", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+      yield* trader.submit(signed);
+      world.land(world.lastSent);
+      const settled = yield* trader.submit(signed);
+      yield* world.spendDailyBudget;
+
+      const { value: quoted, logs } = yield* logsDuring(trader.quote());
+      const payout = yield* world.internal(({ fund }) => fund(credit()));
+
+      assert.strictEqual(settled._tag, "Settled");
+      assert.deepStrictEqual(quoted, Unavailable.make({}));
+      assert.deepInclude(logs[0], { alert: "fee-budget-exhausted" });
+      assert.strictEqual(payout._tag, "Exhausted");
+    }),
+  );
+});
+
+describe("admitting internal work", () => {
+  it.effect("creates accounts only for registrations on record", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+
+      const unknown = yield* Effect.flip(
+        world.internal(({ create }) => create(crypto.randomUUID())),
+      );
+
+      world.chain.executables.delete(derived.account);
+      const known = yield* world.internal(({ create }) => create(REGISTRATION));
+
+      assert.deepStrictEqual(
+        unknown,
+        new NotAdmitted({ record: "registration" }),
+      );
+      assert.deepStrictEqual(known, Pending.make({ hash: world.lastHash }));
+    }),
+  );
+
+  it.effect("pays only accounts whose creation is on record", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+
+      const refusal = yield* Effect.flip(
+        world.internal(({ fund }) => fund({ ...credit(), account: market })),
+      );
+
+      assert.deepStrictEqual(refusal, new NotAdmitted({ record: "creation" }));
+    }),
+  );
+});

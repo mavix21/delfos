@@ -9,6 +9,7 @@
         "allowedUnstableApis": [
           "@effect/vitest",
           "@effect/sql-pg",
+          "effect/http",
           "effect/sql",
           "effect/crypto"
         ]

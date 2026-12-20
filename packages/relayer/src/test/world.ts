@@ -98,7 +98,7 @@ export function relayerWorld() {
     await Effect.runPromise(
       query(
         (sql) =>
-          sql`truncate payer_claim, fee_budget, sponsored_request, sponsored_envelope`,
+          sql`truncate payer_claim, fee_budget, sponsored_request, sponsored_envelope, capability_pause, sponsor_queue`,
       ),
     );
   });
@@ -164,6 +164,10 @@ export function relayerWorld() {
     get lastHash() {
       return xdr.encodeBytes(read(this.lastSent).transaction.hash(), "hex");
     },
+    get databaseUrl() {
+      return database.url;
+    },
+    query,
     land,
     proveCharge: (envelope: string) => record(envelope, "SUCCESS", CHARGED),
     halt: (method: string, when: Halt["when"]) => {

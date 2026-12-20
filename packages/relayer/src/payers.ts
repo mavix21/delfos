@@ -3,6 +3,7 @@ import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import { Context, Effect, Layer, Redacted } from "effect";
 
 import { RelayerMisconfigured } from "./errors.ts";
+import type { Capability } from "./journal.ts";
 
 export interface PayerKeys {
   readonly sponsor: Redacted.Redacted;
@@ -30,6 +31,9 @@ export class Payers extends Context.Service<Payers>()(
 
       return {
         all: [release.sponsor, treasury],
+        sponsor: String(release.sponsor),
+        capabilityOf: (payer: string): Capability =>
+          payer === treasury ? "funding" : "sponsorship",
         sign: (payer: string, unsigned: string) =>
           Effect.sync(() => {
             const transaction = TransactionBuilder.fromXdr(

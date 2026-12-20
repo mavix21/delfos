@@ -1,0 +1,293 @@
+import { CreationClaim } from "@delfos/account/creation";
+import { Ledger } from "@delfos/account/ledger";
+import { Submission } from "@delfos/account/submission";
+import {
+  SubmissionConfig,
+  SubmissionRequest,
+} from "@delfos/account/sponsored-operation";
+import {
+  accountCreation,
+  authorized,
+  creation,
+  derived,
+  ownerSigned,
+  trade,
+} from "@delfos/account/test/submissions";
+import { market, marketCall, RP_ID } from "@delfos/account/test/trades";
+import { assert } from "@effect/vitest";
+import {
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  References,
+  Schema,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { SponsorshipAnswer } from "../answer.ts";
+import { databaseLayer } from "../database.ts";
+import { SponsorshipGate } from "../gate/gate.ts";
+import type { WorkerEnv } from "../gate/settings.ts";
+import { type Capability, DAILY_FEE_CEILING, Journal } from "../journal.ts";
+import { Onboarding } from "../onboarding.ts";
+import { Relayer } from "../relayer.ts";
+import { RequestSeal } from "../request-seal.ts";
+import { SponsorQueue } from "../sponsor-queue.ts";
+import { Sponsorship } from "../sponsorship.ts";
+import { relayerWorld, settings } from "./world.ts";
+
+const ORIGIN = "https://delfos.example";
+
+export const REGISTRATION = "8d5c1a52-3f3e-4c0e-9f43-0b8f7f3f1f10";
+
+export const order = {
+  market,
+  action: "buy",
+  outcome: "Yes",
+  amount: trade("buy").intent.amount,
+};
+
+const admitted = Layer.succeed(
+  Onboarding,
+  Onboarding.of({
+    registration: (id) =>
+      Effect.succeed(
+        id === REGISTRATION
+          ? Option.some(
+              Schema.decodeSync(SubmissionRequest.cases.AccountCreation)(
+                accountCreation,
+              ),
+            )
+          : Option.none(),
+      ),
+    creation: (account) =>
+      Effect.succeed(
+        account === derived.account
+          ? Option.some(Schema.decodeSync(CreationClaim)(creation))
+          : Option.none(),
+      ),
+  }),
+);
+
+const Answer = Schema.fromJsonString(SponsorshipAnswer);
+
+export interface Visit {
+  readonly ip?: string;
+  readonly headers?: Record<string, string>;
+  readonly env?: WorkerEnv;
+}
+
+interface QuoteChanges {
+  readonly requestId?: string;
+  readonly account?: string;
+  readonly order?: typeof order;
+  readonly fee?: string;
+}
+
+export interface SignedTrade {
+  readonly record: string;
+  readonly intent: Omit<ReturnType<typeof trade>["intent"], never>;
+  readonly authorization: string;
+}
+
+export function gateWorld() {
+  const world = relayerWorld();
+
+  const env = (): WorkerEnv => ({
+    DATABASE_URL: world.databaseUrl,
+    SPONSOR_SECRET: Redacted.value(settings.keys.sponsor),
+    TREASURY_SECRET: Redacted.value(settings.keys.treasury),
+    ENVELOPE_KEY: Redacted.value(settings.envelopeKey),
+    RELYING_PARTY_ID: RP_ID,
+  });
+
+  const open = (onboarding = admitted) => {
+    const gate = new SponsorshipGate({ ledger: Ledger.testnet, onboarding });
+
+    const exchange = Effect.fn("exchange")(function* (
+      request: Request,
+      workerEnv: WorkerEnv,
+    ) {
+      const response = yield* gate.fetch(request, workerEnv);
+      const text = yield* Effect.promise(() => response.text());
+
+      return { response, answer: yield* Schema.decodeEffect(Answer)(text) };
+    });
+
+    const visit = Effect.fn("visit")(function* ({
+      ip = "203.0.113.7",
+      env: visited = env(),
+    }: Visit = {}) {
+      const entry = yield* exchange(
+        new Request(`${ORIGIN}/api/sponsorship/browser`, {
+          headers: { "CF-Connecting-IP": ip },
+        }),
+        visited,
+      );
+
+      assert(SponsorshipAnswer.guards.Browser(entry.answer));
+
+      const { csrfToken } = entry.answer;
+
+      let cookie = cookieOf(entry.response) ?? "";
+
+      const post = Effect.fn("post")(function* (
+        route: "quote" | "trade",
+        body: BodyInit,
+        { headers = {}, env: workerEnv = visited }: Visit = {},
+      ) {
+        const init = {
+          method: "POST",
+          body,
+          duplex: "half",
+          headers: {
+            "CF-Connecting-IP": ip,
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
+            Cookie: cookie,
+            Origin: ORIGIN,
+            ...headers,
+          },
+        };
+
+        const { response, answer } = yield* exchange(
+          new Request(`${ORIGIN}/api/sponsorship/${route}`, init),
+          workerEnv,
+        );
+
+        cookie = cookieOf(response) ?? cookie;
+
+        return answer;
+      });
+
+      const quote = (changes: QuoteChanges = {}, options?: Visit) =>
+        post(
+          "quote",
+          JSON.stringify({
+            requestId: crypto.randomUUID(),
+            account: derived.account,
+            order,
+            ...changes,
+          }),
+          options,
+        );
+
+      const signed = Effect.fn("signed")(function* (nonce: bigint) {
+        const quoted = yield* quote();
+
+        assert(SponsorshipAnswer.guards.Quoted(quoted));
+        world.chain.record = (call) => [authorized(marketCall(call), nonce)];
+
+        const { authorization } = yield* ownerSigned();
+
+        return {
+          record: quoted.record,
+          intent: trade("buy").intent,
+          authorization,
+        };
+      });
+
+      return {
+        post,
+        quote,
+        signed,
+        submit: (body: SignedTrade, options?: Visit) =>
+          post("trade", JSON.stringify(body), options),
+      };
+    });
+
+    return { visit, report: gate.report(env()) };
+  };
+
+  const shared = Layer.suspend(() =>
+    Layer.mergeAll(Journal.layer(DAILY_FEE_CEILING), SponsorQueue.layer).pipe(
+      Layer.provide(databaseLayer(Redacted.make(world.databaseUrl))),
+    ),
+  );
+
+  return Object.assign(world, {
+    env,
+    open,
+    internal: <A, E>(
+      use: (
+        sponsorship: Sponsorship["Service"],
+      ) => Effect.Effect<A, E, RequestSeal>,
+    ) =>
+      Effect.suspend(() =>
+        Sponsorship.pipe(
+          Effect.flatMap(use),
+          Effect.provide(
+            Layer.merge(
+              Sponsorship.layer(
+                Schema.decodeSync(SubmissionConfig)(settings.submission)
+                  .release,
+              ).pipe(
+                Layer.provide([
+                  Relayer.layer(settings),
+                  SponsorQueue.layer,
+                  admitted,
+                  Submission.layer(settings.submission),
+                ]),
+                Layer.provide([
+                  Ledger.testnet,
+                  databaseLayer(Redacted.make(world.databaseUrl)),
+                ]),
+              ),
+              RequestSeal.layer(settings.envelopeKey),
+            ),
+          ),
+        ),
+      ),
+    setPaused: (capability: Capability, paused: boolean) =>
+      Journal.pipe(
+        Effect.flatMap((journal) => journal.setPaused(capability, paused)),
+        Effect.provide(shared),
+      ),
+    expireTickets: world.query(
+      (sql) => sql`update sponsor_queue set held_until = 'epoch'`,
+    ),
+    untilWaiting: (count: number) =>
+      SponsorQueue.pipe(
+        Effect.flatMap(({ length }) => length),
+        Effect.repeat({ until: ({ waiting }) => waiting === count }),
+        Effect.provide(shared),
+      ),
+    spendDailyBudget: world.query(
+      (sql) =>
+        sql`update sponsored_envelope set fee = ${DAILY_FEE_CEILING}, charged = ${DAILY_FEE_CEILING}`,
+    ),
+    whileTimePasses: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      Effect.raceFirst(
+        work,
+        Effect.forever(
+          Effect.andThen(
+            TestClock.adjust("1 second"),
+            TestClock.withLive(Effect.sleep("40 millis")),
+          ),
+        ),
+      ),
+  });
+}
+
+export const logsDuring = <A, E>(work: Effect.Effect<A, E>) => {
+  const logs: Array<typeof References.CurrentLogAnnotations.Service> = [];
+
+  const collector = Logger.make(({ fiber }) => {
+    logs.push(fiber.getRef(References.CurrentLogAnnotations));
+  });
+
+  return work.pipe(
+    Effect.provide(Logger.layer([collector])),
+    Effect.map((value) => ({ value, logs })),
+  );
+};
+
+function cookieOf(response: Response) {
+  return response.headers.get("Set-Cookie")?.split(";")[0];
+}
+
+export type Visitor = Effect.Success<
+  ReturnType<ReturnType<ReturnType<typeof gateWorld>["open"]>["visit"]>
+>;
