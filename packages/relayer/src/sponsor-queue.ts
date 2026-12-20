@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { TicketLapsed } from "./errors.ts";
 import { available, network } from "./journal.ts";
@@ -11,6 +12,8 @@ export type Lane = keyof typeof DEPTHS;
 const LONGEST_WAIT = Duration.toSeconds("20 seconds");
 
 const LEASE = Duration.toSeconds("10 seconds");
+
+const Place = Schema.Struct({ position: Schema.BigInt });
 
 const Turn = Schema.Struct({ ahead: Schema.BigInt });
 
@@ -25,6 +28,8 @@ export interface Ticket {
   readonly lane: Lane;
 }
 
+export type Place = typeof Place.Type;
+
 export class SponsorQueue extends Context.Service<SponsorQueue>()(
   "@delfos/relayer/SponsorQueue",
   {
@@ -38,11 +43,14 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
           and ${sql(tickets)}.joined_at > now() - ${LONGEST_WAIT}::int * interval '1 second'
       )`;
 
-      const own = ({ account, requestId }: Ticket) => sql`
-        network = ${network}
-          and account = ${account}
-          and request_id = ${requestId}
-      `;
+      const atMostOne = <S extends Schema.Top>(
+        schema: S,
+        statement: Effect.Effect<ReadonlyArray<object>, SqlError>,
+      ) =>
+        statement.pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(schema))),
+          Effect.map(([row]) => Option.fromUndefinedOr(row)),
+        );
 
       const waitingIn = (lane: Lane) => sql`
         select count(*) from sponsor_queue
@@ -57,57 +65,58 @@ export class SponsorQueue extends Context.Service<SponsorQueue>()(
                 yield* sql`select pg_advisory_xact_lock(hashtext('sponsor_queue'))`;
                 yield* sql`delete from sponsor_queue where network = ${network} and not ${isLive()}`;
 
-                const joined = yield* sql`
+                return yield* atMostOne(
+                  Place,
+                  sql`
                   insert into sponsor_queue (network, account, request_id, lane, held_until)
                   select ${network}, ${ticket.account}, ${ticket.requestId}::uuid, ${ticket.lane}, ${leased}
                   where (${waitingIn(ticket.lane)}) < ${DEPTHS[ticket.lane]}
-                    or exists (select from sponsor_queue where ${own(ticket)})
+                    or exists (
+                      select from sponsor_queue
+                      where network = ${network}
+                        and account = ${ticket.account}
+                        and request_id = ${ticket.requestId}
+                    )
                   on conflict (network, account, request_id) do update
                     set held_until = excluded.held_until
                   returning position
-                `;
-
-                return joined.length > 0;
+                `,
+                );
               }),
             )
             .pipe(available("the queue entry")),
 
-        turn: (ticket: Ticket) =>
-          sql`
+        turn: ({ position }: Place) =>
+          atMostOne(
+            Turn,
+            sql`
             update sponsor_queue as mine
             set held_until = ${leased}
-            where ${own(ticket)} and ${isLive("mine")}
+            where mine.position = ${position} and ${isLive("mine")}
             returning (
               select count(*) from sponsor_queue as other
               where other.network = mine.network
                 and other.position < mine.position
                 and ${isLive("other")}
             ) as ahead
-          `.pipe(
-            Effect.flatMap(
-              Schema.decodeUnknownEffect(
-                Schema.Union([Schema.Tuple([Turn]), Schema.Tuple([])]),
-              ),
-            ),
-            Effect.map(([turn]) => Option.fromUndefinedOr(turn)),
-            available("the queue turn"),
-          ),
+          `,
+          ).pipe(available("the queue turn")),
 
-        hold: (ticket: Ticket) =>
+        hold: ({ position }: Place) =>
           Effect.gen(function* () {
             const reservation = yield* SqlClient;
 
             const held = yield* reservation`
               select from sponsor_queue
-              where ${own(ticket)} and ${isLive()}
+              where position = ${position} and ${isLive()}
               for update
             `;
 
             if (held.length === 0) return yield* new TicketLapsed();
           }).pipe(available("the queue ticket")),
 
-        leave: (ticket: Ticket) =>
-          sql`delete from sponsor_queue where ${own(ticket)}`.pipe(
+        leave: ({ position }: Place) =>
+          sql`delete from sponsor_queue where position = ${position}`.pipe(
             available("the queue exit"),
           ),
 

@@ -18,17 +18,27 @@ import {
   isUnsent,
   unavailable,
 } from "./answering.ts";
-import { NotAdmitted } from "./errors.ts";
+import {
+  type JournalUnavailable,
+  NotAdmitted,
+  TicketLapsed,
+} from "./errors.ts";
 import { network } from "./journal.ts";
 import { Onboarding } from "./onboarding.ts";
 import { issueQuote } from "./quote-record.ts";
 import { Relayer, type SponsorshipRequest } from "./relayer.ts";
-import { type Lane, SponsorQueue } from "./sponsor-queue.ts";
+import { type Lane, SponsorQueue, type Ticket } from "./sponsor-queue.ts";
 
 const { Expired, Pending, Quoted, Refused, Rejected, Unavailable } =
   SponsorshipAnswer.cases;
 
+const maybeSent = Pending.make({});
+
+const isFinal = SponsorshipAnswer.isAnyOf(["Settled", "Failed"]);
+
 const { AccountCreation, TreasuryPayment } = SubmissionRequest.cases;
+
+type Hold = Effect.Effect<void, TicketLapsed | JournalUnavailable, SqlClient>;
 
 export interface QuoteRequest {
   readonly requestId: string;
@@ -53,6 +63,47 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
       const submission = yield* Submission;
       const ledger = yield* Ledger;
 
+      const waitInLine = Effect.fn("waitInLine")(function* (
+        ticket: Ticket,
+        expiresAt: Option.Option<bigint>,
+        attempt: (hold: Hold) => Effect.Effect<SponsorshipAnswer>,
+      ) {
+        const joined = yield* queue.join(ticket);
+
+        if (Option.isNone(joined)) return busy;
+
+        const place = joined.value;
+
+        const answer = yield* Effect.gen(function* () {
+          while (!(yield* hasPassed(expiresAt))) {
+            const turn = yield* queue.turn(place);
+
+            if (Option.isNone(turn)) return busy;
+
+            if (turn.value.ahead === 0n) {
+              const attempted = yield* attempt(queue.hold(place));
+
+              if (!SponsorshipAnswer.guards.Busy(attempted)) return attempted;
+            }
+
+            yield* Effect.sleep("1 second");
+          }
+
+          return Expired.make({});
+        }).pipe(
+          Effect.catchTag("JournalUnavailable", ({ _tag }) =>
+            unavailable(_tag),
+          ),
+          Effect.onInterrupt(() => Effect.ignore(queue.leave(place))),
+        );
+
+        yield* isUnsent(answer)
+          ? queue.leave(place)
+          : Effect.ignore(queue.leave(place));
+
+        return answer;
+      });
+
       const inLine = Effect.fn("inLine")(
         function* (
           request: SponsorshipRequest,
@@ -60,69 +111,54 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
           expiresAt: Option.Option<bigint>,
         ) {
           const { account } = yield* submission.identify(request.submission);
-          const ticket = { account, requestId: request.requestId, lane };
 
-          const attempt = relayer
-            .submit(request, queue.hold(ticket))
-            .pipe(Effect.map(answerOutcome), Effect.catch(answerFailure));
-
-          if (Option.isSome(yield* relayer.find(request))) {
-            return yield* attempt;
-          }
-
-          const waited = Effect.gen(function* () {
-            if (!(yield* queue.join(ticket))) return busy;
-
-            while (!(yield* hasPassed(expiresAt))) {
-              const turn = yield* queue.turn(ticket);
-
-              if (Option.isNone(turn)) return busy;
-
-              if (turn.value.ahead === 0n) {
-                const answer = yield* attempt;
-
-                if (!SponsorshipAnswer.guards.Busy(answer)) return answer;
-              }
-
-              yield* Effect.sleep("1 second");
-            }
-
-            return Expired.make({});
-          });
-
-          const answer = yield* waited.pipe(
-            Effect.catchTag("JournalUnavailable", ({ _tag }) =>
-              unavailable(_tag),
-            ),
-            Effect.onInterrupt(() => Effect.ignore(queue.leave(ticket))),
+          const known = Option.filter(
+            Option.map(yield* relayer.find(request), answerOutcome),
+            (answer) => !isUnsent(answer),
           );
 
-          if (!isUnsent(answer)) {
-            yield* Effect.ignore(queue.leave(ticket));
+          if (Option.isSome(known) && isFinal(known.value)) return known.value;
 
-            return answer;
-          }
+          const attempt = (hold: Hold) =>
+            relayer
+              .submit(request, hold)
+              .pipe(Effect.map(answerOutcome), Effect.catch(answerFailure));
 
-          yield* queue.leave(ticket);
+          const answer = Option.isSome(known)
+            ? yield* attempt(Effect.fail(new TicketLapsed()))
+            : yield* waitInLine(
+                { account, requestId: request.requestId, lane },
+                expiresAt,
+                attempt,
+              );
 
-          return Option.match(yield* relayer.find(request), {
-            onNone: () => answer,
-            onSome: answerOutcome,
-          });
+          if (!isUnsent(answer)) return answer;
+
+          return yield* relayer.find(request).pipe(
+            Effect.map(
+              Option.match({ onNone: () => answer, onSome: answerOutcome }),
+            ),
+            Effect.catchTag("JournalUnavailable", () =>
+              Effect.succeed(Option.getOrElse(known, () => maybeSent)),
+            ),
+          );
         },
-        Effect.catchTag("JournalUnavailable", () =>
-          Effect.succeed(Pending.make({})),
-        ),
+        Effect.catchTag("JournalUnavailable", () => Effect.succeed(maybeSent)),
       );
 
       return {
         quote: Effect.fn("quote")(
-          function* ({ requestId, account, order }: QuoteRequest) {
+          function* (
+            { requestId, account, order }: QuoteRequest,
+            whenAdmitted: Effect.Effect<void>,
+          ) {
             const creation = yield* onboarding.creation(account);
 
             if (Option.isNone(creation)) {
               return Rejected.make({ reason: "account" });
             }
+
+            yield* whenAdmitted;
 
             if (yield* queue.isFull("trade")) return busy;
 

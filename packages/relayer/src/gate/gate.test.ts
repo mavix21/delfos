@@ -4,8 +4,12 @@ import { Effect, Fiber } from "effect";
 
 import { SponsorshipAnswer } from "../answer.ts";
 import { Onboarding } from "../onboarding.ts";
-import { gateWorld, logsDuring, type Visitor } from "../test/gate-world.ts";
-import { SEQUENCE } from "../test/world.ts";
+import {
+  gateWorld,
+  type SignedTrade,
+  type Visitor,
+} from "../test/gate-world.ts";
+import { logsDuring, SEQUENCE } from "../test/world.ts";
 
 const world = gateWorld();
 
@@ -21,6 +25,13 @@ const withoutDatabase = () => ({
   ...world.env(),
   DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
 });
+
+const forged = (record: string) => {
+  const [payload = "", seal = ""] = record.split(".");
+  const altered = btoa(atob(payload).replace("buy", "sell"));
+
+  return `${altered.replace(/=+$/, "")}.${seal}`;
+};
 
 const refusals = [
   {
@@ -49,6 +60,24 @@ const refusals = [
     reason: "schema" as const,
     ask: ({ quote }: Visitor) => quote({ fee: "1" }),
   },
+  {
+    name: "a forged quote record",
+    reason: "record" as const,
+    ask: ({ submit }: Visitor, signed: SignedTrade) =>
+      submit({ ...signed, record: forged(signed.record) }),
+  },
+  {
+    name: "terms it did not quote",
+    reason: "terms" as const,
+    ask: ({ submit }: Visitor, signed: SignedTrade) =>
+      submit({ ...signed, intent: { ...signed.intent, amount: "1" } }),
+  },
+  {
+    name: "an authorization it cannot read",
+    reason: "authorization" as const,
+    ask: ({ submit }: Visitor, signed: SignedTrade) =>
+      submit({ ...signed, authorization: "AAAA" }),
+  },
 ];
 
 describe("gating sponsorship requests", () => {
@@ -57,37 +86,26 @@ describe("gating sponsorship requests", () => {
     ({ ask, reason }) =>
       Effect.gen(function* () {
         yield* world.startClock;
+        const buyer = yield* world.open().visit();
+        const signed = yield* buyer.signed(1_001n);
         const visitor = yield* world.open().visit({ env: withoutDatabase() });
 
-        assert.deepStrictEqual(yield* ask(visitor), Rejected.make({ reason }));
+        assert.deepStrictEqual(
+          yield* ask(visitor, signed),
+          Rejected.make({ reason }),
+        );
       }),
   );
 
-  it.effect(
-    "refuses a forged record or altered terms before any shared work",
-    () =>
-      Effect.gen(function* () {
-        yield* world.startClock;
-        const buyer = yield* world.open().visit();
-        const signed = yield* buyer.signed(1_001n);
-        const gate = yield* world.open().visit({ env: withoutDatabase() });
+  it.effect("calls a trade pending when it cannot read the journal", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const buyer = yield* world.open().visit();
+      const signed = yield* buyer.signed(1_001n);
+      const visitor = yield* world.open().visit({ env: withoutDatabase() });
 
-        const altered = yield* gate.submit({
-          ...signed,
-          intent: { ...signed.intent, amount: "1" },
-        });
-
-        const [payload = "", seal = ""] = signed.record.split(".");
-
-        const forged = yield* gate.submit({
-          ...signed,
-          record: `${btoa(atob(payload).replace("buy", "sell")).replace(/=+$/, "")}.${seal}`,
-        });
-
-        assert.deepStrictEqual(forged, Rejected.make({ reason: "record" }));
-        assert.deepStrictEqual(altered, Rejected.make({ reason: "terms" }));
-        assert.deepStrictEqual(yield* gate.submit(signed), Pending.make({}));
-      }),
+      assert.deepStrictEqual(yield* visitor.submit(signed), Pending.make({}));
+    }),
   );
 
   it.effect(
@@ -154,15 +172,25 @@ describe("gating sponsorship requests", () => {
     () =>
       Effect.gen(function* () {
         yield* world.startClock;
+        const { visit, report } = world.open(Onboarding.closed);
+        const visitor = yield* visit({ env: withoutDatabase() });
 
-        const visitor = yield* world
-          .open(Onboarding.closed)
-          .visit({ env: withoutDatabase() });
+        const { value: quoted, logs } = yield* logsDuring(
+          Effect.gen(function* () {
+            const answer = yield* visitor.quote();
+            const reporting = yield* Effect.forkChild(report);
 
-        const { value: quoted, logs } = yield* logsDuring(visitor.quote());
+            yield* world.passAfterAsleep(1, 10);
+            yield* Fiber.join(reporting);
+
+            return answer;
+          }),
+        );
 
         assert.deepStrictEqual(quoted, Unavailable.make({}));
-        assert.deepStrictEqual(logs, []);
+        assert.deepStrictEqual(logs, [
+          { answers: { Browser: 1, Unavailable: 1 } },
+        ]);
       }),
   );
 
@@ -174,7 +202,14 @@ describe("gating sponsorship requests", () => {
       yield* visitor.post("quote", "{");
       yield* visitor.submit(yield* visitor.signed(1_001n));
 
-      const { logs } = yield* logsDuring(world.whileTimePasses(report));
+      const { logs } = yield* logsDuring(
+        Effect.gen(function* () {
+          const reporting = yield* Effect.forkChild(report);
+
+          yield* world.passAfterAsleep(1, 10);
+          yield* Fiber.join(reporting);
+        }),
+      );
 
       assert.deepStrictEqual(logs, [
         {

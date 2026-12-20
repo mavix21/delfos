@@ -16,12 +16,12 @@ import {
 import { market, marketCall, RP_ID } from "@delfos/account/test/trades";
 import { assert } from "@effect/vitest";
 import {
+  Deferred,
   Effect,
+  Fiber,
   Layer,
-  Logger,
   Option,
   Redacted,
-  References,
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -258,31 +258,45 @@ export function gateWorld() {
       (sql) =>
         sql`update sponsored_envelope set fee = ${DAILY_FEE_CEILING}, charged = ${DAILY_FEE_CEILING}`,
     ),
-    whileTimePasses: <A, E, R>(work: Effect.Effect<A, E, R>) =>
-      Effect.raceFirst(
-        work,
-        Effect.forever(
-          Effect.andThen(
-            TestClock.adjust("1 second"),
-            TestClock.withLive(Effect.sleep("40 millis")),
-          ),
+    passAfterAsleep: (fibers: number, seconds: number, passed = seconds) =>
+      TestClock.testClockWith((clock) =>
+        Effect.sync(() => {
+          const { timestamp, sleeps } = clock.stateUnsafe();
+
+          return sleeps.filter(
+            ([wakesAt]) => wakesAt === timestamp + seconds * 1_000,
+          ).length;
+        }).pipe(
+          Effect.tap(() => nextTurn),
+          Effect.repeat({ until: (asleep) => asleep >= fibers }),
+          Effect.andThen(clock.adjust(passed * 1_000)),
         ),
       ),
+    whileQueueIsLocked: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        const locked = yield* Deferred.make<void>();
+
+        const holder = yield* Effect.forkChild(
+          world.query((sql) =>
+            sql.withTransaction(
+              sql`lock table sponsor_queue`.pipe(
+                Effect.andThen(Deferred.succeed(locked, undefined)),
+                Effect.andThen(Effect.never),
+              ),
+            ),
+          ),
+        );
+
+        yield* Deferred.await(locked);
+
+        return yield* Effect.ensuring(work, Fiber.interrupt(holder));
+      }),
   });
 }
 
-export const logsDuring = <A, E>(work: Effect.Effect<A, E>) => {
-  const logs: Array<typeof References.CurrentLogAnnotations.Service> = [];
-
-  const collector = Logger.make(({ fiber }) => {
-    logs.push(fiber.getRef(References.CurrentLogAnnotations));
-  });
-
-  return work.pipe(
-    Effect.provide(Logger.layer([collector])),
-    Effect.map((value) => ({ value, logs })),
-  );
-};
+const nextTurn = Effect.promise(
+  () => new Promise<void>((resolve) => setImmediate(resolve)),
+);
 
 function cookieOf(response: Response) {
   return response.headers.get("Set-Cookie")?.split(";")[0];
