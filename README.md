@@ -45,7 +45,9 @@ The TanStack Start app in `apps/web` previews markets, trading and Cash with sam
 
 The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json). Event markets and event resolution are not built yet.
 
-The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget. No app route calls it yet.
+The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
+
+The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Account creations and treasury payments have no route; other server code requests them by registration or account. Nothing is sponsored until onboarding supplies verified records, so every quote currently answers unavailable.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
@@ -59,7 +61,7 @@ bun run check
 bun run dev
 ```
 
-`bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`.
+`bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. The sponsorship routes also need `RELYING_PARTY_ID`, the domain passkeys are bound to; set it only for a domain Delfos alone controls.
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 
@@ -67,6 +69,7 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | ---------------------- | ------------------------------------------------------ |
 | `bun run setup`        | Prepare this machine; safe to run again                |
 | `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`             |
+| `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding  |
 | `bun run dev`          | Start the local Workers preview                        |
 | `bun run build`        | Build the UI package, Worker and contract Wasm         |
 | `bun run test`         | Build, then run the package, contract and script tests |
