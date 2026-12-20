@@ -68,7 +68,7 @@ export const SubmissionRequest = Schema.Union([
     authorization: Schema.String,
   }),
   Schema.TaggedStruct("TreasuryPayment", { creation: CreationClaim }),
-]);
+]).pipe(Schema.toTaggedUnion("_tag"));
 
 export type SubmissionRequest = typeof SubmissionRequest.Type;
 

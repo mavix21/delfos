@@ -4,9 +4,8 @@ import { Ledger } from "@delfos/account/ledger";
 import { AccountRelease } from "@delfos/account/release";
 import { holdings, reader } from "@delfos/account/round";
 import {
-  quoteTrade,
+  offerTrade,
   TradeOrder,
-  verifyMarket,
   type TradeIntent,
 } from "@delfos/account/trade";
 import { Effect, Schema, Match, type Cause } from "effect";
@@ -97,15 +96,11 @@ const prepare = Effect.fn("prepare")(function* (
   owner?: Owner,
 ) {
   if (!owner) {
-    const cutoff = yield* verifyMarket(reader, order.market);
+    const { intent, fee, cutoff } = yield* offerTrade(reader, order);
 
     if (cutoff !== end) return yield* new TradeRejected({ reason: "market" });
-    const quote = yield* quoteTrade(reader, order);
 
-    if (quote.intent.expiresAt > cutoff)
-      return yield* new TradeRejected({ reason: "quote" });
-
-    return quote;
+    return { intent, fee };
   }
 
   const { connectTrader } = yield* Effect.promise(
