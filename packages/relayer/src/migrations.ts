@@ -90,4 +90,33 @@ const submissionJournal = Effect.gen(function* () {
   `;
 });
 
-export const migrations = { "0001_submission_journal": submissionJournal };
+const sharedCapacity = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+
+  yield* sql`
+    create table capability_pause (
+      network text not null,
+      capability text not null check (capability in ('sponsorship', 'funding')),
+      paused_at timestamptz not null default now(),
+      primary key (network, capability)
+    )
+  `;
+
+  yield* sql`
+    create table sponsor_queue (
+      network text not null,
+      account text not null,
+      request_id uuid not null,
+      position bigint generated always as identity,
+      lane text not null check (lane in ('creation', 'trade')),
+      joined_at timestamptz not null default now(),
+      held_until timestamptz not null,
+      primary key (network, account, request_id)
+    )
+  `;
+});
+
+export const migrations = {
+  "0001_submission_journal": submissionJournal,
+  "0002_shared_capacity": sharedCapacity,
+};

@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { Rejection } from "./answer.ts";
+
 export class JournalUnavailable extends Schema.TaggedError<JournalUnavailable>()(
   "JournalUnavailable",
   { operation: Schema.String },
@@ -49,5 +51,50 @@ export class RelayerMisconfigured extends Schema.TaggedError<RelayerMisconfigure
 ) {
   override get message() {
     return `The relayer cannot start: invalid ${this.setting}`;
+  }
+}
+
+export class TicketLapsed extends Schema.TaggedError<TicketLapsed>()(
+  "TicketLapsed",
+  {},
+) {
+  override get message() {
+    return "The request no longer holds its place in the sponsor queue";
+  }
+}
+
+export class OnboardingClosed extends Schema.TaggedError<OnboardingClosed>()(
+  "OnboardingClosed",
+  {},
+) {
+  override get message() {
+    return "No onboarding records are available to admit anyone";
+  }
+}
+
+export class NotAdmitted extends Schema.TaggedError<NotAdmitted>()(
+  "NotAdmitted",
+  { record: Schema.Literals(["registration", "creation"]) },
+) {
+  override get message() {
+    return `Onboarding holds no verified ${this.record} for this request`;
+  }
+}
+
+export class GateClosed extends Schema.TaggedError<GateClosed>()(
+  "GateClosed",
+  {},
+) {
+  override get message() {
+    return "The Worker is missing a valid sponsorship setting";
+  }
+}
+
+export class RequestRejected extends Schema.TaggedError<RequestRejected>()(
+  "RequestRejected",
+  { reason: Rejection },
+) {
+  override get message() {
+    return `The sponsorship request was not accepted: ${this.reason}`;
   }
 }

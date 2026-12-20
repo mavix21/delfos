@@ -15,6 +15,7 @@ export const createDatabase = Effect.fn("createDatabase")(function* () {
   yield* migrate.pipe(Effect.provide(connection(url.href)));
 
   return {
+    url: url.href,
     connection: () => connection(url.href),
     drop: administer(
       (sql) => sql`drop database if exists ${sql(name)} with (force)`,

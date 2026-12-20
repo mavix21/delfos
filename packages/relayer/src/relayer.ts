@@ -36,7 +36,7 @@ const CLAIM_LIFETIME = Duration.seconds(30);
 
 const WORK_LIMIT = Duration.seconds(20);
 
-const RETRY_SECONDS = 5;
+export const RETRY_SECONDS = 5;
 
 export interface RelayerConfig {
   readonly submission: typeof SubmissionConfig.Encoded;
@@ -45,7 +45,7 @@ export interface RelayerConfig {
   readonly dailyFeeBudget: bigint;
 }
 
-const RequestId = Schema.String.check(Schema.isUUID()).pipe(
+export const RequestId = Schema.String.check(Schema.isUUID()).pipe(
   Schema.decode(SchemaTransformation.toLowerCase()),
 );
 
@@ -62,9 +62,12 @@ export type SponsorshipOutcome = Data.TaggedEnum<{
   Uncertain: { readonly hash: string; readonly purpose: Purpose };
   Busy: { readonly retryAfterSeconds: number };
   Exhausted: {};
+  Paused: {};
 }>;
 
 export const SponsorshipOutcome = Data.taggedEnum<SponsorshipOutcome>();
+
+export type Capacity = "Open" | "Busy" | "Uncertain" | "Exhausted" | "Paused";
 
 const busy = SponsorshipOutcome.Busy({ retryAfterSeconds: RETRY_SECONDS });
 
@@ -97,22 +100,31 @@ export class Relayer extends Context.Service<Relayer>()(
 
       const withClaim = <A, E, R>(
         payer: string,
-        whileClaimed: A,
+        otherwise: Effect.Effect<A, E, R>,
         work: (claim: Claim) => Effect.Effect<A, E, R>,
       ) =>
         Effect.acquireUseRelease(
           Effect.suspend(() =>
             journal.claim(
-              { payer, holder: crypto.randomUUID() },
+              {
+                payer,
+                capability: payers.capabilityOf(payer),
+                holder: crypto.randomUUID(),
+              },
               CLAIM_LIFETIME,
             ),
           ),
           Option.match({
-            onNone: () => Effect.succeed(whileClaimed),
+            onNone: () => otherwise,
             onSome: (claim) =>
               work(claim).pipe(
                 Effect.timeoutOption(WORK_LIMIT),
-                Effect.map(Option.getOrElse(() => whileClaimed)),
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => otherwise,
+                    onSome: Effect.succeed,
+                  }),
+                ),
               ),
           }),
           Option.match({
@@ -157,10 +169,7 @@ export class Relayer extends Context.Service<Relayer>()(
       ) {
         const recovered = yield* recoverPayer(claim.payer);
 
-        const held = recovered.find(
-          ({ outstanding, status }) =>
-            Option.isNone(outstanding.outcome) && !isConclusive(status),
-        );
+        const held = recovered.find(isHeld);
 
         if (held) {
           return held.outstanding.account === request.account &&
@@ -175,6 +184,10 @@ export class Relayer extends Context.Service<Relayer>()(
 
         if ((yield* journal.budget(yield* today)).paused) {
           return SponsorshipOutcome.Exhausted();
+        }
+
+        if (yield* journal.isPaused(claim.capability)) {
+          return SponsorshipOutcome.Paused();
         }
 
         const payer = yield* ledger.payerSequence(claim.payer);
@@ -217,6 +230,14 @@ export class Relayer extends Context.Service<Relayer>()(
         return yield* Reservation.$match(reservation, {
           Superseded: () => Effect.succeed(busy),
           Exhausted: () => Effect.succeed(SponsorshipOutcome.Exhausted()),
+          Paused: () => Effect.succeed(SponsorshipOutcome.Paused()),
+          Unconfirmed: () =>
+            Effect.succeed(
+              SponsorshipOutcome.Uncertain({
+                hash: approved.hash,
+                purpose: approved._tag,
+              }),
+            ),
           Reserved: ({ envelope }) =>
             submission.send(envelope).pipe(
               Effect.catchTag("LedgerUnavailable", () =>
@@ -224,46 +245,102 @@ export class Relayer extends Context.Service<Relayer>()(
                   SubmissionStatus.Uncertain({ hash: approved.hash }),
                 ),
               ),
-              Effect.flatMap(settle),
+              Effect.tap((status) => Effect.ignore(settle(status))),
               Effect.map((status) => outcomeOf(status, approved._tag)),
             ),
         });
       });
 
+      const requestOf = Effect.fn("requestOf")(function* ({
+        requestId,
+        submission: submitted,
+      }: SponsorshipRequest) {
+        return {
+          requestId: yield* Schema.decodeEffect(RequestId)(requestId),
+          ...(yield* submission.identify(submitted)),
+        };
+      });
+
       const submit = Effect.fn("submit")(function* <E = never>(
-        { requestId, submission: submitted }: SponsorshipRequest,
+        sponsorship: SponsorshipRequest,
         alongside: Effect.Effect<void, E, SqlClient> = Effect.void,
       ) {
-        const identity = yield* submission.identify(submitted);
-
-        const request = {
-          requestId: yield* Schema.decodeEffect(RequestId)(requestId),
-          ...identity,
-        };
-
+        const request = yield* requestOf(sponsorship);
         const journaled = yield* journal.request(request);
         const answered = answerOf(request, journaled);
 
         if (Option.isSome(answered)) return answered.value;
 
-        return yield* withClaim(
-          identity.payer,
-          Option.match(journaled, {
-            onNone: () => busy,
-            onSome: ({ hash, purpose, outcome }) =>
-              Option.isNone(outcome)
-                ? SponsorshipOutcome.Pending({ hash, purpose })
-                : busy,
-          }),
-          (claim) => advance(claim, request, submitted, alongside),
+        const openEnvelope = journal.request(request).pipe(
+          Effect.orElseSucceed(() => journaled),
+          Effect.map(Option.flatMap(openOutcome)),
         );
+
+        return yield* withClaim(
+          request.payer,
+          Effect.map(
+            openEnvelope,
+            Option.getOrElse(() => busy),
+          ),
+          (claim) => advance(claim, request, sponsorship.submission, alongside),
+        ).pipe(
+          Effect.catch((failure) =>
+            Effect.flatMap(
+              openEnvelope,
+              Option.match({
+                onNone: () => Effect.fail(failure),
+                onSome: Effect.succeed,
+              }),
+            ),
+          ),
+        );
+      });
+
+      const find = Effect.fn("find")(function* (
+        sponsorship: SponsorshipRequest,
+      ) {
+        const request = yield* requestOf(sponsorship);
+        const journaled = yield* journal.request(request);
+
+        return Option.orElse(answerOf(request, journaled), () =>
+          Option.flatMap(journaled, openOutcome),
+        );
+      });
+
+      const capacity = Effect.fn("capacity")(function* (
+        payer: string,
+        fee: bigint,
+      ) {
+        const now = yield* Clock.currentTimeMillis;
+
+        if (yield* journal.isOverdue(payer, BigInt(Math.floor(now / 1_000)))) {
+          const recovered = yield* withClaim(payer, Effect.succeedNone, () =>
+            Effect.asSome(recoverPayer(payer)),
+          );
+
+          if (Option.isNone(recovered)) return "Busy" satisfies Capacity;
+
+          if (recovered.value.some(isHeld)) {
+            return "Uncertain" satisfies Capacity;
+          }
+        }
+
+        if (!(yield* journal.hasHeadroom(yield* today, fee))) {
+          return "Exhausted" satisfies Capacity;
+        }
+
+        return (yield* journal.isPaused(payers.capabilityOf(payer)))
+          ? ("Paused" satisfies Capacity)
+          : ("Open" satisfies Capacity);
       });
 
       const recover = Effect.gen(function* () {
         const recoveries = yield* Effect.forEach(
           payers.all,
           (payer) =>
-            Effect.result(withClaim(payer, [], () => recoverPayer(payer))),
+            Effect.result(
+              withClaim(payer, Effect.succeed([]), () => recoverPayer(payer)),
+            ),
           { concurrency: "unbounded" },
         );
 
@@ -274,7 +351,9 @@ export class Relayer extends Context.Service<Relayer>()(
 
       return {
         submit,
+        find,
         recover,
+        sponsorCapacity: (fee: bigint) => capacity(payers.sponsor, fee),
         budget: today.pipe(Effect.flatMap(journal.budget)),
       };
     }),
@@ -299,6 +378,21 @@ export class Relayer extends Context.Service<Relayer>()(
 const today = Effect.map(Clock.currentTimeMillis, (now) =>
   new Date(now).toISOString().slice(0, 10),
 );
+
+interface Recovered {
+  readonly outstanding: OutstandingEnvelope;
+  readonly status: SubmissionStatus;
+}
+
+function isHeld({ outstanding, status }: Recovered) {
+  return Option.isNone(outstanding.outcome) && !isConclusive(status);
+}
+
+function openOutcome({ hash, purpose, outcome }: JournaledEnvelope) {
+  return Option.isNone(outcome)
+    ? Option.some(SponsorshipOutcome.Pending({ hash, purpose }))
+    : Option.none();
+}
 
 function isConclusive(status: SubmissionStatus) {
   return SubmissionStatus.$match(status, {
