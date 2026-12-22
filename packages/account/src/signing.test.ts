@@ -340,6 +340,21 @@ describe("owner-signed trades", () => {
     }).pipe(Effect.provide(Ledger.testnet)),
   );
 
+  it.effect("refuses a page outside the relying party", () =>
+    Effect.gen(function* () {
+      const refusal = yield* Effect.flip(
+        connectTrader(
+          release,
+          evidence,
+          "http://localhost:5173",
+          passkey.passkeys(),
+        ),
+      );
+
+      assert.deepInclude(refusal, { reason: "connection" });
+    }).pipe(Effect.provide(Ledger.testnet)),
+  );
+
   it.effect("refuses evidence that names another account", () =>
     Effect.gen(function* () {
       const refusal = yield* Effect.flip(
