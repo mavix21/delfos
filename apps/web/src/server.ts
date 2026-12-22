@@ -14,6 +14,7 @@ interface RequestLifetime {
 const gate = new SponsorshipGate({
   ledger: Ledger.testnet,
   onboarding: Onboarding.closed,
+  acceptsLocalhost: import.meta.env.DEV,
 });
 
 export default {

@@ -14,6 +14,7 @@ import {
   FACTORY,
   NOW,
   RP_ID,
+  RP_ORIGIN,
   credentials,
   i128,
   invocation,
@@ -58,7 +59,7 @@ const order = {
 } as const;
 
 const trader = (passkeys: Passkeys = passkey.passkeys()) =>
-  connectTrader(release, evidence, passkeys);
+  connectTrader(release, evidence, RP_ORIGIN, passkeys);
 
 const prepared = (passkeys?: Passkeys) =>
   trader(passkeys).pipe(Effect.flatMap(({ prepare }) => prepare(order)));
@@ -345,6 +346,7 @@ describe("owner-signed trades", () => {
         connectTrader(
           release,
           { ...evidence, account: ContractId.make(otherContract) },
+          RP_ORIGIN,
           passkey.passkeys(),
         ),
       );

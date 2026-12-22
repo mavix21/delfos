@@ -34,9 +34,13 @@ const SponsorId = PayerKey.pipe(Schema.brand("SponsorId"));
 
 export const TreasuryId = PayerKey.pipe(Schema.brand("TreasuryId"));
 
+export const LOCAL_RELYING_PARTY = "localhost";
+
+const LOCAL_ORIGIN = /^http:\/\/localhost(?::[1-9]\d{0,4})?$/;
+
 const RelyingPartyId = Schema.String.check(
   Schema.isPattern(
-    /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/,
+    /^(?:localhost|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])$/,
   ),
 ).pipe(Schema.brand("RelyingPartyId"));
 
@@ -52,6 +56,12 @@ export const AccountRelease = Schema.Struct({
 });
 
 export type AccountRelease = typeof AccountRelease.Type;
+
+export function isRelyingPartyOrigin(release: AccountRelease, origin: string) {
+  return release.relyingPartyId === LOCAL_RELYING_PARTY
+    ? LOCAL_ORIGIN.test(origin)
+    : origin === `https://${release.relyingPartyId}`;
+}
 
 export const verifyRelease = Effect.fn("verifyRelease")(function* (
   release: AccountRelease,

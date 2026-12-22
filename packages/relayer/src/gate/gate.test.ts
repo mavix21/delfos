@@ -80,7 +80,25 @@ const refusals = [
   },
 ];
 
+const localhostGates = [
+  { name: "local development", acceptsLocalhost: true, answer: "Browser" },
+  { name: "a deployed Worker", acceptsLocalhost: false, answer: "Unavailable" },
+];
+
 describe("gating sponsorship requests", () => {
+  it.effect.each(localhostGates)(
+    "answers $answer for passkeys bound to localhost in $name",
+    ({ acceptsLocalhost, answer }) =>
+      Effect.gen(function* () {
+        const { introduce } = world.open(Onboarding.closed, acceptsLocalhost);
+
+        assert.strictEqual(
+          yield* introduce({ ...world.env(), RELYING_PARTY_ID: "localhost" }),
+          answer,
+        );
+      }),
+  );
+
   it.effect.each(refusals)(
     "refuses $name before any shared work",
     ({ ask, reason }) =>

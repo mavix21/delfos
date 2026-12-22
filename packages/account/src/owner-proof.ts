@@ -7,7 +7,7 @@ import {
 } from "smart-account-kit";
 
 import type { Passkey } from "./creation.ts";
-import type { AccountRelease } from "./release.ts";
+import { type AccountRelease, isRelyingPartyOrigin } from "./release.ts";
 
 const AUTHENTICATOR_DATA_BYTES = 37;
 const SIGNATURE_BYTES = 64;
@@ -108,7 +108,7 @@ function isClientData(
     Option.exists(
       (client) =>
         client.challenge === challenge &&
-        client.origin === `https://${release.relyingPartyId}`,
+        isRelyingPartyOrigin(release, client.origin),
     ),
   );
 }

@@ -17,7 +17,14 @@ import { connectTrader } from "../signing.ts";
 import { type Assertion, softwarePasskey } from "../software-passkey.ts";
 import type { SubmissionRequest } from "../sponsored-operation.ts";
 import { Submission } from "../submission.ts";
-import { RP_ID, i128, market, release, testTrader } from "./trades.ts";
+import {
+  RP_ID,
+  RP_ORIGIN,
+  i128,
+  market,
+  release,
+  testTrader,
+} from "./trades.ts";
 
 const passkey = softwarePasskey(RP_ID);
 
@@ -126,7 +133,12 @@ export const trade = (action: "buy" | "sell") => {
 };
 
 export const ownerSigned = (altered?: (honest: Assertion) => Assertion) =>
-  connectTrader(release, evidence, passkey.passkeys(undefined, altered)).pipe(
+  connectTrader(
+    release,
+    evidence,
+    RP_ORIGIN,
+    passkey.passkeys(undefined, altered),
+  ).pipe(
     Effect.flatMap(({ prepare }) =>
       prepare({
         market,

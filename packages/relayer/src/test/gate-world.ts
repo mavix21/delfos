@@ -103,8 +103,12 @@ export function gateWorld() {
     RELYING_PARTY_ID: RP_ID,
   });
 
-  const open = (onboarding = admitted) => {
-    const gate = new SponsorshipGate({ ledger: Ledger.testnet, onboarding });
+  const open = (onboarding = admitted, acceptsLocalhost = false) => {
+    const gate = new SponsorshipGate({
+      ledger: Ledger.testnet,
+      onboarding,
+      acceptsLocalhost,
+    });
 
     const exchange = Effect.fn("exchange")(function* (
       request: Request,
@@ -198,7 +202,13 @@ export function gateWorld() {
       };
     });
 
-    return { visit, report: gate.report(env()) };
+    const introduce = (workerEnv: WorkerEnv) =>
+      exchange(
+        new Request(`${ORIGIN}/api/sponsorship/browser`),
+        workerEnv,
+      ).pipe(Effect.map(({ answer }) => answer._tag));
+
+    return { visit, introduce, report: gate.report(env()) };
   };
 
   const shared = Layer.suspend(() =>
