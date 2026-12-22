@@ -1,3 +1,4 @@
+import { LOCAL_RELYING_PARTY } from "@delfos/account/release";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Console, Effect, Redacted, Schema } from "effect";
 
@@ -98,6 +99,7 @@ const provisionAccounts = Effect.gen(function* () {
       ["SPONSOR_SECRET", sponsor.secret()],
       ["TREASURY_SECRET", treasury.secret()],
       ["ENVELOPE_KEY", yield* envelopeKey(present)],
+      ["RELYING_PARTY_ID", LOCAL_RELYING_PARTY],
     ]),
   );
 

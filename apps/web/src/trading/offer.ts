@@ -1,7 +1,7 @@
 import type { CreationEvidence } from "@delfos/account/creation";
 import { TradeRejected, type TradeFault } from "@delfos/account/errors";
 import { Ledger } from "@delfos/account/ledger";
-import { AccountRelease } from "@delfos/account/release";
+import { AccountRelease, isRelyingPartyOrigin } from "@delfos/account/release";
 import { holdings, reader } from "@delfos/account/round";
 import {
   offerTrade,
@@ -59,7 +59,7 @@ const verify = Effect.fn("verify")(function* (
 
   if (
     window.top !== window ||
-    window.location.origin !== `https://${owner.release.relyingPartyId}`
+    !isRelyingPartyOrigin(owner.release, window.location.origin)
   ) {
     return yield* new TradeRejected({ reason: "connection" });
   }
@@ -107,7 +107,12 @@ const prepare = Effect.fn("prepare")(function* (
     () => import("@delfos/account/signing"),
   );
 
-  const trader = yield* connectTrader(owner.release, owner.evidence);
+  const trader = yield* connectTrader(
+    owner.release,
+    owner.evidence,
+    window.location.origin,
+  );
+
   const submitted = yield* Schema.encodeEffect(TradeOrder)(order);
   const { intent, fee, cutoff, confirm } = yield* trader.prepare(submitted);
 

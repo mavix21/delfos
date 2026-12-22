@@ -1,5 +1,6 @@
 import {
   ACCOUNT_WASM_HASH,
+  LOCAL_RELYING_PARTY,
   WEBAUTHN_VERIFIER,
   WEBAUTHN_VERIFIER_WASM_HASH,
 } from "@delfos/account/release";
@@ -42,7 +43,7 @@ const addressOf = (secret: string) =>
   });
 
 export const readSettings = Effect.fn("readSettings")(
-  function* (env: WorkerEnv) {
+  function* (env: WorkerEnv, acceptsLocalhost: boolean) {
     const variables = yield* Schema.decodeUnknownEffect(Variables)(env);
 
     const submission: typeof SubmissionConfig.Encoded = {
@@ -62,6 +63,10 @@ export const readSettings = Effect.fn("readSettings")(
 
     const { release } =
       yield* Schema.decodeEffect(SubmissionConfig)(submission);
+
+    if (release.relyingPartyId === LOCAL_RELYING_PARTY && !acceptsLocalhost) {
+      return yield* new GateClosed();
+    }
 
     return {
       submission,

@@ -36,6 +36,8 @@ export const FACTORY =
 
 export const RP_ID = "sign.delfos.example";
 
+export const RP_ORIGIN = `https://${RP_ID}`;
+
 export const NOW = 1_800_000_000n;
 
 const SEQUENCE = 1_000;

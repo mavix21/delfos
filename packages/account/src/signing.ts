@@ -15,7 +15,11 @@ import {
 } from "./creation.ts";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger, RPC_URL } from "./ledger.ts";
-import { type AccountRelease, verifyRelease } from "./release.ts";
+import {
+  type AccountRelease,
+  isRelyingPartyOrigin,
+  verifyRelease,
+} from "./release.ts";
 import {
   contextRuleIds,
   isUnsignedOwnerTrade,
@@ -31,8 +35,13 @@ export type Passkeys = NonNullable<SmartAccountConfig["webAuthn"]>;
 export const connectTrader = Effect.fn("connectTrader")(function* (
   release: AccountRelease,
   evidence: CreationEvidence,
+  origin: string,
   passkeys?: Passkeys,
 ) {
+  if (!isRelyingPartyOrigin(release, origin)) {
+    return yield* new TradeRejected({ reason: "connection" });
+  }
+
   const claim = yield* Schema.encodeEffect(CreationClaim)(evidence);
   const owner = yield* verifyCreation(release, claim);
 
@@ -40,7 +49,14 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
     return yield* new TradeRejected({ reason: "connection" });
   }
 
-  const kit = yield* connectKit(release, owner, claim.credentialId, passkeys);
+  const kit = yield* connectKit(
+    release,
+    origin,
+    owner,
+    claim.credentialId,
+    passkeys,
+  );
+
   const ledger = yield* Ledger;
   const latestOffer = yield* Ref.make(0);
 
@@ -128,6 +144,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
 
 const connectKit = Effect.fn("connectKit")(function* (
   release: AccountRelease,
+  origin: string,
   owner: CreationEvidence,
   credentialId: string,
   passkeys: Passkeys | undefined,
@@ -161,7 +178,7 @@ const connectKit = Effect.fn("connectKit")(function* (
         accountWasmHash: release.accountWasmHash,
         webauthnVerifierAddress: release.verifier.address,
         rpId: release.relyingPartyId,
-        allowedOrigins: [`https://${release.relyingPartyId}`],
+        allowedOrigins: [origin],
         indexerUrl: false,
         storage,
       };

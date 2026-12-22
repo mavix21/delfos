@@ -61,7 +61,7 @@ bun run check
 bun run dev
 ```
 
-`bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. The sponsorship routes also need `RELYING_PARTY_ID`, the domain passkeys are bound to; set it only for a domain Delfos alone controls.
+`bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. Setup binds local passkeys to `localhost` through `RELYING_PARTY_ID`, so open the app at `http://localhost`, not `127.0.0.1`. Only `bun run dev` accepts `localhost`; a deployed Worker needs `RELYING_PARTY_ID` set to a domain Delfos alone controls.
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 

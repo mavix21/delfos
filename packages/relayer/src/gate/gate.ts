@@ -74,6 +74,7 @@ interface VerifiedTrade {
 export interface GateServices {
   readonly ledger: Layer.Layer<Ledger>;
   readonly onboarding: Layer.Layer<Onboarding, never, SqlClient>;
+  readonly acceptsLocalhost: boolean;
 }
 
 export class SponsorshipGate {
@@ -313,7 +314,10 @@ export class SponsorshipGate {
   readonly #settingsOf = Effect.fn("settingsOf")(
     { self: this },
     function* (env: WorkerEnv) {
-      this.#settings ??= yield* readSettings(env).pipe(
+      this.#settings ??= yield* readSettings(
+        env,
+        this.#services.acceptsLocalhost,
+      ).pipe(
         Effect.tapError(({ message }) => Effect.logError(message)),
         Effect.option,
       );
