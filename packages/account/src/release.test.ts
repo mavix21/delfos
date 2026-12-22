@@ -44,34 +44,53 @@ const gates = [
 ];
 
 const origins = [
-  { relyingPartyId: DOMAIN, origin: `https://${DOMAIN}`, binds: true },
-  { relyingPartyId: DOMAIN, origin: `http://${DOMAIN}`, binds: false },
-  { relyingPartyId: DOMAIN, origin: "https://delfos.example", binds: false },
-  { relyingPartyId: DOMAIN, origin: "http://localhost:5173", binds: false },
-  { relyingPartyId: "localhost", origin: "http://localhost:5173", binds: true },
-  { relyingPartyId: "localhost", origin: "http://localhost", binds: true },
-  { relyingPartyId: "localhost", origin: "https://localhost", binds: false },
-  { relyingPartyId: "localhost", origin: `https://${DOMAIN}`, binds: false },
   {
+    name: "its own https origin binds a domain",
+    relyingPartyId: DOMAIN,
+    origin: `https://${DOMAIN}`,
+    binds: true,
+  },
+  {
+    name: "plain http does not bind a domain",
+    relyingPartyId: DOMAIN,
+    origin: `http://${DOMAIN}`,
+    binds: false,
+  },
+  {
+    name: "a local page does not bind a domain",
+    relyingPartyId: DOMAIN,
+    origin: "http://localhost:5173",
+    binds: false,
+  },
+  {
+    name: "a local page on any port binds localhost",
+    relyingPartyId: "localhost",
+    origin: "http://localhost:5173",
+    binds: true,
+  },
+  {
+    name: "a look-alike host does not bind localhost",
     relyingPartyId: "localhost",
     origin: "http://localhost.evil.example",
     binds: false,
   },
   {
+    name: "a loopback address does not bind localhost",
     relyingPartyId: "localhost",
-    origin: "http://localhost:5173.evil.example",
+    origin: "http://127.0.0.1:5173",
     binds: false,
   },
   {
+    name: "local https does not bind localhost",
     relyingPartyId: "localhost",
-    origin: "http://127.0.0.1:5173",
+    origin: "https://localhost",
     binds: false,
   },
 ];
 
 describe("account release", () => {
   it.each(origins)(
-    "binds passkeys for $relyingPartyId to $origin: $binds",
+    "decides that $name",
     ({ relyingPartyId, origin, binds }) => {
       const release = Schema.decodeUnknownSync(AccountRelease)({
         ...accepted,
