@@ -116,7 +116,58 @@ const sharedCapacity = Effect.gen(function* () {
   `;
 });
 
+const onboarding = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+
+  yield* sql`
+    create table registration_challenge (
+      id uuid primary key,
+      browser text not null,
+      origin text not null,
+      sponsor text not null,
+      expires_at timestamptz not null,
+      challenge text,
+      user_handle bytea,
+      attempts integer not null default 0
+    )
+  `;
+
+  yield* sql`create index registration_expiry on registration_challenge (expires_at)`;
+
+  yield* sql`
+    create table passkey_owner (
+      registration_id uuid primary key,
+      browser text not null,
+      rp text not null,
+      network text not null,
+      sponsor text not null,
+      account text not null,
+      user_handle bytea not null,
+      credential_id bytea not null,
+      public_key bytea not null,
+      transaction_hash text,
+      ledger integer,
+      account_wasm_hash text,
+      constructor_args_hash text,
+      unique (rp, credential_id),
+      unique (rp, user_handle),
+      unique (network, account)
+    )
+  `;
+
+  yield* sql`
+    create table funding_job (
+      network text not null,
+      account text not null,
+      request_id uuid not null unique,
+      primary key (network, account),
+      foreign key (network, account) references passkey_owner (network, account)
+    )
+  `;
+});
+
 export const migrations = {
   "0001_submission_journal": submissionJournal,
   "0002_shared_capacity": sharedCapacity,
+  "0003_onboarding": onboarding,
 };

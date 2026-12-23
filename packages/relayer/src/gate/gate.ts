@@ -1,17 +1,17 @@
 import type { Ledger } from "@delfos/account/ledger";
-import { ContractId } from "@delfos/account/release";
+import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
 import { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { Submission } from "@delfos/account/submission";
 import { TradeIntent, TradeOrder } from "@delfos/account/trade";
 import { Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
-import { SponsorshipAnswer } from "../answer.ts";
+import { SponsorshipAnswer, RegistrationRequest } from "../answer.ts";
 import { answerFailure, busy, unavailable } from "../answering.ts";
 import { databaseLayer } from "../database.ts";
 import { RequestRejected } from "../errors.ts";
 import { Journal } from "../journal.ts";
-import type { Onboarding } from "../onboarding.ts";
+import { Onboarding } from "../onboarding.ts";
 import { openQuote } from "../quote-record.ts";
 import { Relayer, RequestId, type SponsorshipRequest } from "../relayer.ts";
 import { RequestSeal } from "../request-seal.ts";
@@ -30,6 +30,7 @@ import {
   recognizeBrowser,
   standingCookie,
 } from "./browser.ts";
+import { register } from "./registration.ts";
 import { type GateReply, respond } from "./respond.ts";
 import { type GateSettings, readSettings, type WorkerEnv } from "./settings.ts";
 import { SourceTraffic, sourceOf } from "./source-traffic.ts";
@@ -45,9 +46,14 @@ const QUOTE_LIMIT = "12 seconds";
 
 const TRADE_LIMIT = "45 seconds";
 
-const ROUTE_METHODS = { browser: "GET", quote: "POST", trade: "POST" } as const;
+const ROUTE_METHODS = {
+  browser: "GET",
+  quote: "POST",
+  trade: "POST",
+  registration: "POST",
+} as const;
 
-const Route = Schema.Literals(["browser", "quote", "trade"]);
+const Route = Schema.Literals(["browser", "quote", "trade", "registration"]);
 
 const { Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
 
@@ -73,7 +79,7 @@ interface VerifiedTrade {
 
 export interface GateServices {
   readonly ledger: Layer.Layer<Ledger>;
-  readonly onboarding: Layer.Layer<Onboarding, never, SqlClient>;
+  readonly onboarding?: Layer.Layer<Onboarding, never, SqlClient>;
   readonly acceptsLocalhost: boolean;
 }
 
@@ -81,6 +87,7 @@ export class SponsorshipGate {
   readonly #services: GateServices;
   readonly #traffic = new SourceTraffic();
   readonly #tally = new Tally();
+  readonly #registrations = Semaphore.makeUnsafe(8);
   readonly #quotes = Semaphore.makeUnsafe(CONCURRENT_QUOTES);
   readonly #trades = Semaphore.makeUnsafe(CONCURRENT_TRADES);
   readonly #submitting = new Set<string>();
@@ -152,6 +159,15 @@ export class SponsorshipGate {
 
       if (Option.isNone(settings)) return { answer: Unavailable.make({}) };
 
+      if (
+        !isRelyingPartyOrigin(
+          settings.value.release,
+          new URL(request.url).origin,
+        )
+      ) {
+        return { answer: Rejected.make({ reason: "origin" }) };
+      }
+
       return yield* (
         route.value === "browser"
           ? introduceBrowser(request)
@@ -172,11 +188,34 @@ export class SponsorshipGate {
   readonly #answerPost = Effect.fn("answerPost")(
     { self: this },
     function* (
-      route: "quote" | "trade",
+      route: "quote" | "trade" | "registration",
       request: Request,
       settings: GateSettings,
     ) {
       const browser = yield* recognizeBrowser(request);
+
+      if (route === "registration") {
+        const source = "registration " + sourceOf(request);
+
+        const work = verifyCaller(request, browser).pipe(
+          Effect.flatMap(({ id }) => this.#register(request, settings, id)),
+          Effect.catch(answerFailure),
+          this.#registrations.withPermitsIfAvailable(1),
+          this.#unlessThrottled("registrations", busy),
+        );
+
+        const answer = yield* this.#traffic
+          .within(source, work)
+          .pipe(
+            this.#unlessThrottled("source", busy),
+            answerWithin(TRADE_LIMIT, unavailable("RegistrationTimeout")),
+          );
+
+        if (SponsorshipAnswer.guards.Rejected(answer))
+          yield* this.#traffic.reject(source);
+
+        return { answer };
+      }
 
       const source = Option.match(
         Option.filter(browser, ({ inStanding }) => inStanding),
@@ -221,6 +260,33 @@ export class SponsorshipGate {
             cookie: yield* standingCookie(browser.value),
           }),
       } satisfies GateReply;
+    },
+  );
+
+  readonly #register = Effect.fn("answerRegistration")(
+    { self: this },
+    function* (request: Request, settings: GateSettings, browserId: string) {
+      const body = yield* readBody(request, RegistrationRequest);
+      const database = databaseLayer(settings.databaseUrl);
+
+      return yield* register(
+        body,
+        settings,
+        new URL(request.url).origin,
+        browserId,
+      ).pipe(
+        Effect.provide([
+          this.#sponsorship(settings, database),
+          this.#services.ledger,
+          database,
+        ]),
+        Effect.catchTags({
+          SqlError: ({ _tag }) => unavailable(_tag),
+          NotAdmitted: ({ _tag }) => unavailable(_tag),
+          GateClosed: ({ _tag }) => unavailable(_tag),
+          RelayerMisconfigured: ({ _tag }) => unavailable(_tag),
+        }),
+      );
     },
   );
 
@@ -283,17 +349,20 @@ export class SponsorshipGate {
     );
   }
 
-  #sponsorship(settings: GateSettings) {
+  #sponsorship(
+    settings: GateSettings,
+    database = databaseLayer(settings.databaseUrl),
+  ) {
     const { ledger, onboarding } = this.#services;
 
     return Sponsorship.layer(settings.release).pipe(
       Layer.provide([
         Relayer.layer(settings),
         SponsorQueue.layer,
-        onboarding,
+        onboarding ?? Onboarding.layer(settings.release),
         Submission.layer(settings.submission),
       ]),
-      Layer.provide([ledger, databaseLayer(settings.databaseUrl)]),
+      Layer.provide([ledger, database]),
     );
   }
 
@@ -361,6 +430,8 @@ const verifyCaller = Effect.fn("verifyCaller")(function* (
   if (media.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return yield* new RequestRejected({ reason: "media" });
   }
+
+  return browser.value;
 });
 
 const verifyTrade = Effect.fn("verifyTrade")(function* (request: Request) {

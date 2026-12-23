@@ -1,7 +1,28 @@
+import { Registration } from "@delfos/account/registration";
+import { AccountRelease, ContractId } from "@delfos/account/release";
 import { TradeIntent } from "@delfos/account/trade";
 import { Schema } from "effect";
 
+const RegistrationId = Schema.String.check(Schema.isUUID());
+
+export const RegistrationRequest = Schema.Union([
+  Schema.TaggedStruct("Begin", {}),
+  Schema.TaggedStruct("Admit", {
+    registrationId: RegistrationId,
+    token: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
+  }),
+  Schema.TaggedStruct("Register", {
+    registrationId: RegistrationId,
+    ...Registration.fields,
+  }),
+  Schema.TaggedStruct("Resume", {
+    registrationId: RegistrationId,
+    account: ContractId,
+  }),
+]).pipe(Schema.toTaggedUnion("_tag"));
+
 export const Rejection = Schema.Literals([
+  "registration",
   "route",
   "method",
   "origin",
@@ -21,6 +42,14 @@ export const Rejection = Schema.Literals([
 export type Rejection = typeof Rejection.Type;
 
 export const SponsorshipAnswer = Schema.Union([
+  Schema.TaggedStruct("Verification", { url: Schema.String }),
+  Schema.TaggedStruct("Challenge", {
+    registrationId: Schema.String,
+    challenge: Schema.String,
+    userHandle: Schema.String,
+    release: AccountRelease,
+  }),
+  Schema.TaggedStruct("Created", { account: ContractId }),
   Schema.TaggedStruct("Browser", { csrfToken: Schema.String }),
   Schema.TaggedStruct("Quoted", {
     record: Schema.String,

@@ -47,7 +47,7 @@ The `Market` contract in `contracts/market` holds complete sets, the FPMM pool w
 
 The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
 
-The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Account creations and treasury payments have no route; other server code requests them by registration or account. Nothing is sponsored until onboarding supplies verified records, so every quote currently answers unavailable.
+The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes and queues one funding job. Treasury payments have no public route.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
@@ -62,6 +62,10 @@ bun run dev
 ```
 
 `bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. Setup binds local passkeys to `localhost` through `RELYING_PARTY_ID`, so open the app at `http://localhost`, not `127.0.0.1`. Only `bun run dev` accepts `localhost`; a deployed Worker needs `RELYING_PARTY_ID` set to a domain Delfos alone controls.
+
+On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation. The browser remembers the confirmed address in IndexedDB. Test money stays pending until the funding worker is available.
+
+For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root.
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 

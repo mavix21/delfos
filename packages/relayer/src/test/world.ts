@@ -98,7 +98,7 @@ export function relayerWorld() {
     await Effect.runPromise(
       query(
         (sql) =>
-          sql`truncate payer_claim, fee_budget, sponsored_request, sponsored_envelope, capability_pause, sponsor_queue`,
+          sql`truncate payer_claim, fee_budget, sponsored_request, sponsored_envelope, capability_pause, sponsor_queue, registration_challenge, passkey_owner, funding_job`,
       ),
     );
   });

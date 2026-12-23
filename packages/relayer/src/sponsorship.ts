@@ -188,10 +188,9 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               }),
             });
           },
-          Effect.catchTags({
-            TradeRejected: () => Effect.succeed(Refused.make({})),
-            OnboardingClosed: () => Effect.succeed(Unavailable.make({})),
-          }),
+          Effect.catchTag("TradeRejected", () =>
+            Effect.succeed(Refused.make({})),
+          ),
         ),
 
         trade: (request: SponsorshipRequest, expiresAt: bigint) =>

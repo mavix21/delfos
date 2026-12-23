@@ -5,9 +5,26 @@ import { CurrencyField } from "@delfos/ui/components/fields";
 import { InlineTabs } from "@delfos/ui/components/tabs";
 import { Segments } from "@delfos/ui/components/segments";
 import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Schema, Option } from "effect";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { m } from "../paraglide/messages.js";
 import type { Failure, Offer, Session } from "./offer";
+
+const Onboarding = lazy(() => import("./onboarding"));
+
+const SavedPick = Schema.fromJsonString(
+  Schema.Struct({
+    outcome: Schema.Literals(["Yes", "No"]),
+    input: Schema.String,
+  }),
+);
 
 const messages = {
   LedgerUnavailable: m.network_error,
@@ -190,6 +207,18 @@ export function TradePanel({
       current = false;
     };
   }, [market, retry]);
+
+  useEffect(() => {
+    const pick = Option.liftThrowable(() =>
+      sessionStorage.getItem("return-pick"),
+    )().pipe(Option.flatMap(Schema.decodeUnknownOption(SavedPick)));
+
+    if (Option.isSome(pick)) {
+      sessionStorage.removeItem("return-pick");
+      setOutcome(pick.value.outcome);
+      setInput(pick.value.input);
+    }
+  }, []);
 
   function edit() {
     setOffer(undefined);
@@ -471,6 +500,11 @@ export function TradePanel({
           <p role="alert">{messages[unavailable]()}</p>
         )}
       </InlineTabs>
+      {buy && !owner && (
+        <Suspense fallback={null}>
+          <Onboarding pick={JSON.stringify({ outcome, input: value })} />
+        </Suspense>
+      )}
     </TradeCard>
   );
 }

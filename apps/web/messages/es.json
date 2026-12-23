@@ -115,5 +115,16 @@
   "reading_cash": "Consultando tu dinero…",
   "sell_position": "Vender",
   "buy_for": "Comprar {outcome} por {amount}",
-  "sell_for": "Vender por {amount}"
+  "sell_for": "Vender por {amount}",
+  "try_test_money": "Probar con dinero de prueba",
+  "test_disclaimer": "El dinero de prueba no tiene valor real.",
+  "passkey_info": "El dinero de prueba no tiene valor real. La clave pública y el identificador de tu llave de acceso serán públicos. Tu huella, rostro o PIN se quedan en tu dispositivo.",
+  "passkey_access": "Usar tu llave en otros dispositivos depende de tu proveedor. Si pierdes un dispositivo, bloquéalo con tu proveedor. Quien lo desbloquee podrá aprobar compras. Si pierdes todas las copias, no podremos recuperar tu acceso.",
+  "save_passkey": "Guardar llave de acceso",
+  "setup_cancel": "Cancelar",
+  "setup_pending": "Preparando tu cuenta…",
+  "account_saved": "Cuenta guardada en este dispositivo. Tu dinero de prueba está pendiente.",
+  "setup_retry": "Aún no pudimos confirmar tu cuenta. Vuelve a consultar con la misma llave.",
+  "check_setup": "Consultar cuenta",
+  "other_provider": "Esa llave no funcionó. Prueba con otro proveedor de llaves de acceso."
 }

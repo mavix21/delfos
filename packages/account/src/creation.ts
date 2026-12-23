@@ -75,6 +75,29 @@ const OriginalRule = Schema.Struct({
   policy_ids: Schema.Tuple([]),
 });
 
+export function accountForCredential(
+  release: AccountRelease,
+  credentialId: Uint8Array,
+) {
+  return accountAddress(release, hash(credentialId));
+}
+
+function accountAddress(release: AccountRelease, salt: Uint8Array) {
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(new TextEncoder().encode(Networks.TESTNET)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({
+          address: Address.fromString(release.sponsor).toScAddress(),
+          salt,
+        }),
+      ),
+    }),
+  );
+
+  return ContractId.make(StrKey.encodeContract(hash(preimage.toXdr())));
+}
+
 export function deriveAccount(release: AccountRelease, passkey: Passkey) {
   const salt = hash(passkey.credentialId);
 
@@ -89,20 +112,8 @@ export function deriveAccount(release: AccountRelease, passkey: Passkey) {
     xdr.ScVal.scvMap([]),
   ];
 
-  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-    new xdr.HashIdPreimageContractId({
-      networkId: hash(new TextEncoder().encode(Networks.TESTNET)),
-      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({
-          address: Address.fromString(release.sponsor).toScAddress(),
-          salt,
-        }),
-      ),
-    }),
-  );
-
   return {
-    account: ContractId.make(StrKey.encodeContract(hash(preimage.toXdr()))),
+    account: accountAddress(release, salt),
     salt,
     signer,
     constructorArgs,

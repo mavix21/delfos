@@ -115,5 +115,16 @@
   "reading_cash": "Checking your Cash…",
   "sell_position": "Cash out",
   "buy_for": "Buy {outcome} for {amount}",
-  "sell_for": "Cash out for {amount}"
+  "sell_for": "Cash out for {amount}",
+  "try_test_money": "Try with test money",
+  "test_disclaimer": "Test money has no real value.",
+  "passkey_info": "Test money has no real value. Your passkey’s public key and ID will be public. Your fingerprint, face or PIN stays on your device.",
+  "passkey_access": "Your passkey provider controls access on other devices. If you lose a device, secure it with your provider. Someone who unlocks it can still approve purchases. If you lose every copy, we can’t restore access.",
+  "save_passkey": "Save a passkey",
+  "setup_cancel": "Cancel",
+  "setup_pending": "Setting up your account…",
+  "account_saved": "Account saved on this device. Your test money is pending.",
+  "setup_retry": "We couldn’t confirm your account yet. Check again with the same passkey.",
+  "check_setup": "Check account",
+  "other_provider": "That passkey didn’t work. Try a different passkey provider."
 }
