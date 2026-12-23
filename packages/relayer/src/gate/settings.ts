@@ -6,16 +6,23 @@ import {
 } from "@delfos/account/release";
 import { SubmissionConfig } from "@delfos/account/sponsored-operation";
 import { Keypair } from "@stellar/stellar-sdk";
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, type Option, Redacted, Schema } from "effect";
 
 import { EnvelopeKey } from "../envelope-vault.ts";
 import { GateClosed } from "../errors.ts";
 import { DAILY_FEE_CEILING } from "../journal.ts";
 import type { RelayerConfig } from "../relayer.ts";
 
+import { turnstile, type Turnstile } from "./turnstile.ts";
+
+export { challengePage, turnstile } from "./turnstile.ts";
+
 const INCLUSION_FEE = "10000";
 
 export interface WorkerEnv {
+  readonly TURNSTILE_HOST?: string;
+  readonly TURNSTILE_SITE_KEY?: string;
+  readonly TURNSTILE_SECRET?: string;
   readonly DATABASE_URL?: string;
   readonly SPONSOR_SECRET?: string;
   readonly TREASURY_SECRET?: string;
@@ -32,6 +39,7 @@ const Variables = Schema.Struct({
 });
 
 export interface GateSettings extends RelayerConfig {
+  readonly widget: Option.Option<Turnstile>;
   readonly databaseUrl: Redacted.Redacted;
   readonly release: SubmissionConfig["release"];
 }
@@ -69,6 +77,7 @@ export const readSettings = Effect.fn("readSettings")(
     }
 
     return {
+      widget: turnstile(env),
       submission,
       release,
       keys: {

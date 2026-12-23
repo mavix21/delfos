@@ -3,7 +3,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 
 import { SponsorshipAnswer } from "../answer.ts";
-import { Onboarding } from "../onboarding.ts";
 import {
   gateWorld,
   type SignedTrade,
@@ -90,7 +89,7 @@ describe("gating sponsorship requests", () => {
     "answers $answer for passkeys bound to localhost in $name",
     ({ acceptsLocalhost, answer }) =>
       Effect.gen(function* () {
-        const { introduce } = world.open(Onboarding.closed, acceptsLocalhost);
+        const { introduce } = world.open({ acceptsLocalhost });
 
         assert.strictEqual(
           yield* introduce({ ...world.env(), RELYING_PARTY_ID: "localhost" }),
@@ -185,31 +184,14 @@ describe("gating sponsorship requests", () => {
     }),
   );
 
-  it.effect(
-    "sponsors nobody, at no shared cost, until onboarding has records",
-    () =>
-      Effect.gen(function* () {
-        yield* world.startClock;
-        const { visit, report } = world.open(Onboarding.closed);
-        const visitor = yield* visit({ env: withoutDatabase() });
+  it.effect("withholds quotes when registration records are unavailable", () =>
+    Effect.gen(function* () {
+      const visitor = yield* world
+        .open({ fixture: false })
+        .visit({ env: withoutDatabase() });
 
-        const { value: quoted, logs } = yield* logsDuring(
-          Effect.gen(function* () {
-            const answer = yield* visitor.quote();
-            const reporting = yield* Effect.forkChild(report);
-
-            yield* world.passAfterAsleep(1, 10);
-            yield* Fiber.join(reporting);
-
-            return answer;
-          }),
-        );
-
-        assert.deepStrictEqual(quoted, Unavailable.make({}));
-        assert.deepStrictEqual(logs, [
-          { answers: { Browser: 1, Unavailable: 1 } },
-        ]);
-      }),
+      assert.deepStrictEqual(yield* visitor.quote(), Unavailable.make({}));
+    }),
   );
 
   it.effect("reports its health without naming anyone", () =>

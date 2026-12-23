@@ -38,7 +38,7 @@ import { SponsorQueue } from "../sponsor-queue.ts";
 import { Sponsorship } from "../sponsorship.ts";
 import { relayerWorld, settings } from "./world.ts";
 
-const ORIGIN = "https://delfos.example";
+const LOCAL_ORIGIN = "http://localhost:5173";
 
 export const REGISTRATION = "8d5c1a52-3f3e-4c0e-9f43-0b8f7f3f1f10";
 
@@ -103,10 +103,12 @@ export function gateWorld() {
     RELYING_PARTY_ID: RP_ID,
   });
 
-  const open = (onboarding = admitted, acceptsLocalhost = false) => {
+  const open = ({ fixture = true, acceptsLocalhost = false } = {}) => {
+    const origin = acceptsLocalhost ? LOCAL_ORIGIN : "https://" + RP_ID;
+
     const gate = new SponsorshipGate({
       ledger: Ledger.testnet,
-      onboarding,
+      ...(fixture && { onboarding: admitted }),
       acceptsLocalhost,
     });
 
@@ -125,7 +127,7 @@ export function gateWorld() {
       env: visited = env(),
     }: Visit = {}) {
       const entry = yield* exchange(
-        new Request(`${ORIGIN}/api/sponsorship/browser`, {
+        new Request(`${origin}/api/sponsorship/browser`, {
           headers: { "CF-Connecting-IP": ip },
         }),
         visited,
@@ -138,7 +140,7 @@ export function gateWorld() {
       let cookie = cookieOf(entry.response) ?? "";
 
       const post = Effect.fn("post")(function* (
-        route: "quote" | "trade",
+        route: "quote" | "trade" | "registration",
         body: BodyInit,
         { headers = {}, env: workerEnv = visited }: Visit = {},
       ) {
@@ -151,13 +153,13 @@ export function gateWorld() {
             "Content-Type": "application/json",
             "X-CSRF-Token": csrfToken,
             Cookie: cookie,
-            Origin: ORIGIN,
+            Origin: origin,
             ...headers,
           },
         };
 
         const { response, answer } = yield* exchange(
-          new Request(`${ORIGIN}/api/sponsorship/${route}`, init),
+          new Request(`${origin}/api/sponsorship/${route}`, init),
           workerEnv,
         );
 
@@ -204,7 +206,7 @@ export function gateWorld() {
 
     const introduce = (workerEnv: WorkerEnv) =>
       exchange(
-        new Request(`${ORIGIN}/api/sponsorship/browser`),
+        new Request(`${LOCAL_ORIGIN}/api/sponsorship/browser`),
         workerEnv,
       ).pipe(Effect.map(({ answer }) => answer._tag));
 

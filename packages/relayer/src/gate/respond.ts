@@ -4,6 +4,7 @@ import { type Rejection, SponsorshipAnswer } from "../answer.ts";
 import { RETRY_SECONDS } from "../relayer.ts";
 
 const REJECTION_STATUS = {
+  registration: 403,
   route: 404,
   method: 405,
   origin: 403,
@@ -21,6 +22,9 @@ const REJECTION_STATUS = {
 } satisfies Record<Rejection, number>;
 
 const statusOf = SponsorshipAnswer.match({
+  Verification: () => 200,
+  Challenge: () => 200,
+  Created: () => 200,
   Browser: () => 200,
   Quoted: () => 200,
   Settled: () => 200,

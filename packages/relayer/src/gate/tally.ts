@@ -1,6 +1,6 @@
 import type { SponsorshipAnswer } from "../answer.ts";
 
-export type Pool = "source" | "quotes" | "trades";
+export type Pool = "source" | "quotes" | "trades" | "registrations";
 
 export class Tally {
   #counts = new Map<string, number>();

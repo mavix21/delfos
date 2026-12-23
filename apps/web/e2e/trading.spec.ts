@@ -1,4 +1,12 @@
-import { browserTrader, NOW, RP_ID } from "@delfos/account/test/trades";
+import { verifyRegistration } from "@delfos/account/registration";
+import { RegistrationRequest, SponsorshipAnswer } from "@delfos/relayer/answer";
+import { Option, Schema } from "effect";
+import {
+  browserTrader,
+  NOW,
+  RP_ID,
+  release,
+} from "@delfos/account/test/trades";
 import { expect, test, type Page } from "@playwright/test";
 import { toCrossJSON } from "seroval";
 
@@ -106,7 +114,7 @@ async function openRound(page: Page, guest = false) {
     assertions,
   });
 
-  return { attempts, saleAmount };
+  return { attempts, saleAmount, device };
 }
 
 test("cancellation preserves the order and each fresh confirmation uses one passkey assertion", async ({
@@ -190,5 +198,77 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   await page.clock.setFixedTime(at(300));
   await page.getByRole("button", { name: "Find the next round" }).waitFor();
   await expect(refresh).toHaveCount(0);
+  expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
+});
+
+test("one resident passkey survives setup interruption without an assertion", async ({
+  page,
+}) => {
+  const { device, attempts } = await openRound(page, true);
+  const { Browser, Challenge, Pending, Created } = SponsorshipAnswer.cases;
+  const registrationId = crypto.randomUUID();
+
+  const opaque = () =>
+    Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+      "base64url",
+    );
+
+  const userHandle = opaque();
+  const challenge = opaque();
+  const credentials: Array<string> = [];
+  device.on("WebAuthn.credentialAdded", ({ credential }) => {
+    if (credential.isResidentCredential && credential.userHandle)
+      credentials.push(credential.userHandle);
+  });
+  const registered = Promise.withResolvers<string>();
+  await page.route(origin + "/api/sponsorship/browser", (route) =>
+    route.fulfill({ json: Browser.make({ csrfToken: opaque() }) }),
+  );
+  await page.route(origin + "/api/sponsorship/registration", async (route) => {
+    const request = Schema.decodeUnknownSync(RegistrationRequest)(
+      route.request().postDataJSON(),
+    );
+
+    if (RegistrationRequest.guards.Register(request)) {
+      expect(
+        Option.isSome(verifyRegistration(release, origin, challenge, request)),
+      ).toBe(true);
+      registered.resolve(request.account);
+
+      return route.fulfill({ json: Pending.make({}) });
+    }
+
+    if (RegistrationRequest.guards.Resume(request)) {
+      expect(request.account).toBe(await registered.promise);
+      expect(request.registrationId).toBe(registrationId);
+
+      return route.fulfill({
+        json: Created.make({ account: request.account }),
+      });
+    }
+
+    return route.fulfill({
+      json: Challenge.make({ release, registrationId, challenge, userHandle }),
+    });
+  });
+  await page.getByRole("button", { name: "Try with test money" }).click();
+  await page.getByRole("button", { name: "Save a passkey" }).click();
+  const account = await registered.promise;
+  await page.reload();
+
+  const remembered = async () => {
+    const state = await page.context().storageState({ indexedDB: true });
+
+    return state.origins.find((entry) => entry.origin === origin);
+  };
+
+  await expect.poll(remembered).toMatchObject({
+    indexedDB: [
+      { stores: [{ records: [{ key: "stellar-testnet", value: account }] }] },
+    ],
+  });
+  expect(credentials).toEqual([
+    Buffer.from(userHandle, "base64url").toString("base64"),
+  ]);
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });

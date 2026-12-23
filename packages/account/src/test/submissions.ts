@@ -1,5 +1,7 @@
+import { encode } from "cborg";
 import { assert } from "@effect/vitest";
 import {
+  hash,
   Address,
   Keypair,
   Networks,
@@ -196,3 +198,35 @@ export const read = (envelope: string) => {
 };
 
 export { authorized, derived };
+
+export function attestation({
+  flags = 0x45,
+  rp = RP_ID,
+  point = bytes(passkey.publicKey),
+} = {}) {
+  const credential = bytes(passkey.credentialId);
+
+  const key = encode(
+    new Map<number, number | Uint8Array>([
+      [1, 2],
+      [3, -7],
+      [-1, 1],
+      [-2, point.slice(1, 33)],
+      [-3, point.slice(33)],
+    ]),
+  );
+
+  const authData = Uint8Array.of(
+    ...hash(new TextEncoder().encode(rp)),
+    flags,
+    ...new Uint8Array(20),
+    0,
+    credential.length,
+    ...credential,
+    ...key,
+  );
+
+  return Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(
+    encode({ fmt: "none", attStmt: {}, authData }),
+  );
+}

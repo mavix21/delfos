@@ -63,15 +63,6 @@ export class TicketLapsed extends Schema.TaggedError<TicketLapsed>()(
   }
 }
 
-export class OnboardingClosed extends Schema.TaggedError<OnboardingClosed>()(
-  "OnboardingClosed",
-  {},
-) {
-  override get message() {
-    return "No onboarding records are available to admit anyone";
-  }
-}
-
 export class NotAdmitted extends Schema.TaggedError<NotAdmitted>()(
   "NotAdmitted",
   { record: Schema.Literals(["registration", "creation"]) },

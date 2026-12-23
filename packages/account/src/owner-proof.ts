@@ -62,7 +62,7 @@ export function isOwnerAssertion(
     Option.all({ digest, parts: assertionParts(assertion) }),
     ({ digest: { authDigest }, parts }) =>
       isClientData(release, parts.clientData, base64Url(authDigest)) &&
-      isAuthenticatorData(release, parts.authenticatorData) &&
+      isAuthenticatorData(release, parts.authenticatorData, "assertion") &&
       isOwnerSignature(owner, parts),
   );
 }
@@ -113,9 +113,10 @@ function isClientData(
   );
 }
 
-function isAuthenticatorData(
+export function isAuthenticatorData(
   release: AccountRelease,
   authenticatorData: Uint8Array,
+  ceremony: "assertion" | "registration",
 ) {
   const flags = authenticatorData[32] ?? 0;
   const rpIdHash = hash(new TextEncoder().encode(release.relyingPartyId));
@@ -126,7 +127,7 @@ function isAuthenticatorData(
     (flags & USER_PRESENT) !== 0 &&
     (flags & USER_VERIFIED) !== 0 &&
     ((flags & BACKED_UP) === 0 || (flags & BACKUP_ELIGIBLE) !== 0) &&
-    (flags & ATTESTED_CREDENTIAL) === 0
+    ((flags & ATTESTED_CREDENTIAL) !== 0) === (ceremony === "registration")
   );
 }
 
