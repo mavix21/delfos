@@ -204,8 +204,6 @@ export class Journal extends Context.Service<Journal>()(
         day: string,
         fee: bigint,
       ) {
-        yield* lockBudget;
-
         const { charged, reserved, paused } = yield* feeTotals(day);
 
         if (paused) return false;
@@ -223,17 +221,29 @@ export class Journal extends Context.Service<Journal>()(
           where network = ${network} and capability = ${capability}
         `.pipe(Effect.map((found) => found.length > 0));
 
-      const admitsCredit = (treasury: string, day: string) =>
-        sql`
+      const admitsCredit = Effect.fn("admitsCredit")(function* (
+        { capability, payer }: Claim,
+        day: string,
+      ) {
+        if (capability !== "funding") return true;
+
+        const admitted = yield* sql`
           select where (
             select count(*) from sponsored_envelope
             where network = ${network}
-              and payer = ${treasury}
+              and payer = ${payer}
               and purpose = 'Operation'
               and outcome = 'Succeeded'
               and (charged_on is null or charged_on = ${day}::date)
           ) < ${DAILY_CREDITS}
-        `.pipe(Effect.map((admitted) => admitted.length > 0));
+        `;
+
+        if (admitted.length > 0) return true;
+
+        yield* Effect.logWarning("The day's test credits are all paid");
+
+        return false;
+      });
 
       const isUsed = (payer: string, sequence: bigint) =>
         sql`
@@ -343,9 +353,14 @@ export class Journal extends Context.Service<Journal>()(
 
           return (
             charged + reserved + fee <= dailyLimit ||
-            (yield* sql.withTransaction(admitsFee(day, fee)))
+            (yield* sql.withTransaction(
+              Effect.andThen(lockBudget, admitsFee(day, fee)),
+            ))
           );
         }, available("the fee headroom")),
+
+        admitsCredit: (claim: Claim, day: string) =>
+          admitsCredit(claim, day).pipe(available("the credit count")),
 
         isPaused: (capability: Capability) =>
           isPaused(capability).pipe(available("the pause lookup")),
@@ -396,20 +411,16 @@ export class Journal extends Context.Service<Journal>()(
               return Reservation.Superseded();
             }
 
-            if (!(yield* admitsFee(day, envelope.fee))) {
-              return Reservation.Exhausted();
-            }
-
-            if (
-              claim.capability === "funding" &&
-              !(yield* admitsCredit(claim.payer, day))
-            ) {
-              yield* Effect.logWarning("The day's test credits are all paid");
-
-              return Reservation.Exhausted();
-            }
+            yield* lockBudget;
 
             if (yield* isPaused(claim.capability)) return Reservation.Paused();
+
+            if (
+              !(yield* admitsCredit(claim, day)) ||
+              !(yield* admitsFee(day, envelope.fee))
+            ) {
+              return Reservation.Exhausted();
+            }
 
             if (Option.isNone(yield* boundRequest(request))) {
               yield* sql`

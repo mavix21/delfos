@@ -26,7 +26,7 @@ const DAILY_COST_LIMIT = 600;
 
 const KEPT_LUMENS = 100;
 
-const Amount = Schema.FiniteFromString.check(Schema.isGreaterThan(0));
+const Amount = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0));
 
 const Hop = Schema.Union([
   Schema.Struct({ asset_type: Schema.Literal("native") }),
@@ -36,13 +36,6 @@ const Hop = Schema.Union([
 const Offer = Schema.Struct({
   source_amount: Amount,
   path: Schema.Array(Hop),
-});
-
-const Purchase = Schema.Struct({
-  type: Schema.Literal("path_payment_strict_receive"),
-  source_asset_type: Schema.Literal("native"),
-  from: Schema.String,
-  source_amount: Amount,
 });
 
 const REFUSALS = {
@@ -64,7 +57,9 @@ export class RestockRefused extends Schema.TaggedError<RestockRefused>()(
 export const ensureTestDollars = Effect.fn("ensureTestDollars")(function* (
   treasury: Keypair,
 ) {
-  if (holding(yield* openAccount(treasury), USDC) >= ONE_CREDIT) return false;
+  const account = yield* openAccount(treasury);
+
+  if ((yield* holding(account, USDC)) >= ONE_CREDIT) return false;
 
   yield* restock(treasury);
 
@@ -74,7 +69,9 @@ export const ensureTestDollars = Effect.fn("ensureTestDollars")(function* (
 export const restock = Effect.fn("restock")(function* (treasury: Keypair) {
   const account = yield* openAccount(treasury);
 
-  if (holding(account, Asset.native()) - LOT_COST_LIMIT < KEPT_LUMENS) {
+  const lumens = yield* holding(account, Asset.native());
+
+  if (lumens - LOT_COST_LIMIT < KEPT_LUMENS) {
     return yield* new RestockRefused({ reason: "reserve" });
   }
 
@@ -150,10 +147,12 @@ const spentToday = Effect.fn("spentToday")(function* (treasury: string) {
     );
 
     for (const payment of today) {
-      const purchase = Schema.decodeUnknownOption(Purchase)(payment);
-
-      if (Option.isSome(purchase) && purchase.value.from === treasury) {
-        spent += purchase.value.source_amount;
+      if (
+        payment.type === "path_payment_strict_receive" &&
+        payment.source_asset_type === "native" &&
+        payment.from === treasury
+      ) {
+        spent += yield* readAmount(payment.source_amount);
       }
     }
 
@@ -183,8 +182,13 @@ function holding({ balances }: Horizon.AccountResponse, asset: Asset) {
       : balance.asset_type === "native" && asset.isNative(),
   );
 
-  return Number(line?.balance ?? 0);
+  return line ? readAmount(line.balance) : Effect.succeed(0);
 }
+
+const readAmount = (amount: string) =>
+  Schema.decodeEffect(Amount)(amount).pipe(
+    Effect.mapError(() => unanswered("the treasury's amounts")),
+  );
 
 const unanswered = (request: string) =>
   new SetupFailed({
