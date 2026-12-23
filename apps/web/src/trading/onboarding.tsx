@@ -1,5 +1,6 @@
 import { Button } from "@delfos/ui/components/button";
-import { Fingerprint } from "lucide-react";
+import { Dialog } from "@delfos/ui/components/overlays";
+import { CircleHelp, Fingerprint } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { m } from "../paraglide/messages.js";
@@ -63,56 +64,74 @@ export default function Onboarding({ pick }: { pick: string }) {
 
   if (!setup) return null;
 
-  const ready = isChallenge(setup);
-  const retry = setup === "retry";
-
   async function proceed(work: Promise<Setup>) {
     setBusy(true);
     setSetup(await work.catch(setupFailure));
     setBusy(false);
   }
 
-  return (
-    <section className="grid gap-3 border-t border-hairline pt-5 text-caption text-secondary">
-      {ready ? (
-        <>
-          <p>{m.passkey_info()}</p>
-          <p>{m.passkey_access()}</p>
-          <div className="flex flex-wrap gap-2">
+  if (isChallenge(setup)) {
+    return (
+      <>
+        <Dialog
+          title={m.about_passkeys()}
+          closeLabel={m.close()}
+          trigger={
             <Button
-              tone="outline"
+              size="text"
+              tone="plain"
+              className="justify-self-start"
               disabled={busy}
-              onClick={() => setSetup("guest")}
             >
-              {m.setup_cancel()}
+              <CircleHelp size={16} />
+              {m.about_passkeys()}
             </Button>
-            <Button
-              className="grow"
-              disabled={busy}
-              onClick={() => void proceed(savePasskey(setup))}
-            >
-              <Fingerprint size={18} />
-              {busy ? m.setup_pending() : m.save_passkey()}
-            </Button>
+          }
+        >
+          <div className="grid gap-4 text-body">
+            <p>{m.passkey_info()}</p>
+            <p>{m.passkey_access()}</p>
+            <p>{m.passkey_recovery()}</p>
           </div>
-        </>
-      ) : (
-        <>
-          <p role="status">{feedback[setup]()}</p>
-          {setup !== "saved" && setup !== "pending" && (
-            <Button
-              tone="outline"
-              disabled={busy}
-              onClick={() =>
-                void proceed(retry ? openSetup() : beginSetup(pick))
-              }
-            >
-              <Fingerprint size={18} />
-              {retry ? m.check_setup() : m.try_test_money()}
-            </Button>
-          )}
-        </>
+        </Dialog>
+        <div className="flex gap-2">
+          <Button
+            tone="outline"
+            disabled={busy}
+            onClick={() => setSetup("guest")}
+          >
+            {m.setup_cancel()}
+          </Button>
+          <Button
+            className="grow"
+            pendingAnnouncement={m.setup_pending()}
+            onClick={() => proceed(savePasskey(setup))}
+          >
+            <Fingerprint size={18} className="max-compact:hidden" />
+            {m.save_passkey()}
+          </Button>
+        </div>
+      </>
+    );
+  }
+
+  const retry = setup === "retry";
+
+  return (
+    <>
+      <p role="status" className="flex min-h-11 items-center">
+        {feedback[setup]()}
+      </p>
+      {setup !== "saved" && setup !== "pending" && (
+        <Button
+          tone="outline"
+          pendingAnnouncement={m.setup_pending()}
+          onClick={() => proceed(retry ? openSetup() : beginSetup(pick))}
+        >
+          <Fingerprint size={18} />
+          {retry ? m.check_setup() : m.try_test_money()}
+        </Button>
       )}
-    </section>
+    </>
   );
 }

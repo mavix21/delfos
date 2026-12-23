@@ -501,9 +501,11 @@ export function TradePanel({
         )}
       </InlineTabs>
       {buy && !owner && (
-        <Suspense fallback={null}>
-          <Onboarding pick={JSON.stringify({ outcome, input: value })} />
-        </Suspense>
+        <section className="grid min-h-28 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary">
+          <Suspense fallback={null}>
+            <Onboarding pick={JSON.stringify({ outcome, input: value })} />
+          </Suspense>
+        </section>
       )}
     </TradeCard>
   );
