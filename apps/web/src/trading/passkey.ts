@@ -1,14 +1,14 @@
 import { accountForCredential } from "@delfos/account/creation";
-import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
+import { isRelyingPartyOrigin } from "@delfos/account/release";
 import {
   type Credit,
   RegistrationRequest,
   SponsorshipAnswer,
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
-import { get, set } from "idb-keyval";
 
-const network = "stellar-testnet";
+import { forget, remember, rememberedAccount } from "./remembered";
+
 const pending = "pending-creation";
 const { Begin, Admit, Register, Resume } = RegistrationRequest.cases;
 const decode = Schema.decodeSync(Schema.fromJsonString(SponsorshipAnswer));
@@ -39,9 +39,10 @@ export type Setup =
   | "retry"
   | "provider"
   | "unavailable"
+  | "unrecognized"
   | "cancelled";
 
-async function post(request: typeof RegistrationRequest.Type) {
+export async function post(route: "registration" | "sign-in", body: string) {
   const options = {
     mode: "same-origin",
     redirect: "error",
@@ -55,21 +56,24 @@ async function post(request: typeof RegistrationRequest.Type) {
 
   const browser = decode(await response.text());
 
-  if (!Browser(browser)) throw new Error("Registration unavailable");
+  if (!Browser(browser)) throw new Error("Browser session unavailable");
 
-  const result = await fetch("/api/sponsorship/registration", {
+  const result = await fetch("/api/sponsorship/" + route, {
     ...options,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-CSRF-Token": browser.csrfToken,
     },
-    body: encode(request),
+    body,
     signal: AbortSignal.timeout(50000),
   });
 
   return decode(await result.text());
 }
+
+const register = (request: typeof RegistrationRequest.Type) =>
+  post("registration", encode(request));
 
 const continuation = () =>
   Option.liftThrowable(() => sessionStorage.getItem(pending))().pipe(
@@ -79,10 +83,12 @@ const continuation = () =>
 async function deploy(
   request: typeof Register.Type | typeof Resume.Type,
 ): Promise<Setup> {
-  const answer = await post(request);
+  const answer = await register(request);
 
   if (Created(answer) && request.account === answer.account) {
-    await set(network, answer.account);
+    if (Option.isNone(continuation())) return "guest";
+
+    await remember(answer.account);
 
     if (answer.credit === "Added") sessionStorage.removeItem(pending);
 
@@ -99,7 +105,7 @@ async function deploy(
 }
 
 async function resume(request: typeof Resume.Type): Promise<Setup> {
-  const isConfirmed = (await get(network)) === request.account;
+  const isConfirmed = (await rememberedAccount()) === request.account;
   const setup = await deploy(request).catch(setupFailure);
 
   if (!isConfirmed || setup === "funded" || setup === "unfunded") return setup;
@@ -118,7 +124,7 @@ export async function openSetup(): Promise<Setup> {
       "",
       location.pathname + location.search,
     );
-    const result = await post(Admit.make({ registrationId, token }));
+    const result = await register(Admit.make({ registrationId, token }));
 
     return Challenge(result) ? result : "unavailable";
   }
@@ -127,13 +133,13 @@ export async function openSetup(): Promise<Setup> {
 
   if (Option.isSome(started)) return resume(started.value);
 
-  return Schema.is(ContractId)(await get(network)) ? "saved" : "guest";
+  return (await rememberedAccount()) ? "saved" : "guest";
 }
 
 export async function beginSetup(pick: string): Promise<Setup> {
   if (Option.isSome(continuation())) return openSetup();
 
-  const result = await post(Begin.make({}));
+  const result = await register(Begin.make({}));
 
   if (Verification(result)) {
     sessionStorage.setItem("return-pick", pick);
@@ -199,9 +205,18 @@ export async function savePasskey({
   );
 }
 
+export async function forgetAccount(): Promise<Setup> {
+  sessionStorage.removeItem(pending);
+  await forget();
+
+  return "guest";
+}
+
+export const isCancelled = (error: Error) =>
+  error instanceof DOMException && error.name === "NotAllowedError";
+
 export function setupFailure(error: Error): Setup {
-  if (error instanceof DOMException && error.name === "NotAllowedError")
-    return "cancelled";
+  if (isCancelled(error)) return "cancelled";
 
   return Option.isSome(continuation()) ? "retry" : "unavailable";
 }

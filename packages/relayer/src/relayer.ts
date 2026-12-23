@@ -4,6 +4,7 @@ import type {
   SubmissionRequest,
 } from "@delfos/account/sponsored-operation";
 import { Submission, SubmissionStatus } from "@delfos/account/submission";
+import { tradeIn } from "@delfos/account/trade";
 import {
   Clock,
   Context,
@@ -136,13 +137,16 @@ export class Relayer extends Context.Service<Relayer>()(
           }),
         );
 
-      const recoverEnvelope = Effect.fn("recoverEnvelope")(function* (
-        outstanding: OutstandingEnvelope,
-      ) {
-        const envelope = yield* vault.open(
+      const unseal = (outstanding: OutstandingEnvelope) =>
+        vault.open(
           { ...outstanding, network: Networks.TESTNET },
           outstanding.sealed,
         );
+
+      const recoverEnvelope = Effect.fn("recoverEnvelope")(function* (
+        outstanding: OutstandingEnvelope,
+      ) {
+        const envelope = yield* unseal(outstanding);
 
         const observed = yield* submission.reconcile(envelope);
 
@@ -314,6 +318,28 @@ export class Relayer extends Context.Service<Relayer>()(
         );
       });
 
+      const unsettledTrade = Effect.fn("unsettledTrade")(function* (
+        account: string,
+      ) {
+        const envelopes = yield* journal.outstanding(payers.sponsor);
+
+        const open = envelopes.find(
+          (envelope) =>
+            envelope.account === account && Option.isNone(envelope.outcome),
+        );
+
+        if (!open) return Option.none();
+
+        const envelope = yield* unseal(open);
+        const trade = tradeIn(envelope);
+
+        if (Option.isNone(trade)) return trade;
+
+        return isConclusive(yield* submission.reconcile(envelope))
+          ? Option.none()
+          : trade;
+      });
+
       const capacity = Effect.fn("capacity")(function* (
         payer: string,
         fee: bigint,
@@ -359,6 +385,7 @@ export class Relayer extends Context.Service<Relayer>()(
       return {
         submit,
         find,
+        unsettledTrade,
         recover,
         sponsorCapacity: (fee: bigint) => capacity(payers.sponsor, fee),
         budget: today.pipe(Effect.flatMap(journal.budget)),

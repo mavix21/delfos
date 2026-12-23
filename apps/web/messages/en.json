@@ -125,11 +125,18 @@
   "save_passkey": "Save a passkey",
   "setup_cancel": "Cancel",
   "setup_pending": "Setting up your account…",
-  "account_saved": "Account saved.",
   "credit_pending": "Account saved. Adding $10 in test money…",
   "credit_added": "$10 in test money added.",
   "credit_unavailable": "Account saved. Test money isn’t available yet.",
   "setup_retry": "Account not confirmed yet.",
   "check_setup": "Check account",
-  "other_provider": "Try another passkey provider."
+  "other_provider": "Try another passkey provider.",
+  "sign_in": "Sign in with my passkey",
+  "sign_in_failed": "Couldn’t sign in. Try again or use another passkey.",
+  "passkey_sync": "To sign in on another device, use the same Google, Apple or password manager account there.",
+  "if_outcome": "If {outcome} wins",
+  "this_device": "This device",
+  "device_privacy": "Anyone using this browser can see your Cash.",
+  "device_forget": "Forgetting removes your account from this browser only. Use your passkey to sign in again.",
+  "forget_device": "Forget this device"
 }

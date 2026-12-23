@@ -125,11 +125,18 @@
   "save_passkey": "Guardar llave",
   "setup_cancel": "Cancelar",
   "setup_pending": "Preparando tu cuenta…",
-  "account_saved": "Cuenta guardada.",
   "credit_pending": "Cuenta guardada. Agregando $10 de prueba…",
   "credit_added": "Se agregaron $10 de prueba.",
   "credit_unavailable": "Cuenta guardada. Aún no hay dinero de prueba.",
   "setup_retry": "Cuenta aún sin confirmar.",
   "check_setup": "Consultar cuenta",
-  "other_provider": "Prueba con otro proveedor de llaves de acceso."
+  "other_provider": "Prueba con otro proveedor de llaves de acceso.",
+  "sign_in": "Entrar con mi llave",
+  "sign_in_failed": "No pudimos entrar. Intenta de nuevo o usa otra llave.",
+  "passkey_sync": "Para entrar en otro dispositivo, usa allí la misma cuenta de Google, Apple o de tu gestor de contraseñas.",
+  "if_outcome": "Si gana el {outcome}",
+  "this_device": "Este dispositivo",
+  "device_privacy": "Cualquiera que use este navegador puede ver tu dinero.",
+  "device_forget": "Tu cuenta solo se quita de este navegador. Usa tu llave para volver a entrar.",
+  "forget_device": "Olvidar este dispositivo"
 }

@@ -198,7 +198,7 @@ export const read = (envelope: string) => {
   };
 };
 
-export { authorized, derived };
+export { authorized, derived, passkey };
 
 export function attestation({
   flags = 0x45,

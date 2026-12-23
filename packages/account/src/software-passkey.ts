@@ -60,11 +60,14 @@ export function softwarePasskey(rpId: string) {
         Uint8Array.of(assertion.flags, 0, 0, 0, 0),
       );
 
-      const signature = p256.sign(
-        bytes(authenticatorData, hash(clientData)),
-        assertion.secretKey,
-        { format: "der" },
+      const { r, s } = p256.Signature.fromBytes(
+        p256.sign(
+          bytes(authenticatorData, hash(clientData)),
+          assertion.secretKey,
+        ),
       );
+
+      const highS = new p256.Signature(r, p256.Point.Fn.neg(s));
 
       return {
         id: credentialId,
@@ -74,7 +77,7 @@ export function softwarePasskey(rpId: string) {
         response: {
           clientDataJSON: base64Url(clientData),
           authenticatorData: base64Url(authenticatorData),
-          signature: base64Url(signature),
+          signature: base64Url(highS.toBytes("der")),
         },
       };
     },

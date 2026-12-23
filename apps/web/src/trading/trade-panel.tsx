@@ -15,7 +15,9 @@ import {
   type ReactNode,
 } from "react";
 import { m } from "../paraglide/messages.js";
-import type { Failure, Offer, Session } from "./offer";
+import { useAccount } from "./account";
+import { dollars, outcomeLabels } from "./amounts";
+import type { Failure, Offer } from "./offer";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -55,37 +57,10 @@ type PanelProps = {
   roundAction: ReactNode;
 };
 
-const outcomeLabels = { Yes: m.yes, No: m.no };
-
-function dollars(amount: bigint, rounding: "up" | "down" = "down") {
-  if (amount > 0n && amount < CENT) return "<$0.01";
-
-  return "$" + dollarAmount(amount, rounding);
-}
-
 function enteredDollars(value: string) {
   const amount = parseDollars(value.replace(/([.,]\d{2})0+$/, "$1"));
 
   return amount !== null && amount % CENT === 0n ? amount : null;
-}
-
-async function loadAccount(
-  market: TradeOrder["market"],
-): Promise<Session | null | { error: Failure }> {
-  const response = await fetch("/api/trader", {
-    cache: "no-store",
-    mode: "same-origin",
-    redirect: "error",
-    signal: AbortSignal.timeout(12000),
-  });
-
-  if (response.status === 204) return null;
-
-  if (!response.ok) return { error: "connection" };
-
-  const { verifySession } = await import("./offer");
-
-  return verifySession(market, await response.text());
 }
 
 function TradeCard({
@@ -160,12 +135,9 @@ export function TradePanel({
   const [outcome, setOutcome] = useState<TradeOrder["outcome"]>("Yes");
   const [input, setInput] = useState<string | null>("2");
 
-  const [account, setAccount] = useState<Session | null>();
-
-  const [unavailable, setUnavailable] = useState<Failure | null>(null);
-  const owner = account?.owner;
-  const balances = account?.balances;
-  const [retry, setRetry] = useState(0);
+  const { account, view, unread, refresh } = useAccount(market);
+  const balances = view?.market === market ? view.balances : undefined;
+  const isReading = account === undefined || (account !== null && !balances);
   const [problem, setProblem] = useState<{ error: Failure } | null>(null);
   const [offer, setOffer] = useState<Offer>();
   const [busy, setBusy] = useState(false);
@@ -190,25 +162,6 @@ export function TradePanel({
   }, [problem]);
 
   useEffect(() => {
-    if (!market) return;
-    let current = true;
-    void loadAccount(market)
-      .then((data) => {
-        if (!current) return;
-
-        if (data && "error" in data) setUnavailable(data.error);
-        else setAccount(data);
-      })
-      .catch(() => {
-        if (current) setUnavailable("LedgerUnavailable");
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [market, retry]);
-
-  useEffect(() => {
     const pick = Option.liftThrowable(() =>
       sessionStorage.getItem("return-pick"),
     )().pipe(Option.flatMap(Schema.decodeUnknownOption(SavedPick)));
@@ -227,10 +180,8 @@ export function TradePanel({
   }
 
   async function review() {
-    if (!market || amount === null || busy || closed) return;
+    if (!market || amount === null || busy || closed || isReading) return;
     edit();
-
-    if (account === undefined) return;
 
     if (balances && amount > (buy ? balances.cash : balances[outcome])) {
       setProblem({ error: buy ? "cash" : "holding" });
@@ -246,7 +197,7 @@ export function TradePanel({
       const result = await requestOffer(
         { market, action, outcome, amount },
         end,
-        owner,
+        account,
       );
 
       if ("error" in result) {
@@ -349,36 +300,19 @@ export function TradePanel({
   return (
     <TradeCard
       actions={
-        roundAction ??
-        (unavailable ? (
+        roundAction ?? (
           <Button
-            className="min-h-14 flex-1"
-            onClick={() => {
-              setUnavailable(null);
-              setRetry((count) => count + 1);
-            }}
-          >
-            {m.check_round()}
-          </Button>
-        ) : (
-          <Button
-            disabled={
-              !market ||
-              closed ||
-              busy ||
-              amount === null ||
-              account === undefined
-            }
+            disabled={!market || closed || busy || amount === null || isReading}
             className="min-h-14 flex-1 disabled:opacity-50"
             onClick={() => void review()}
           >
             {busy
               ? m.checking_price()
-              : market && account === undefined
+              : market && isReading
                 ? m.reading_cash()
                 : m.get_price()}
           </Button>
-        ))
+        )
       }
     >
       <InlineTabs
@@ -472,12 +406,6 @@ export function TradePanel({
               </Button>
             )}
           </div>
-          {balances && (
-            <p className="flex justify-between gap-2 text-caption text-secondary tabular-nums nav:border-t nav:border-hairline nav:pt-5">
-              {buy ? m.available() : m.payout()}
-              <span>{dollars(buy ? balances.cash : balances[outcome])}</span>
-            </p>
-          )}
         </fieldset>
         <div
           role="status"
@@ -496,17 +424,18 @@ export function TradePanel({
                   ? messages[problem.error]()
                   : null}
         </div>
-        {unavailable && !closed && (
-          <p role="alert">{messages[unavailable]()}</p>
-        )}
       </InlineTabs>
-      {buy && !owner && (
-        <section className="grid min-h-28 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary">
-          <Suspense fallback={null}>
-            <Onboarding pick={JSON.stringify({ outcome, input: value })} />
-          </Suspense>
-        </section>
-      )}
+      <section className="grid min-h-39 content-center wide:min-h-28 gap-1 border-t border-hairline pt-2 text-caption text-secondary">
+        <Suspense fallback={null}>
+          <Onboarding
+            pick={JSON.stringify({ outcome, input: value })}
+            isRemembered={Boolean(account)}
+            view={view}
+            unread={unread ? messages[unread]() : undefined}
+            onChange={refresh}
+          />
+        </Suspense>
+      </section>
     </TradeCard>
   );
 }

@@ -29,7 +29,7 @@ import { issueQuote } from "./quote-record.ts";
 import { Relayer, type SponsorshipRequest } from "./relayer.ts";
 import { type Lane, SponsorQueue, type Ticket } from "./sponsor-queue.ts";
 
-const { Expired, Pending, Quoted, Refused, Rejected, Unavailable } =
+const { Expired, Pending, Quoted, Refused, Rejected, Unavailable, Unsettled } =
   SponsorshipAnswer.cases;
 
 const maybeSent = Pending.make({});
@@ -228,6 +228,15 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
             Effect.succeed(Refused.make({})),
           ),
         ),
+
+        unsettled: (account: string) =>
+          relayer
+            .unsettledTrade(account)
+            .pipe(
+              Effect.map((trade) =>
+                Unsettled.make({ trade: Option.getOrNull(trade) }),
+              ),
+            ),
 
         trade: (request: SponsorshipRequest, expiresAt: bigint) =>
           inLine(request, "trade", Option.some(expiresAt)),

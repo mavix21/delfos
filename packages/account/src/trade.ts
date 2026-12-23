@@ -1,7 +1,10 @@
 import {
   Address,
+  FeeBumpTransaction,
   nativeToScVal,
+  Networks,
   scValToNative,
+  TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
 import { Effect, Option, Schema } from "effect";
@@ -153,6 +156,35 @@ export function tradeArgs(owner: string, intent: TradeIntent) {
     i128(intent.minOut),
     nativeToScVal(intent.expiresAt, { type: "u64" }),
   ];
+}
+
+export function tradeIn(envelope: string) {
+  const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
+
+  if (transaction instanceof FeeBumpTransaction) return Option.none();
+
+  const [operation] = transaction.operations;
+
+  if (
+    operation?.type !== "invokeHostFunction" ||
+    operation.func.type !== "hostFunctionTypeInvokeContract"
+  ) {
+    return Option.none();
+  }
+
+  const { contractAddress, functionName, args } = operation.func.invokeContract;
+
+  const [, outcome, ...amounts] = args.map((arg) => scValToNative(arg));
+  const [amount, minOut, expiresAt] = amounts.map(String);
+
+  return Schema.decodeUnknownOption(TradeIntent)({
+    market: Address.fromScAddress(contractAddress).toString(),
+    action: String(functionName),
+    outcome: String(outcome),
+    amount,
+    minOut,
+    expiresAt,
+  });
 }
 
 export function tradeAuthorization(owner: string, intent: TradeIntent) {
