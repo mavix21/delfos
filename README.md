@@ -47,7 +47,7 @@ The `Market` contract in `contracts/market` holds complete sets, the FPMM pool w
 
 The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
 
-The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes and queues one funding job. Treasury payments have no public route.
+The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes, queues one funding job and pays it $10 in test money from the treasury. The job keeps one request, so a retry resumes the same payment. Later registrations also pay jobs whose customer left. Payments stop when the day’s 100 credits are paid, the treasury holds under $10 or funding is paused, and the account stays valid meanwhile. Treasury payments have no public route.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
@@ -63,25 +63,25 @@ bun run dev
 
 `bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. Setup binds local passkeys to `localhost` through `RELYING_PARTY_ID`, so open the app at `http://localhost`, not `127.0.0.1`. Only `bun run dev` accepts `localhost`; a deployed Worker needs `RELYING_PARTY_ID` set to a domain Delfos alone controls.
 
-On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation. The browser remembers the confirmed address in IndexedDB. Test money stays pending until the funding worker is available.
+On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 60 test XLM a purchase and 600 a day.
 
 For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root.
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 
-| Command                | What it does                                           |
-| ---------------------- | ------------------------------------------------------ |
-| `bun run setup`        | Prepare this machine; safe to run again                |
-| `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`             |
-| `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding  |
-| `bun run dev`          | Start the local Workers preview                        |
-| `bun run build`        | Build the UI package, Worker and contract Wasm         |
-| `bun run test`         | Build, then run the package, contract and script tests |
-| `bun run check`        | Format check, lint and typecheck                       |
-| `bun run format`       | Format with `oxfmt`                                    |
-| `bun run format:check` | Verify formatting                                      |
-| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint      |
-| `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck`      |
+| Command                | What it does                                                              |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `bun run setup`        | Prepare this machine; safe to run again                                   |
+| `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`                                |
+| `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding; restock test money |
+| `bun run dev`          | Start the local Workers preview                                           |
+| `bun run build`        | Build the UI package, Worker and contract Wasm                            |
+| `bun run test`         | Build, then run the package, contract and script tests                    |
+| `bun run check`        | Format check, lint and typecheck                                          |
+| `bun run format`       | Format with `oxfmt`                                                       |
+| `bun run format:check` | Verify formatting                                                         |
+| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint                         |
+| `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck`                         |
 
 Run the browser checks against a fresh build. Install the Chromium shell once.
 

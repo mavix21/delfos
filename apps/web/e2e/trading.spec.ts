@@ -1,5 +1,9 @@
 import { verifyRegistration } from "@delfos/account/registration";
-import { RegistrationRequest, SponsorshipAnswer } from "@delfos/relayer/answer";
+import {
+  type Credit,
+  RegistrationRequest,
+  SponsorshipAnswer,
+} from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
 import {
   browserTrader,
@@ -205,7 +209,10 @@ test("one resident passkey survives setup interruption without an assertion", as
   page,
 }) => {
   const { device, attempts } = await openRound(page, true);
-  const { Browser, Challenge, Pending, Created } = SponsorshipAnswer.cases;
+
+  const { Browser, Challenge, Pending, Created, Unavailable } =
+    SponsorshipAnswer.cases;
+
   const registrationId = crypto.randomUUID();
 
   const opaque = () =>
@@ -220,7 +227,7 @@ test("one resident passkey survives setup interruption without an assertion", as
     if (credential.isResidentCredential && credential.userHandle)
       credentials.push(credential.userHandle);
   });
-  const registered = Promise.withResolvers<string>();
+  const registered = Promise.withResolvers<(typeof Created.Type)["account"]>();
   await page.route(origin + "/api/sponsorship/browser", (route) =>
     route.fulfill({ json: Browser.make({ csrfToken: opaque() }) }),
   );
@@ -243,7 +250,7 @@ test("one resident passkey survives setup interruption without an assertion", as
       expect(request.registrationId).toBe(registrationId);
 
       return route.fulfill({
-        json: Created.make({ account: request.account }),
+        json: checks.shift() ?? created("Added"),
       });
     }
 
@@ -251,9 +258,21 @@ test("one resident passkey survives setup interruption without an assertion", as
       json: Challenge.make({ release, registrationId, challenge, userHandle }),
     });
   });
-  await page.getByRole("button", { name: "Try with test money" }).click();
+  const start = page.getByRole("button", { name: "Try with test money" });
+
+  await start.click();
   await page.getByRole("button", { name: "Save a passkey" }).click();
   const account = await registered.promise;
+
+  const created = (credit: Credit) => Created.make({ account, credit });
+
+  const checks: Array<SponsorshipAnswer> = [
+    created("Pending"),
+    Unavailable.make({}),
+    created("Unavailable"),
+    created("Added"),
+  ];
+
   await page.reload();
 
   const remembered = async () => {
@@ -267,6 +286,17 @@ test("one resident passkey survives setup interruption without an assertion", as
       { stores: [{ records: [{ key: "stellar-testnet", value: account }] }] },
     ],
   });
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(15_000);
+
+        return checks.length;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(0);
+  await expect(start).toHaveCount(0);
   expect(credentials).toEqual([
     Buffer.from(userHandle, "base64url").toString("base64"),
   ]);

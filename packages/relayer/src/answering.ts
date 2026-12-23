@@ -114,7 +114,7 @@ const answerRejection = (
     Match.whenOr("assertion", "terms", (fault) =>
       Effect.succeed(Rejected.make({ reason: fault })),
     ),
-    Match.whenOr("fee", "envelope", (fault) =>
+    Match.whenOr("fee", "envelope", "inventory", (fault) =>
       unavailable(`SubmissionRejected: ${fault}`),
     ),
     Match.exhaustive,

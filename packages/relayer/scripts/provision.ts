@@ -12,8 +12,9 @@ import {
   readDevVars,
 } from "./dev-vars.ts";
 import { ensurePostgres } from "./local-postgres.ts";
+import { ensureTestDollars } from "./restock.ts";
 import { SetupFailed } from "./setup-failed.ts";
-import { ensureAccount, ensureTestDollars } from "./testnet-accounts.ts";
+import { ensureAccount } from "./testnet-accounts.ts";
 
 const ENVELOPE_KEY_BYTES = 32;
 
@@ -132,9 +133,9 @@ const provisionAccounts = Effect.gen(function* () {
           : "the treasury holds test USDC for its payouts.",
       ),
     ),
-    Effect.catch(({ problem }) =>
+    Effect.catch(({ message }) =>
       report(
-        `warning: ${problem} The treasury cannot pay credits until a later setup run stocks it.`,
+        `warning: ${message} The treasury cannot pay credits until a later setup run stocks it.`,
       ),
     ),
   );

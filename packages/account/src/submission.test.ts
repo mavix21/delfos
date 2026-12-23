@@ -463,6 +463,15 @@ const refusals: ReadonlyArray<{
     tag: "SubmissionRejected",
     reason: "exists",
   },
+  {
+    name: "the treasury holds less than one credit",
+    request: treasuryPayment,
+    arrange: () => {
+      chain.views.set("balance", i128("99999999"));
+    },
+    tag: "SubmissionRejected",
+    reason: "inventory",
+  },
 ];
 
 const ceilings = [

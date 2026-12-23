@@ -91,6 +91,7 @@ export class SponsorshipGate {
   readonly #quotes = Semaphore.makeUnsafe(CONCURRENT_QUOTES);
   readonly #trades = Semaphore.makeUnsafe(CONCURRENT_TRADES);
   readonly #submitting = new Set<string>();
+  #hasCreated = false;
   #settings: Option.Option<GateSettings> | undefined;
 
   constructor(services: GateServices) {
@@ -134,6 +135,25 @@ export class SponsorshipGate {
           answers,
           ...(admitted && { capacity: yield* readCapacity }),
         }),
+      );
+    },
+  );
+
+  readonly fundUnpaid = Effect.fn("fundUnpaid")(
+    { self: this },
+    function* (env: WorkerEnv) {
+      if (!this.#hasCreated) return;
+
+      this.#hasCreated = false;
+
+      const settings = yield* this.#settingsOf(env);
+
+      if (Option.isNone(settings)) return;
+
+      yield* Sponsorship.pipe(
+        Effect.flatMap(({ fundUnpaid }) => fundUnpaid),
+        Effect.provide(this.#sponsorship(settings.value)),
+        Effect.catch(({ _tag }) => unavailable(_tag)),
       );
     },
   );
@@ -211,6 +231,8 @@ export class SponsorshipGate {
 
         if (SponsorshipAnswer.guards.Rejected(answer))
           yield* this.#traffic.reject(source);
+
+        if (SponsorshipAnswer.guards.Created(answer)) this.#hasCreated = true;
 
         return { answer };
       }

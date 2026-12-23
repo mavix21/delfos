@@ -156,9 +156,14 @@ const deploy = Effect.fn("deploy")(function* (
 
   if (!owner) return yield* rejected();
 
-  if (owner.confirmed) return Created.make({ account });
-
   const sponsorship = yield* Sponsorship;
+
+  const created = sponsorship
+    .fund(account)
+    .pipe(Effect.map((credit) => Created.make({ account, credit })));
+
+  if (owner.confirmed) return yield* created;
+
   const outcome = yield* sponsorship.create(registrationId);
 
   if (!SponsorshipAnswer.guards.Settled(outcome)) return outcome;
@@ -185,5 +190,5 @@ const deploy = Effect.fn("deploy")(function* (
       select network, account, ${crypto.randomUUID()} from confirmed
   `;
 
-  return Created.make({ account });
+  return yield* created;
 });

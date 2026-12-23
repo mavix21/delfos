@@ -41,6 +41,10 @@ export const Rejection = Schema.Literals([
 
 export type Rejection = typeof Rejection.Type;
 
+export const Credit = Schema.Literals(["Pending", "Added", "Unavailable"]);
+
+export type Credit = typeof Credit.Type;
+
 export const SponsorshipAnswer = Schema.Union([
   Schema.TaggedStruct("Verification", { url: Schema.String }),
   Schema.TaggedStruct("Challenge", {
@@ -49,7 +53,7 @@ export const SponsorshipAnswer = Schema.Union([
     userHandle: Schema.String,
     release: AccountRelease,
   }),
-  Schema.TaggedStruct("Created", { account: ContractId }),
+  Schema.TaggedStruct("Created", { account: ContractId, credit: Credit }),
   Schema.TaggedStruct("Browser", { csrfToken: Schema.String }),
   Schema.TaggedStruct("Quoted", {
     record: Schema.String,

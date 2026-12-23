@@ -12,9 +12,11 @@ import {
   derived,
   ownerSigned,
   trade,
+  treasury,
 } from "@delfos/account/test/submissions";
-import { market, marketCall, RP_ID } from "@delfos/account/test/trades";
+import { market, marketCall, NOW, RP_ID } from "@delfos/account/test/trades";
 import { assert } from "@effect/vitest";
+import { Networks } from "@stellar/stellar-sdk";
 import {
   Deferred,
   Effect,
@@ -42,12 +44,16 @@ const LOCAL_ORIGIN = "http://localhost:5173";
 
 export const REGISTRATION = "8d5c1a52-3f3e-4c0e-9f43-0b8f7f3f1f10";
 
+const FUNDING = "3b1f7c0a-6a55-4c39-8d0e-5a1c2f9b7e21";
+
 export const order = {
   market,
   action: "buy",
   outcome: "Yes",
   amount: trade("buy").intent.amount,
 };
+
+const DAY = new Date(Number(NOW) * 1_000).toISOString().slice(0, 10);
 
 const admitted = Layer.succeed(
   Onboarding,
@@ -68,6 +74,9 @@ const admitted = Layer.succeed(
           ? Option.some(Schema.decodeSync(CreationClaim)(creation))
           : Option.none(),
       ),
+    fundingJob: (account) =>
+      Effect.succeedSome({ account, requestId: FUNDING }),
+    unpaidJob: Effect.succeedNone,
   }),
 );
 
@@ -210,7 +219,12 @@ export function gateWorld() {
         workerEnv,
       ).pipe(Effect.map(({ answer }) => answer._tag));
 
-    return { visit, introduce, report: gate.report(env()) };
+    return {
+      visit,
+      introduce,
+      report: gate.report(env()),
+      fundUnpaid: gate.fundUnpaid(env()),
+    };
   };
 
   const shared = Layer.suspend(() =>
@@ -276,6 +290,25 @@ export function gateWorld() {
         Effect.flatMap(({ length }) => length),
         Effect.repeat({ until: ({ waiting }) => waiting === count }),
         Effect.provide(shared),
+      ),
+    payCredits: (count: number) =>
+      world.query(
+        (sql) =>
+          sql`
+          with earlier as (
+            insert into sponsored_request (network, account, request_id, intent_hash)
+            select ${Networks.TESTNET}, 'earlier', gen_random_uuid(), ''
+            from generate_series(1, ${count})
+            returning network, account, request_id
+          )
+          insert into sponsored_envelope (
+            hash, network, account, request_id, purpose, payer, sequence, fee,
+            valid_until, outcome, ledger, charged, charged_on
+          )
+          select request_id, network, account, request_id, 'Operation', ${treasury},
+            -row_number() over (), 1, 1, 'Succeeded', 1, 1, ${DAY}::date
+          from earlier
+        `,
       ),
     spendDailyBudget: world.query(
       (sql) =>

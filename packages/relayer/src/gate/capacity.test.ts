@@ -16,11 +16,6 @@ const { Busy, Expired, Pending, Refused, Unavailable } =
 
 const BUSY = Busy.make({ retryAfterSeconds: 5 });
 
-const credit = () => ({
-  requestId: crypto.randomUUID(),
-  account: derived.account,
-});
-
 const distinctSent = () => new Set(world.chain.sent).size;
 
 const stalls = [
@@ -286,9 +281,9 @@ describe("pausing shared capacity", () => {
       assert.deepStrictEqual(quoted, Unavailable.make({}));
       assert.strictEqual(distinctSent(), 1);
 
-      const payout = yield* world.internal(({ fund }) => fund(credit()));
+      const payout = yield* world.internal(({ fund }) => fund(derived.account));
 
-      assert.strictEqual(payout._tag, "Pending");
+      assert.strictEqual(payout, "Pending");
 
       yield* world.setPaused("sponsorship", false);
 
@@ -302,10 +297,10 @@ describe("pausing shared capacity", () => {
       const trader = yield* world.open().visit();
       yield* world.setPaused("funding", true);
 
-      const payout = yield* world.internal(({ fund }) => fund(credit()));
+      const payout = yield* world.internal(({ fund }) => fund(derived.account));
       const bought = yield* trader.submit(yield* trader.signed(1_001n));
 
-      assert.strictEqual(payout._tag, "Paused");
+      assert.strictEqual(payout, "Unavailable");
       assert.strictEqual(bought._tag, "Pending");
     }),
   );
@@ -321,12 +316,12 @@ describe("pausing shared capacity", () => {
       yield* world.spendDailyBudget;
 
       const { value: quoted, logs } = yield* logsDuring(trader.quote());
-      const payout = yield* world.internal(({ fund }) => fund(credit()));
+      const payout = yield* world.internal(({ fund }) => fund(derived.account));
 
       assert.strictEqual(settled._tag, "Settled");
       assert.deepStrictEqual(quoted, Unavailable.make({}));
       assert.deepInclude(logs[0], { alert: "fee-budget-exhausted" });
-      assert.strictEqual(payout._tag, "Exhausted");
+      assert.strictEqual(payout, "Unavailable");
     }),
   );
 });
@@ -356,7 +351,7 @@ describe("admitting internal work", () => {
       yield* world.startClock;
 
       const refusal = yield* Effect.flip(
-        world.internal(({ fund }) => fund({ ...credit(), account: market })),
+        world.internal(({ fund }) => fund(market)),
       );
 
       assert.deepStrictEqual(refusal, new NotAdmitted({ record: "creation" }));
