@@ -125,7 +125,10 @@
   "save_passkey": "Guardar llave",
   "setup_cancel": "Cancelar",
   "setup_pending": "Preparando tu cuenta…",
-  "account_saved": "Cuenta guardada. Dinero de prueba pendiente.",
+  "account_saved": "Cuenta guardada.",
+  "credit_pending": "Cuenta guardada. Agregando $10 de prueba…",
+  "credit_added": "Se agregaron $10 de prueba.",
+  "credit_unavailable": "Cuenta guardada. Aún no hay dinero de prueba.",
   "setup_retry": "Cuenta aún sin confirmar.",
   "check_setup": "Consultar cuenta",
   "other_provider": "Prueba con otro proveedor de llaves de acceso."

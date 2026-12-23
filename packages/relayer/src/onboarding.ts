@@ -17,6 +17,11 @@ const Confirmed = Schema.Struct({
   ledger: CreationClaim.fields.ledger,
 });
 
+const FundingJob = Schema.Struct({
+  account: Schema.String,
+  requestId: Schema.String,
+});
+
 export class Onboarding extends Context.Service<
   Onboarding,
   {
@@ -26,6 +31,13 @@ export class Onboarding extends Context.Service<
     creation(
       account: string,
     ): Effect.Effect<Option.Option<CreationClaim>, JournalUnavailable>;
+    fundingJob(
+      account: string,
+    ): Effect.Effect<Option.Option<typeof FundingJob.Type>, JournalUnavailable>;
+    readonly unpaidJob: Effect.Effect<
+      Option.Option<typeof FundingJob.Type>,
+      JournalUnavailable
+    >;
   }
 >()("@delfos/relayer/Onboarding") {
   static readonly layer = ({ relyingPartyId, sponsor }: AccountRelease) =>
@@ -33,6 +45,23 @@ export class Onboarding extends Context.Service<
       Onboarding,
       Effect.gen(function* () {
         const sql = yield* SqlClient;
+
+        const jobs = sql`
+          select account, request_id as "requestId"
+          from funding_job join passkey_owner using (network, account)
+          where network = ${network} and rp = ${relyingPartyId} and sponsor = ${sponsor}
+        `;
+
+        const firstJob = (statement: typeof jobs) =>
+          statement.pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(Schema.Array(FundingJob)),
+            ),
+            Effect.map(([job]) => Option.fromNullishOr(job)),
+            Effect.mapError(
+              () => new JournalUnavailable({ operation: "funding job" }),
+            ),
+          );
 
         return Onboarding.of({
           registration: (id) =>
@@ -63,6 +92,20 @@ export class Onboarding extends Context.Service<
                 () => new JournalUnavailable({ operation: "creation" }),
               ),
             ),
+          fundingJob: (account) =>
+            firstJob(sql`${jobs} and account = ${account}`),
+          unpaidJob: firstJob(sql`
+            ${jobs} and not exists (
+              select from sponsored_envelope as paid
+              where paid.request_id = funding_job.request_id
+                and paid.network = funding_job.network
+                and paid.account = funding_job.account
+                and paid.purpose = 'Operation'
+                and paid.outcome = 'Succeeded'
+            )
+            order by random()
+            limit 1
+          `),
         });
       }),
     );

@@ -14,6 +14,8 @@ export const network = Networks.TESTNET;
 
 export const DAILY_FEE_CEILING = 2_000_000_000n;
 
+export const DAILY_CREDITS = 100;
+
 const LOCK_WAIT = "2s";
 
 const STATEMENT_LIMIT = Duration.seconds(5);
@@ -221,6 +223,18 @@ export class Journal extends Context.Service<Journal>()(
           where network = ${network} and capability = ${capability}
         `.pipe(Effect.map((found) => found.length > 0));
 
+      const admitsCredit = (treasury: string, day: string) =>
+        sql`
+          select where (
+            select count(*) from sponsored_envelope
+            where network = ${network}
+              and payer = ${treasury}
+              and purpose = 'Operation'
+              and outcome = 'Succeeded'
+              and (charged_on is null or charged_on = ${day}::date)
+          ) < ${DAILY_CREDITS}
+        `.pipe(Effect.map((admitted) => admitted.length > 0));
+
       const isUsed = (payer: string, sequence: bigint) =>
         sql`
           select from sponsored_envelope
@@ -383,6 +397,15 @@ export class Journal extends Context.Service<Journal>()(
             }
 
             if (!(yield* admitsFee(day, envelope.fee))) {
+              return Reservation.Exhausted();
+            }
+
+            if (
+              claim.capability === "funding" &&
+              !(yield* admitsCredit(claim.payer, day))
+            ) {
+              yield* Effect.logWarning("The day's test credits are all paid");
+
               return Reservation.Exhausted();
             }
 

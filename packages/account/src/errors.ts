@@ -91,6 +91,7 @@ export const SubmissionFault = Schema.Literals([
   "quote",
   "fee",
   "exists",
+  "inventory",
   "simulation",
   "envelope",
 ]);

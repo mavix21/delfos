@@ -1,10 +1,12 @@
 import {
   Account,
+  Address,
   FeeBumpTransaction,
   hash,
   Networks,
   Operation,
   rpc,
+  scValToNative,
   SorobanDataBuilder,
   type Transaction,
   TransactionBuilder,
@@ -24,11 +26,13 @@ import {
   type SponsoredOperation,
   SubmissionConfig,
   SubmissionRequest,
+  TEST_CREDIT,
 } from "./sponsored-operation.ts";
 import {
   isUnsignedOwnerTrade,
   SIGNATURE_LEDGERS,
   tradeArgs,
+  USDC_SAC,
   verifyMarket,
 } from "./trade.ts";
 
@@ -315,7 +319,10 @@ const verifyOnLedger = Effect.fn("verifyOnLedger")(function* (
       AccountCreation: () => verifyVacancy(config, sponsored),
       Trade: (trade) => verifyTrade(config, trade, sponsored),
       TreasuryPayment: ({ creation }) =>
-        Effect.asVoid(verifyOwner(config.release, creation)),
+        Effect.andThen(
+          verifyOwner(config.release, creation),
+          verifyInventory(config),
+        ),
     }),
   );
 });
@@ -361,6 +368,24 @@ const verifyTrade = Effect.fn("verifyTrade")(function* (
 
   if (!isUnsignedOwnerTrade(recorded.value, account, intent)) {
     return yield* new SubmissionRejected({ reason: "authorization" });
+  }
+});
+
+const verifyInventory = Effect.fn("verifyInventory")(function* ({
+  treasury,
+}: SubmissionConfig) {
+  const ledger = yield* Ledger;
+
+  const balance = yield* ledger.read(treasury, USDC_SAC, "balance", [
+    Address.fromString(treasury).toScVal(),
+  ]);
+
+  const held = Option.flatMap(balance, (value) =>
+    Schema.decodeUnknownOption(Schema.BigInt)(scValToNative(value)),
+  );
+
+  if (!Option.exists(held, (amount) => amount >= TEST_CREDIT)) {
+    return yield* new SubmissionRejected({ reason: "inventory" });
   }
 });
 

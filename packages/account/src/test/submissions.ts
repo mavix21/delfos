@@ -17,7 +17,7 @@ import { Ledger } from "../ledger.ts";
 import { TreasuryId } from "../release.ts";
 import { connectTrader } from "../signing.ts";
 import { type Assertion, softwarePasskey } from "../software-passkey.ts";
-import type { SubmissionRequest } from "../sponsored-operation.ts";
+import { type SubmissionRequest, TEST_CREDIT } from "../sponsored-operation.ts";
 import { Submission } from "../submission.ts";
 import {
   RP_ID,
@@ -102,6 +102,7 @@ export const ready = (data = footprint(0, "1")) => ({
 export function submissionWorld() {
   const chain = world();
   chain.simulated = () => ready();
+  chain.views.set("balance", i128(String(TEST_CREDIT)));
   chain.sequences.set(release.sponsor, SEQUENCE).set(treasury, SEQUENCE);
   chain.restored = (data) => ({
     transactionData: data,

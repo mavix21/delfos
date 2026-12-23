@@ -15,6 +15,9 @@ import {
 
 const feedback = {
   saved: m.account_saved,
+  funding: m.credit_pending,
+  funded: m.credit_added,
+  unfunded: m.credit_unavailable,
   retry: m.setup_retry,
   pending: m.setup_pending,
   provider: m.other_provider,
@@ -22,6 +25,20 @@ const feedback = {
   cancelled: m.cancelled_error,
   guest: m.test_disclaimer,
 };
+
+const checkAgainAfter = new Map<Setup, number>([
+  ["pending", 5000],
+  ["funding", 5000],
+  ["unfunded", 15000],
+]);
+
+const canStart = new Set<Setup>([
+  "guest",
+  "retry",
+  "provider",
+  "unavailable",
+  "cancelled",
+]);
 
 export default function Onboarding({ pick }: { pick: string }) {
   const [setup, setSetup] = useState<Setup>();
@@ -42,7 +59,9 @@ export default function Onboarding({ pick }: { pick: string }) {
   }, []);
 
   useEffect(() => {
-    if (setup !== "pending") return;
+    const wait = setup && checkAgainAfter.get(setup);
+
+    if (!wait) return;
     let current = true;
 
     async function check() {
@@ -50,11 +69,11 @@ export default function Onboarding({ pick }: { pick: string }) {
 
       if (!current) return;
 
-      if (result === "pending") timer = window.setTimeout(check, 5000);
+      if (result === setup) timer = window.setTimeout(check, wait);
       else setSetup(result);
     }
 
-    let timer = window.setTimeout(check, 5000);
+    let timer = window.setTimeout(check, wait);
 
     return () => {
       current = false;
@@ -122,7 +141,7 @@ export default function Onboarding({ pick }: { pick: string }) {
       <p role="status" className="flex min-h-11 items-center">
         {feedback[setup]()}
       </p>
-      {setup !== "saved" && setup !== "pending" && (
+      {canStart.has(setup) && (
         <Button
           tone="outline"
           pendingAnnouncement={m.setup_pending()}

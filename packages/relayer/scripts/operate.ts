@@ -1,15 +1,18 @@
-import { Config, Console, Effect, Layer, Schema } from "effect";
+import { Keypair } from "@stellar/stellar-sdk";
+import { Config, Console, Effect, Layer, Redacted, Schema } from "effect";
 
 import { databaseLayer } from "../src/database.ts";
+import { RelayerMisconfigured } from "../src/errors.ts";
 import { Capability, DAILY_FEE_CEILING, Journal } from "../src/journal.ts";
 import { sharedCapacity } from "../src/shared-capacity.ts";
 import { SponsorQueue } from "../src/sponsor-queue.ts";
+import { restock } from "./restock.ts";
 
 const USAGE =
-  "Usage: bun run sponsorship status | pause <sponsorship|funding> | resume <sponsorship|funding>";
+  "Usage: bun run sponsorship status | restock | pause <sponsorship|funding> | resume <sponsorship|funding>";
 
 const Command = Schema.Union([
-  Schema.Tuple([Schema.Literal("status")]),
+  Schema.Tuple([Schema.Literals(["status", "restock"])]),
   Schema.Tuple([Schema.Literals(["pause", "resume"]), Capability]),
 ]);
 
@@ -22,6 +25,15 @@ class UnknownCommand extends Schema.TaggedError<UnknownCommand>()(
   }
 }
 
+const treasuryKeys = Config.Redacted("TREASURY_SECRET").pipe(
+  Effect.flatMap((secret) =>
+    Effect.try({
+      try: () => Keypair.fromSecret(Redacted.value(secret)),
+      catch: () => new RelayerMisconfigured({ setting: "treasury key" }),
+    }),
+  ),
+);
+
 const operate = Effect.gen(function* () {
   const [action, capability] = yield* Schema.decodeUnknownEffect(Command)(
     process.argv.slice(2),
@@ -31,6 +43,11 @@ const operate = Effect.gen(function* () {
     const { setPaused } = yield* Journal;
 
     yield* setPaused(capability, action === "pause");
+  }
+
+  if (action === "restock") {
+    yield* restock(yield* treasuryKeys);
+    yield* Console.log("The treasury bought $100 in test money.");
   }
 
   yield* Console.log(yield* sharedCapacity);

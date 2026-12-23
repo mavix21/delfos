@@ -1,6 +1,10 @@
 import { accountForCredential } from "@delfos/account/creation";
 import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
-import { RegistrationRequest, SponsorshipAnswer } from "@delfos/relayer/answer";
+import {
+  type Credit,
+  RegistrationRequest,
+  SponsorshipAnswer,
+} from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
 import { get, set } from "idb-keyval";
 
@@ -14,6 +18,12 @@ const bytes = Schema.decodeSync(Schema.Uint8ArrayFromBase64Url);
 const { Browser, Challenge, Created, Verification, Pending, Rejected } =
   SponsorshipAnswer.guards;
 
+const credited = {
+  Pending: "funding",
+  Added: "funded",
+  Unavailable: "unfunded",
+} satisfies Record<Credit, Setup>;
+
 export const isChallenge = Schema.is(SponsorshipAnswer.cases.Challenge);
 
 type Challenge = typeof SponsorshipAnswer.cases.Challenge.Type;
@@ -23,6 +33,9 @@ export type Setup =
   | "guest"
   | "pending"
   | "saved"
+  | "funding"
+  | "funded"
+  | "unfunded"
   | "retry"
   | "provider"
   | "unavailable"
@@ -70,9 +83,10 @@ async function deploy(
 
   if (Created(answer) && request.account === answer.account) {
     await set(network, answer.account);
-    sessionStorage.removeItem(pending);
 
-    return "saved";
+    if (answer.credit === "Added") sessionStorage.removeItem(pending);
+
+    return credited[answer.credit];
   }
 
   if (Rejected(answer) && answer.reason === "registration") {
@@ -82,6 +96,15 @@ async function deploy(
   }
 
   return Pending(answer) ? "pending" : "retry";
+}
+
+async function resume(request: typeof Resume.Type): Promise<Setup> {
+  const isConfirmed = (await get(network)) === request.account;
+  const setup = await deploy(request).catch(setupFailure);
+
+  if (!isConfirmed || setup === "funded" || setup === "unfunded") return setup;
+
+  return setup === "provider" ? "saved" : "funding";
 }
 
 export async function openSetup(): Promise<Setup> {
@@ -100,9 +123,9 @@ export async function openSetup(): Promise<Setup> {
     return Challenge(result) ? result : "unavailable";
   }
 
-  const resume = continuation();
+  const started = continuation();
 
-  if (Option.isSome(resume)) return deploy(resume.value);
+  if (Option.isSome(started)) return resume(started.value);
 
   return Schema.is(ContractId)(await get(network)) ? "saved" : "guest";
 }
@@ -160,8 +183,10 @@ export async function savePasskey({
   if (credentialId.length < 1 || credentialId.length > 191) return "provider";
 
   const account = accountForCredential(release, credentialId);
-  const resume = Resume.make({ registrationId, account });
-  sessionStorage.setItem(pending, JSON.stringify(resume));
+  sessionStorage.setItem(
+    pending,
+    JSON.stringify(Resume.make({ registrationId, account })),
+  );
 
   return deploy(
     Register.make({

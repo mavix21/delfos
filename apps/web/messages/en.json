@@ -125,7 +125,10 @@
   "save_passkey": "Save a passkey",
   "setup_cancel": "Cancel",
   "setup_pending": "Setting up your account…",
-  "account_saved": "Account saved. Test money pending.",
+  "account_saved": "Account saved.",
+  "credit_pending": "Account saved. Adding $10 in test money…",
+  "credit_added": "$10 in test money added.",
+  "credit_unavailable": "Account saved. Test money isn’t available yet.",
   "setup_retry": "Account not confirmed yet.",
   "check_setup": "Check account",
   "other_provider": "Try another passkey provider."

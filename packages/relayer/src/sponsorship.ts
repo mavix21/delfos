@@ -10,7 +10,7 @@ import { offerTrade, type TradeOrder } from "@delfos/account/trade";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
-import { SponsorshipAnswer } from "./answer.ts";
+import { type Credit, SponsorshipAnswer } from "./answer.ts";
 import {
   answerFailure,
   answerOutcome,
@@ -44,11 +44,6 @@ export interface QuoteRequest {
   readonly requestId: string;
   readonly account: typeof ContractId.Type;
   readonly order: TradeOrder;
-}
-
-export interface FundingJob {
-  readonly requestId: string;
-  readonly account: string;
 }
 
 export class Sponsorship extends Context.Service<Sponsorship>()(
@@ -152,7 +147,48 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
         Effect.catchTag("JournalUnavailable", () => Effect.succeed(maybeSent)),
       );
 
+      const fund = Effect.fn("fund")(
+        function* (account: string) {
+          const admitted = Option.all({
+            creation: yield* onboarding.creation(account),
+            job: yield* onboarding.fundingJob(account),
+          });
+
+          if (Option.isNone(admitted)) {
+            return yield* new NotAdmitted({ record: "creation" });
+          }
+
+          const { creation, job } = admitted.value;
+
+          return yield* relayer
+            .submit(
+              yield* requestFor(
+                job.requestId,
+                TreasuryPayment.make({ creation }),
+              ),
+            )
+            .pipe(
+              Effect.map(answerOutcome),
+              Effect.catch(answerFailure),
+              Effect.map(creditOf),
+            );
+        },
+        Effect.catchTag("JournalUnavailable", ({ _tag }) =>
+          Effect.map(unavailable(_tag), creditOf),
+        ),
+      );
+
       return {
+        fund,
+
+        fundUnpaid: Effect.flatMap(
+          onboarding.unpaidJob,
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: ({ account }) => Effect.asVoid(fund(account)),
+          }),
+        ),
+
         quote: Effect.fn("quote")(
           function* (
             { requestId, account, order }: QuoteRequest,
@@ -212,25 +248,6 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
             Option.none(),
           );
         }),
-
-        fund: Effect.fn("fund")(function* <E = never>(
-          { requestId, account }: FundingJob,
-          alongside: Effect.Effect<void, E, SqlClient> = Effect.void,
-        ) {
-          const creation = yield* onboarding.creation(account);
-
-          if (Option.isNone(creation)) {
-            return yield* new NotAdmitted({ record: "creation" });
-          }
-
-          return yield* relayer.submit(
-            yield* requestFor(
-              requestId,
-              TreasuryPayment.make({ creation: creation.value }),
-            ),
-            alongside,
-          );
-        }),
       };
     }),
   },
@@ -245,6 +262,14 @@ export const requestFor = (requestId: string, submission: SubmissionRequest) =>
     Effect.orDie,
     Effect.map((encoded) => ({ requestId, submission: encoded })),
   );
+
+const isUnderway = SponsorshipAnswer.isAnyOf(["Pending", "Busy", "Expired"]);
+
+function creditOf(answer: SponsorshipAnswer): Credit {
+  if (SponsorshipAnswer.guards.Settled(answer)) return "Added";
+
+  return isUnderway(answer) ? "Pending" : "Unavailable";
+}
 
 const hasPassed = (expiresAt: Option.Option<bigint>) =>
   Effect.map(Clock.currentTimeMillis, (now) =>

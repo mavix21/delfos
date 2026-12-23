@@ -2,13 +2,21 @@ import {
   attestation,
   creation,
   derived,
+  read,
+  treasury,
 } from "@delfos/account/test/submissions";
 import { release, RP_ORIGIN } from "@delfos/account/test/trades";
 import { assert, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
-import { SponsorshipAnswer, RegistrationRequest } from "../answer.ts";
+import {
+  type Credit,
+  RegistrationRequest,
+  SponsorshipAnswer,
+} from "../answer.ts";
+import { DAILY_CREDITS } from "../journal.ts";
 import { gateWorld, type Visitor } from "../test/gate-world.ts";
 
 const { Begin, Admit, Register, Resume } = RegistrationRequest.cases;
@@ -22,7 +30,7 @@ const post = (visitor: Visitor, body: Record<string, string>) =>
 
 const start = Effect.fn("start")(function* () {
   yield* world.startClock;
-  const { visit } = world.open({ fixture: false });
+  const { visit, fundUnpaid } = world.open({ fixture: false });
 
   const browser = yield* visit({
     env: {
@@ -56,11 +64,11 @@ const start = Effect.fn("start")(function* () {
       : rpc(url, init),
   );
 
-  return { browser, admit, result, visit };
+  return { browser, admit, result, visit, fundUnpaid };
 });
 
 const issue = Effect.fn("issue")(function* () {
-  const { browser, admit, visit } = yield* start();
+  const { browser, admit, visit, fundUnpaid } = yield* start();
   const challenge = yield* post(browser, admit);
 
   assert(SponsorshipAnswer.guards.Challenge(challenge));
@@ -91,8 +99,28 @@ const issue = Effect.fn("issue")(function* () {
     }),
   );
 
-  return { browser, visit, register, resume, challenge };
+  return { browser, visit, register, resume, challenge, fundUnpaid };
 });
+
+const confirm = Effect.fn("confirm")(function* () {
+  const { browser, register, resume, fundUnpaid } = yield* issue();
+  world.chain.executables.delete(derived.account);
+  yield* post(browser, register);
+  world.land(world.lastSent);
+  world.chain.executables.set(derived.account, release.accountWasmHash);
+
+  return { check: post(browser, resume), fundUnpaid };
+});
+
+const payouts = () =>
+  new Set(
+    world.chain.sent.filter(
+      (envelope) => read(envelope).transaction.source === treasury,
+    ),
+  );
+
+const created = (credit: Credit) =>
+  Created.make({ account: derived.account, credit });
 
 it.effect(
   "issues a challenge without a widget only on the local development host",
@@ -214,7 +242,8 @@ it.effect(
         Rejected.make({ reason: "account" }),
       );
 
-      world.land(world.lastSent);
+      const { lastHash, lastSent } = world;
+      world.land(lastSent);
       assert.deepStrictEqual(
         yield* post(browser, resume),
         Rejected.make({ reason: "account" }),
@@ -222,16 +251,15 @@ it.effect(
       assert.deepStrictEqual(yield* jobs, []);
 
       world.chain.executables.set(derived.account, release.accountWasmHash);
-      const created = Created.make({ account: derived.account });
 
-      assert.deepStrictEqual(yield* post(browser, resume), created);
-      assert.deepStrictEqual(yield* post(browser, resume), created);
+      assert.deepStrictEqual(yield* post(browser, resume), created("Pending"));
+      assert.deepStrictEqual(yield* post(browser, resume), created("Pending"));
       assert.strictEqual((yield* browser.quote())._tag, "Quoted");
       assert.deepStrictEqual(yield* jobs, [
         {
           account: derived.account,
           handle: Buffer.from(challenge.userHandle, "base64url"),
-          hash: world.lastHash,
+          hash: lastHash,
         },
       ]);
 
@@ -242,6 +270,60 @@ it.effect(
         refused,
       );
     }),
+);
+
+it.effect("credits a confirmed account once through racing checks", () =>
+  Effect.gen(function* () {
+    const { check } = yield* confirm();
+
+    const race = Effect.all([check, check, check, check], {
+      concurrency: "unbounded",
+    });
+
+    yield* race;
+    assert.strictEqual(payouts().size, 1);
+
+    world.land(world.lastSent, "FAILED");
+    assert.deepStrictEqual(yield* check, created("Pending"));
+    assert.strictEqual(payouts().size, 2);
+
+    world.land(world.lastSent);
+    yield* race;
+    assert.deepStrictEqual(yield* check, created("Added"));
+    assert.strictEqual(payouts().size, 2);
+  }),
+);
+
+it.effect("pays a waiting credit after its customer leaves", () =>
+  Effect.gen(function* () {
+    const { check, fundUnpaid } = yield* confirm();
+    yield* world.setPaused("funding", true);
+
+    assert.deepStrictEqual(yield* check, created("Unavailable"));
+    assert.strictEqual(payouts().size, 0);
+
+    yield* world.setPaused("funding", false);
+    yield* fundUnpaid;
+    world.land(world.lastSent);
+
+    assert.deepStrictEqual(yield* check, created("Added"));
+    yield* fundUnpaid;
+    assert.strictEqual(payouts().size, 1);
+  }),
+);
+
+it.effect("keeps a credit for the next day once the day's are paid", () =>
+  Effect.gen(function* () {
+    const { check } = yield* confirm();
+    yield* world.payCredits(DAILY_CREDITS);
+
+    assert.deepStrictEqual(yield* check, created("Unavailable"));
+    assert.strictEqual(payouts().size, 0);
+
+    yield* TestClock.adjust("1 day");
+    assert.deepStrictEqual(yield* check, created("Pending"));
+    assert.strictEqual(payouts().size, 1);
+  }),
 );
 
 it.effect(

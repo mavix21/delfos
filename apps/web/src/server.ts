@@ -56,6 +56,9 @@ export default {
       lifetime.waitUntil(
         answered.then(() => Effect.runPromise(gate.report(env))),
       );
+      lifetime.waitUntil(
+        answered.then(() => Effect.runPromise(gate.fundUnpaid(env))),
+      );
 
       return answered;
     }
