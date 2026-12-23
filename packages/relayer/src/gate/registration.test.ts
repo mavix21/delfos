@@ -243,3 +243,39 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "keeps registration available while another source stalls request bodies",
+  () =>
+    Effect.gen(function* () {
+      const { browser, visit, admit } = yield* start();
+      const other = yield* visit({ ip: "203.0.113.8" });
+
+      yield* Effect.forEach(Array.from({ length: 8 }), () =>
+        Effect.gen(function* () {
+          const reading = Promise.withResolvers<void>();
+
+          const body = new ReadableStream(
+            { pull: () => reading.resolve() },
+            { highWaterMark: 0 },
+          );
+
+          yield* Effect.forkChild(other.post("registration", body));
+          yield* Effect.promise(() => reading.promise);
+        }),
+      );
+
+      assert.strictEqual((yield* post(browser, admit))._tag, "Challenge");
+    }),
+);
+
+it.effect("classifies an unreadable issued record as unavailable", () =>
+  Effect.gen(function* () {
+    const { browser, register } = yield* issue();
+
+    yield* world.query(
+      (sql) => sql`update registration_challenge set user_handle = null`,
+    );
+    assert.strictEqual((yield* post(browser, register))._tag, "Unavailable");
+  }),
+);

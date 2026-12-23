@@ -1,4 +1,5 @@
 import { Ledger } from "@delfos/account/ledger";
+import { AccountRelease, isRelyingPartyOrigin } from "@delfos/account/release";
 import { SPONSORSHIP_PATH, SponsorshipGate } from "@delfos/relayer/gate";
 import {
   challengePage,
@@ -6,13 +7,17 @@ import {
   type WorkerEnv,
 } from "@delfos/relayer/settings";
 import handler from "@tanstack/react-start/server-entry";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { paraglideMiddleware } from "./paraglide/server.js";
 
 interface RequestLifetime {
   waitUntil(work: Promise<Response | void>): void;
 }
+
+const relyingParty = Schema.decodeUnknownOption(
+  AccountRelease.fields.relyingPartyId,
+);
 
 const gate = new SponsorshipGate({
   ledger: Ledger.testnet,
@@ -21,16 +26,18 @@ const gate = new SponsorshipGate({
 
 export default {
   fetch(request: Request, env: WorkerEnv, lifetime: RequestLifetime) {
-    const { pathname, origin, hostname } = new URL(request.url);
+    const { pathname, origin } = new URL(request.url);
     const widget = turnstile(env);
 
     if (Option.isSome(widget) && origin === "https://" + widget.value.host) {
       return challengePage(request, widget.value);
     }
 
+    const rp = relyingParty(env.RELYING_PARTY_ID);
+
     if (
-      hostname !== "localhost" &&
-      origin !== "https://" + env.RELYING_PARTY_ID
+      Option.isNone(rp) ||
+      !isRelyingPartyOrigin({ relyingPartyId: rp.value }, origin)
     ) {
       return new Response(null, { status: 404 });
     }

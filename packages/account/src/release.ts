@@ -57,7 +57,10 @@ export const AccountRelease = Schema.Struct({
 
 export type AccountRelease = typeof AccountRelease.Type;
 
-export function isRelyingPartyOrigin(release: AccountRelease, origin: string) {
+export function isRelyingPartyOrigin(
+  release: Pick<AccountRelease, "relyingPartyId">,
+  origin: string,
+) {
   return release.relyingPartyId === LOCAL_RELYING_PARTY
     ? LOCAL_ORIGIN.test(origin)
     : origin === `https://${release.relyingPartyId}`;
