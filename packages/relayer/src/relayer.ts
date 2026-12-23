@@ -193,6 +193,10 @@ export class Relayer extends Context.Service<Relayer>()(
           return SponsorshipOutcome.Paused();
         }
 
+        if (!(yield* journal.admitsCredit(claim, yield* today))) {
+          return SponsorshipOutcome.Exhausted();
+        }
+
         const payer = yield* ledger.payerSequence(claim.payer);
 
         if (Option.isNone(payer)) {
