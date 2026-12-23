@@ -5,6 +5,7 @@ import { RETRY_SECONDS } from "../relayer.ts";
 
 const REJECTION_STATUS = {
   registration: 403,
+  "sign-in": 403,
   route: 404,
   method: 405,
   origin: 403,
@@ -25,6 +26,9 @@ const statusOf = SponsorshipAnswer.match({
   Verification: () => 200,
   Challenge: () => 200,
   Created: () => 200,
+  SignInChallenge: () => 200,
+  SignedIn: () => 200,
+  Unsettled: () => 200,
   Browser: () => 200,
   Quoted: () => 200,
   Settled: () => 200,

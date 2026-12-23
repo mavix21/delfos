@@ -49,6 +49,8 @@ The `@delfos/relayer` package sponsors account creations, trades and treasury pa
 
 The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes, queues one funding job and pays it $10 in test money from the treasury. The job keeps one request, so a retry resumes the same payment. Later registrations also pay jobs whose customer left. Payments stop when the day’s 100 credits are paid, the treasury holds under $10 or funding is paused, and the account stays valid meanwhile. Treasury payments have no public route.
 
+On a browser that remembers no account, one passkey confirmation finds the original account. The Worker checks it against a single-use challenge, the confirmed registration and the live owner rule. Signing in only restores the view: it never creates, funds or trades. A remembered browser reads Cash and its position in the open round from the ledger, and any unsettled trade from the Worker, without a prompt.
+
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
 ## Development
@@ -63,7 +65,7 @@ bun run dev
 
 `bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. Setup binds local passkeys to `localhost` through `RELYING_PARTY_ID`, so open the app at `http://localhost`, not `127.0.0.1`. Only `bun run dev` accepts `localhost`; a deployed Worker needs `RELYING_PARTY_ID` set to a domain Delfos alone controls.
 
-On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 60 test XLM a purchase and 600 a day.
+On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB until you choose **This device**, then **Forget this device**. **Sign in with my passkey** brings the account back. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 60 test XLM a purchase and 600 a day.
 
 For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root.
 

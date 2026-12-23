@@ -1,20 +1,24 @@
 import { Button } from "@delfos/ui/components/button";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { CircleHelp, Fingerprint } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import { m } from "../paraglide/messages.js";
+import { Cash } from "./cash";
+import type { AccountView } from "./offer";
 import {
   beginSetup,
+  forgetAccount,
   isChallenge,
   openSetup,
   savePasskey,
   setupFailure,
   type Setup,
 } from "./passkey";
+import { signIn } from "./sign-in";
 
 const feedback = {
-  saved: m.account_saved,
+  saved: m.reading_cash,
   funding: m.credit_pending,
   funded: m.credit_added,
   unfunded: m.credit_unavailable,
@@ -22,6 +26,7 @@ const feedback = {
   pending: m.setup_pending,
   provider: m.other_provider,
   unavailable: m.release_error,
+  unrecognized: m.sign_in_failed,
   cancelled: m.cancelled_error,
   guest: m.test_disclaimer,
 };
@@ -34,13 +39,40 @@ const checkAgainAfter = new Map<Setup, number>([
 
 const canStart = new Set<Setup>([
   "guest",
-  "retry",
   "provider",
   "unavailable",
+  "unrecognized",
   "cancelled",
 ]);
 
-export default function Onboarding({ pick }: { pick: string }) {
+const crediting = new Set<Setup>(["funding", "funded", "unfunded"]);
+
+function AboutPasskeys({ trigger }: { trigger: ReactElement }) {
+  return (
+    <Dialog title={m.about_passkeys()} closeLabel={m.close()} trigger={trigger}>
+      <div className="grid gap-4 text-body">
+        <p>{m.passkey_sync()}</p>
+        <p>{m.passkey_access()}</p>
+        <p>{m.passkey_recovery()}</p>
+        <p>{m.passkey_info()}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+export default function Onboarding({
+  pick,
+  isRemembered,
+  view,
+  unread,
+  onChange,
+}: {
+  pick: string;
+  isRemembered: boolean;
+  view: AccountView | undefined;
+  unread: string | undefined;
+  onChange: () => void;
+}) {
   const [setup, setSetup] = useState<Setup>();
   const [busy, setBusy] = useState(false);
 
@@ -50,13 +82,16 @@ export default function Onboarding({ pick }: { pick: string }) {
     void openSetup()
       .catch(setupFailure)
       .then((result) => {
-        if (current) setSetup(result);
+        if (!current) return;
+        setSetup(result);
+
+        if (crediting.has(result)) onChange();
       });
 
     return () => {
       current = false;
     };
-  }, []);
+  }, [onChange]);
 
   useEffect(() => {
     const wait = setup && checkAgainAfter.get(setup);
@@ -70,7 +105,10 @@ export default function Onboarding({ pick }: { pick: string }) {
       if (!current) return;
 
       if (result === setup) timer = window.setTimeout(check, wait);
-      else setSetup(result);
+      else {
+        setSetup(result);
+        onChange();
+      }
     }
 
     let timer = window.setTimeout(check, wait);
@@ -79,22 +117,37 @@ export default function Onboarding({ pick }: { pick: string }) {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [setup]);
-
-  if (!setup) return null;
+  }, [setup, onChange]);
 
   async function proceed(work: Promise<Setup>) {
     setBusy(true);
     setSetup(await work.catch(setupFailure));
     setBusy(false);
+    onChange();
   }
+
+  if (isRemembered) {
+    const credit =
+      setup && !isChallenge(setup) && crediting.has(setup)
+        ? feedback[setup]()
+        : undefined;
+
+    return (
+      <Cash
+        view={view}
+        unread={unread}
+        credit={credit}
+        onForget={() => proceed(forgetAccount())}
+      />
+    );
+  }
+
+  if (!setup) return null;
 
   if (isChallenge(setup)) {
     return (
       <>
-        <Dialog
-          title={m.about_passkeys()}
-          closeLabel={m.close()}
+        <AboutPasskeys
           trigger={
             <Button
               size="text"
@@ -106,13 +159,7 @@ export default function Onboarding({ pick }: { pick: string }) {
               {m.about_passkeys()}
             </Button>
           }
-        >
-          <div className="grid gap-4 text-body">
-            <p>{m.passkey_info()}</p>
-            <p>{m.passkey_access()}</p>
-            <p>{m.passkey_recovery()}</p>
-          </div>
-        </Dialog>
+        />
         <div className="flex gap-2">
           <Button
             tone="outline"
@@ -134,22 +181,55 @@ export default function Onboarding({ pick }: { pick: string }) {
     );
   }
 
-  const retry = setup === "retry";
-
   return (
     <>
-      <p role="status" className="flex min-h-11 items-center">
-        {feedback[setup]()}
-      </p>
-      {canStart.has(setup) && (
+      <div className="flex items-center justify-between gap-2">
+        <p role="status" className="flex min-h-11 items-center">
+          {feedback[setup]()}
+        </p>
+        {canStart.has(setup) && (
+          <AboutPasskeys
+            trigger={
+              <Button size="icon" tone="ghost" aria-label={m.about_passkeys()}>
+                <CircleHelp size={20} />
+              </Button>
+            }
+          />
+        )}
+      </div>
+      {setup === "retry" ? (
         <Button
           tone="outline"
           pendingAnnouncement={m.setup_pending()}
-          onClick={() => proceed(retry ? openSetup() : beginSetup(pick))}
+          onClick={() => proceed(openSetup())}
         >
-          <Fingerprint size={18} />
-          {retry ? m.check_setup() : m.try_test_money()}
+          {m.check_setup()}
         </Button>
+      ) : (
+        canStart.has(setup) && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="small"
+              tone="outline"
+              className="grow"
+              disabled={busy}
+              pendingAnnouncement={m.setup_pending()}
+              onClick={() => proceed(beginSetup(pick))}
+            >
+              {m.try_test_money()}
+            </Button>
+            <Button
+              size="small"
+              tone="outline"
+              className="grow"
+              disabled={busy}
+              pendingAnnouncement={m.waiting_device()}
+              onClick={() => proceed(signIn())}
+            >
+              {m.sign_in()}
+            </Button>
+          </div>
+        )
       )}
     </>
   );

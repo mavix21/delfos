@@ -12,7 +12,12 @@ const Tag = Schema.Uint8ArrayFromBase64Url;
 
 const utf8 = new TextEncoder();
 
-export type SealPurpose = "csrf" | "standing" | "quote" | "registration";
+export type SealPurpose =
+  | "csrf"
+  | "standing"
+  | "quote"
+  | "registration"
+  | "sign-in";
 
 export class RequestSeal extends Context.Service<RequestSeal>()(
   "@delfos/relayer/RequestSeal",

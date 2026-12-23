@@ -8,6 +8,7 @@
     "./dollars": "./src/dollars.ts",
     "./errors": "./src/errors.ts",
     "./ledger": "./src/ledger.ts",
+    "./owner-proof": "./src/owner-proof.ts",
     "./registration": "./src/registration.ts",
     "./release": "./src/release.ts",
     "./round": "./src/round.ts",

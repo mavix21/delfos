@@ -8,6 +8,7 @@ import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
 import { currentRound, holdings } from "./round.ts";
 import { i128, market, NOW, struct, testTrader, u64 } from "./test/trades.ts";
+import { TradeIntent } from "./trade.ts";
 
 const { world, evidence } = testTrader({
   credentialId: Uint8Array.of(1),
@@ -90,10 +91,48 @@ it.effect(
       );
 
       const failure = yield* Effect.flip(
-        holdings(ContractId.make(market), evidence.account),
+        holdings(ContractId.make(market), evidence.account, null),
       );
 
       assert.instanceOf(failure, TradeRejected);
       assert.equal(failure.reason, "market");
     }).pipe(Effect.provide(Ledger.testnet)),
+);
+
+it.effect.each([
+  {
+    name: "a buy from Cash",
+    action: "buy" as const,
+    left: { cash: 7_000_000n, Yes: 5_000_000n, No: 1_000_000n },
+  },
+  {
+    name: "a cash-out from its position",
+    action: "sell" as const,
+    left: { cash: 10_000_000n, Yes: 2_000_000n, No: 1_000_000n },
+  },
+])("takes $name while it is unsettled", ({ action, left }) =>
+  Effect.gen(function* () {
+    chain.views.set("balance", i128("10000000"));
+    chain.views.set(
+      "position",
+      struct([
+        ["no", i128("1000000")],
+        ["yes", i128("5000000")],
+      ]),
+    );
+
+    const unsettled = TradeIntent.make({
+      market: ContractId.make(market),
+      action,
+      outcome: "Yes",
+      amount: 3_000_000n,
+      minOut: 1n,
+      expiresAt: NOW,
+    });
+
+    assert.deepStrictEqual(
+      yield* holdings(unsettled.market, evidence.account, unsettled),
+      left,
+    );
+  }).pipe(Effect.provide(Ledger.testnet)),
 );

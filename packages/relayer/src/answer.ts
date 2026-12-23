@@ -1,3 +1,4 @@
+import { SignIn } from "@delfos/account/owner-proof";
 import { Registration } from "@delfos/account/registration";
 import { AccountRelease, ContractId } from "@delfos/account/release";
 import { TradeIntent } from "@delfos/account/trade";
@@ -21,8 +22,14 @@ export const RegistrationRequest = Schema.Union([
   }),
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
+export const SignInRequest = Schema.Union([
+  Schema.TaggedStruct("Begin", {}),
+  Schema.TaggedStruct("Assert", SignIn.fields),
+]).pipe(Schema.toTaggedUnion("_tag"));
+
 export const Rejection = Schema.Literals([
   "registration",
+  "sign-in",
   "route",
   "method",
   "origin",
@@ -54,6 +61,12 @@ export const SponsorshipAnswer = Schema.Union([
     release: AccountRelease,
   }),
   Schema.TaggedStruct("Created", { account: ContractId, credit: Credit }),
+  Schema.TaggedStruct("SignInChallenge", {
+    challenge: Schema.String,
+    release: AccountRelease,
+  }),
+  Schema.TaggedStruct("SignedIn", { account: ContractId }),
+  Schema.TaggedStruct("Unsettled", { trade: Schema.NullOr(TradeIntent) }),
   Schema.TaggedStruct("Browser", { csrfToken: Schema.String }),
   Schema.TaggedStruct("Quoted", {
     record: Schema.String,

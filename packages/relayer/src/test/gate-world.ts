@@ -149,7 +149,7 @@ export function gateWorld() {
       let cookie = cookieOf(entry.response) ?? "";
 
       const post = Effect.fn("post")(function* (
-        route: "quote" | "trade" | "registration",
+        route: "quote" | "trade" | "registration" | "sign-in",
         body: BodyInit,
         { headers = {}, env: workerEnv = visited }: Visit = {},
       ) {
@@ -213,6 +213,14 @@ export function gateWorld() {
       };
     });
 
+    const unsettled = (account: string) =>
+      exchange(
+        new Request(
+          `${origin}/api/sponsorship/unsettled?account=${encodeURIComponent(account)}`,
+        ),
+        env(),
+      ).pipe(Effect.map(({ answer }) => answer));
+
     const introduce = (workerEnv: WorkerEnv) =>
       exchange(
         new Request(`${LOCAL_ORIGIN}/api/sponsorship/browser`),
@@ -222,6 +230,7 @@ export function gateWorld() {
     return {
       visit,
       introduce,
+      unsettled,
       report: gate.report(env()),
       fundUnpaid: gate.fundUnpaid(env()),
     };

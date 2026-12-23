@@ -8,7 +8,12 @@ import { Effect, Option, Schema } from "effect";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
 import { AccountRelease, ContractId } from "./release.ts";
-import { BTC_FACTORY, USDC_SAC, verifyMarket } from "./trade.ts";
+import {
+  BTC_FACTORY,
+  type TradeIntent,
+  USDC_SAC,
+  verifyMarket,
+} from "./trade.ts";
 
 const reader = {
   sponsor: AccountRelease.fields.sponsor.make(
@@ -72,14 +77,36 @@ export const currentRound = Effect.gen(function* () {
 });
 
 export const holdings = Effect.fn("holdings")(function* (
-  market: typeof ContractId.Type,
+  market: typeof ContractId.Type | null,
   account: typeof ContractId.Type,
+  unsettled: TradeIntent | null,
 ) {
   const owner = Address.fromString(account).toScVal();
   const cash = yield* read(USDC_SAC, "balance", owner, Dollars);
-  const position = yield* read(market, "position", owner, Position);
 
-  return { cash, Yes: position.yes, No: position.no };
+  const position = market
+    ? yield* read(market, "position", owner, Position)
+    : { yes: 0n, no: 0n };
+
+  const available = (
+    held: bigint,
+    isSpentBy: (trade: TradeIntent) => boolean,
+  ) => {
+    if (!unsettled || !isSpentBy(unsettled)) return held;
+
+    return held > unsettled.amount ? held - unsettled.amount : 0n;
+  };
+
+  const sells = (outcome: TradeIntent["outcome"]) => (trade: TradeIntent) =>
+    trade.action === "sell" &&
+    trade.market === market &&
+    trade.outcome === outcome;
+
+  return {
+    cash: available(cash, ({ action }) => action === "buy"),
+    Yes: available(position.yes, sells("Yes")),
+    No: available(position.no, sells("No")),
+  };
 });
 
 export { reader };

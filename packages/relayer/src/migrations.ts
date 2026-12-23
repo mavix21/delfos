@@ -166,8 +166,24 @@ const onboarding = Effect.gen(function* () {
   `;
 });
 
+const signIn = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+
+  yield* sql`
+    create table sign_in_challenge (
+      challenge text primary key,
+      browser text not null,
+      origin text not null,
+      expires_at timestamptz not null
+    )
+  `;
+
+  yield* sql`create index sign_in_expiry on sign_in_challenge (expires_at)`;
+});
+
 export const migrations = {
   "0001_submission_journal": submissionJournal,
   "0002_shared_capacity": sharedCapacity,
   "0003_onboarding": onboarding,
+  "0004_sign_in": signIn,
 };

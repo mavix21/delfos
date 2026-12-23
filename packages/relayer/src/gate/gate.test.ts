@@ -1,6 +1,7 @@
-import { read, trade } from "@delfos/account/test/submissions";
+import { derived, read, trade } from "@delfos/account/test/submissions";
+import { TradeIntent } from "@delfos/account/trade";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import { SponsorshipAnswer } from "../answer.ts";
 import {
@@ -12,7 +13,8 @@ import { logsDuring, SEQUENCE } from "../test/world.ts";
 
 const world = gateWorld();
 
-const { Busy, Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
+const { Busy, Pending, Rejected, Unavailable, Unsettled } =
+  SponsorshipAnswer.cases;
 
 const BUSY = Busy.make({ retryAfterSeconds: 5 });
 
@@ -167,6 +169,34 @@ describe("gating sponsorship requests", () => {
         );
 
         yield* Fiber.interrupt(stalled);
+      }),
+  );
+
+  it.effect(
+    "shows an account its open trade without a cookie until the ledger has it",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const { visit, unsettled } = world.open();
+        const trader = yield* visit();
+        const signed = yield* trader.signed(1_001n);
+        const none = Unsettled.make({ trade: null });
+
+        assert.deepStrictEqual(yield* unsettled(derived.account), none);
+
+        yield* trader.submit(signed);
+
+        assert.deepStrictEqual(
+          yield* unsettled(derived.account),
+          Unsettled.make({
+            trade: yield* Schema.decodeEffect(TradeIntent)(signed.intent),
+          }),
+        );
+        assert.deepStrictEqual(yield* unsettled(signed.intent.market), none);
+
+        world.land(world.lastSent);
+
+        assert.deepStrictEqual(yield* unsettled(derived.account), none);
       }),
   );
 

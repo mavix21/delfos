@@ -6,7 +6,7 @@ import {
   KNOWN_AUTH_DIGEST_SCHEMES,
 } from "smart-account-kit";
 
-import type { Passkey } from "./creation.ts";
+import { CreationClaim, type Passkey } from "./creation.ts";
 import { type AccountRelease, isRelyingPartyOrigin } from "./release.ts";
 
 const AUTHENTICATOR_DATA_BYTES = 37;
@@ -29,6 +29,17 @@ const ClientData = Schema.fromJsonString(
     topOrigin: Schema.optionalKey(Schema.Never),
   }),
 );
+
+export const SignIn = Schema.Struct({
+  challenge: Schema.String,
+  credentialId: CreationClaim.fields.credentialId,
+  userHandle: Schema.Uint8ArrayFromBase64Url,
+  clientDataJSON: Schema.Uint8ArrayFromBase64Url,
+  authenticatorData: Schema.Uint8ArrayFromBase64Url,
+  signature: Schema.Uint8ArrayFromBase64Url,
+});
+
+export type SignIn = typeof SignIn.Type;
 
 const base64Url = Schema.encodeSync(Schema.Uint8ArrayFromBase64Url);
 
@@ -61,9 +72,30 @@ export function isOwnerAssertion(
   return Option.exists(
     Option.all({ digest, parts: assertionParts(assertion) }),
     ({ digest: { authDigest }, parts }) =>
-      isClientData(release, parts.clientData, base64Url(authDigest)) &&
+      isClientData(parts.clientData, base64Url(authDigest), (origin) =>
+        isRelyingPartyOrigin(release, origin),
+      ) &&
       isAuthenticatorData(release, parts.authenticatorData, "assertion") &&
-      isOwnerSignature(owner, parts),
+      parts.signature.length === SIGNATURE_BYTES &&
+      isOwnerSignature(owner, parts, { lowS: true }),
+  );
+}
+
+export function isSignIn(
+  release: AccountRelease,
+  origin: string,
+  owner: Passkey,
+  { challenge, clientDataJSON, authenticatorData, signature }: SignIn,
+) {
+  return (
+    isRelyingPartyOrigin(release, origin) &&
+    isClientData(clientDataJSON, challenge, (claimed) => claimed === origin) &&
+    isAuthenticatorData(release, authenticatorData, "assertion") &&
+    isOwnerSignature(
+      owner,
+      { clientData: clientDataJSON, authenticatorData, signature },
+      { format: "der", lowS: false },
+    )
   );
 }
 
@@ -97,9 +129,9 @@ function namedBytes(entry: xdr.ScMapEntry | undefined, field: string) {
 }
 
 function isClientData(
-  release: AccountRelease,
   clientData: Uint8Array,
   challenge: string,
+  isExpectedOrigin: (origin: string) => boolean,
 ) {
   return Option.liftThrowable((bytes: Uint8Array) => utf8.decode(bytes))(
     clientData,
@@ -107,8 +139,7 @@ function isClientData(
     Option.flatMap(Schema.decodeUnknownOption(ClientData)),
     Option.exists(
       (client) =>
-        client.challenge === challenge &&
-        isRelyingPartyOrigin(release, client.origin),
+        client.challenge === challenge && isExpectedOrigin(client.origin),
     ),
   );
 }
@@ -138,15 +169,14 @@ function isOwnerSignature(
     readonly clientData: Uint8Array;
     readonly signature: Uint8Array;
   },
+  encoding: { readonly format?: "der"; readonly lowS: boolean },
 ) {
-  if (parts.signature.length !== SIGNATURE_BYTES) return false;
-
   const signed = new Uint8Array(parts.authenticatorData.length + 32);
   signed.set(parts.authenticatorData);
   signed.set(hash(parts.clientData), parts.authenticatorData.length);
 
   return Option.liftThrowable(() =>
-    p256.verify(parts.signature, signed, owner.publicKey, { lowS: true }),
+    p256.verify(parts.signature, signed, owner.publicKey, encoding),
   )().pipe(Option.contains(true));
 }
 

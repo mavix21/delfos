@@ -1,7 +1,10 @@
+import { accountForCredential } from "@delfos/account/creation";
+import { isSignIn } from "@delfos/account/owner-proof";
 import { verifyRegistration } from "@delfos/account/registration";
 import {
   type Credit,
   RegistrationRequest,
+  SignInRequest,
   SponsorshipAnswer,
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
@@ -15,6 +18,56 @@ import { expect, test, type Page } from "@playwright/test";
 import { toCrossJSON } from "seroval";
 
 const origin = "https://" + RP_ID;
+
+const accountKey = "stellar-testnet";
+
+const { Browser, Challenge, Created, Pending, SignedIn } =
+  SponsorshipAnswer.cases;
+
+const { SignInChallenge, Unavailable, Unsettled } = SponsorshipAnswer.cases;
+
+const opaque = () =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+
+const remembering = (account: string) => ({
+  cookies: [],
+  origins: [
+    {
+      origin,
+      localStorage: [],
+      indexedDB: [
+        {
+          name: "keyval-store",
+          version: 1,
+          stores: [
+            {
+              name: "keyval",
+              autoIncrement: false,
+              records: [{ key: accountKey, value: account }],
+              indexes: [],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+async function storedAccounts(page: Page) {
+  const { origins } = await page.context().storageState({ indexedDB: true });
+
+  return origins.find((entry) => entry.origin === origin);
+}
+
+const holding = (...accounts: Array<string>) => ({
+  indexedDB: [
+    {
+      stores: [
+        { records: accounts.map((value) => ({ key: accountKey, value })) },
+      ],
+    },
+  ],
+});
 
 const at = (seconds: number) => new Date((Number(NOW) + seconds) * 1000);
 
@@ -35,6 +88,9 @@ async function openRound(page: Page, guest = false) {
     credentialId,
     publicKey,
   });
+
+  if (!guest)
+    await page.context().setStorageState(remembering(session.evidence.account));
 
   const device = await page.context().newCDPSession(page);
   await device.send("WebAuthn.enable");
@@ -69,10 +125,10 @@ async function openRound(page: Page, guest = false) {
   let assertions = 0;
   device.on("WebAuthn.credentialAsserted", () => assertions++);
   await page.addInitScript(() => {
-    let prompts = 0;
     const get = navigator.credentials.get.bind(navigator.credentials);
     navigator.credentials.get = async (options) => {
-      sessionStorage.setItem("prompts", String(++prompts));
+      const prompts = Number(sessionStorage.getItem("prompts")) + 1;
+      sessionStorage.setItem("prompts", String(prompts));
 
       if (sessionStorage.getItem("cancelNext")) {
         sessionStorage.removeItem("cancelNext");
@@ -86,8 +142,13 @@ async function openRound(page: Page, guest = false) {
   await page.route(origin + "/**", async (route) => {
     const url = new URL(route.request().url());
 
-    if (url.pathname === "/api/trader" && !guest)
-      return route.fulfill({ json: session });
+    if (url.pathname === "/api/trader") return route.fulfill({ json: session });
+
+    if (url.pathname === "/api/sponsorship/browser")
+      return route.fulfill({ json: Browser.make({ csrfToken: opaque() }) });
+
+    if (url.pathname === "/api/sponsorship/unsettled")
+      return route.fulfill({ json: Unsettled.make({ trade: null }) });
 
     if (url.pathname.startsWith("/_serverFn/"))
       return route.fulfill({
@@ -118,7 +179,9 @@ async function openRound(page: Page, guest = false) {
     assertions,
   });
 
-  return { attempts, saleAmount, device };
+  const owner = { credentialId, publicKey };
+
+  return { attempts, saleAmount, device, authenticatorId, owner };
 }
 
 test("cancellation preserves the order and each fresh confirmation uses one passkey assertion", async ({
@@ -210,15 +273,7 @@ test("one resident passkey survives setup interruption without an assertion", as
 }) => {
   const { device, attempts } = await openRound(page, true);
 
-  const { Browser, Challenge, Pending, Created, Unavailable } =
-    SponsorshipAnswer.cases;
-
   const registrationId = crypto.randomUUID();
-
-  const opaque = () =>
-    Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
-      "base64url",
-    );
 
   const userHandle = opaque();
   const challenge = opaque();
@@ -228,9 +283,6 @@ test("one resident passkey survives setup interruption without an assertion", as
       credentials.push(credential.userHandle);
   });
   const registered = Promise.withResolvers<(typeof Created.Type)["account"]>();
-  await page.route(origin + "/api/sponsorship/browser", (route) =>
-    route.fulfill({ json: Browser.make({ csrfToken: opaque() }) }),
-  );
   await page.route(origin + "/api/sponsorship/registration", async (route) => {
     const request = Schema.decodeUnknownSync(RegistrationRequest)(
       route.request().postDataJSON(),
@@ -275,17 +327,7 @@ test("one resident passkey survives setup interruption without an assertion", as
 
   await page.reload();
 
-  const remembered = async () => {
-    const state = await page.context().storageState({ indexedDB: true });
-
-    return state.origins.find((entry) => entry.origin === origin);
-  };
-
-  await expect.poll(remembered).toMatchObject({
-    indexedDB: [
-      { stores: [{ records: [{ key: "stellar-testnet", value: account }] }] },
-    ],
-  });
+  await expect.poll(() => storedAccounts(page)).toMatchObject(holding(account));
   await expect
     .poll(
       async () => {
@@ -301,4 +343,110 @@ test("one resident passkey survives setup interruption without an assertion", as
     Buffer.from(userHandle, "base64url").toString("base64"),
   ]);
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
+});
+
+test("one assertion restores the account, reloads need none and a trade needs its own", async ({
+  page,
+}) => {
+  const { attempts, device, authenticatorId, owner } = await openRound(
+    page,
+    true,
+  );
+
+  const account = accountForCredential(release, owner.credentialId);
+  const challenges: Array<string> = [];
+  let reachable = true;
+
+  await page.route(origin + "/api/sponsorship/sign-in", (route) => {
+    const request = Schema.decodeUnknownSync(SignInRequest)(
+      route.request().postDataJSON(),
+    );
+
+    if (SignInRequest.guards.Begin(request)) {
+      challenges.push(opaque());
+
+      return route.fulfill({
+        json: SignInChallenge.make({
+          challenge: challenges.at(-1) ?? "",
+          release,
+        }),
+      });
+    }
+
+    expect(request.challenge).toBe(challenges.at(-1));
+    expect(request.credentialId).toEqual(owner.credentialId);
+    expect(Buffer.from(request.userHandle).toString("base64url")).toBe("AQID");
+    expect(isSignIn(release, origin, owner, request)).toBe(true);
+
+    return route.fulfill({
+      json: reachable ? SignedIn.make({ account }) : Unavailable.make({}),
+    });
+  });
+  await page.route(origin + "/api/sponsorship/unsettled*", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("account")).toBe(
+      account,
+    );
+
+    return route.fulfill({
+      json: reachable ? Unsettled.make({ trade: null }) : Unavailable.make({}),
+    });
+  });
+
+  const signIn = page.getByRole("button", { name: "Sign in with my passkey" });
+  const cash = page.getByRole("definition").first();
+
+  await signIn.waitFor();
+  expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
+
+  await page.evaluate(() => sessionStorage.setItem("cancelNext", "1"));
+  await signIn.click();
+  await expect.poll(attempts).toEqual({ prompts: 1, assertions: 0 });
+  await expect(signIn).toBeEnabled();
+  expect(await storedAccounts(page)).toMatchObject(holding());
+
+  reachable = false;
+  await signIn.click();
+  await expect.poll(attempts).toEqual({ prompts: 2, assertions: 1 });
+  await expect(signIn).toBeEnabled();
+  expect(await storedAccounts(page)).toMatchObject(holding());
+
+  reachable = true;
+  await signIn.click();
+  await expect(cash).toHaveText("$10.00");
+  expect(await storedAccounts(page)).toMatchObject(holding(account));
+
+  const restored = { prompts: 3, assertions: 2 };
+
+  await page.context().clearCookies();
+  await page.goto("about:blank");
+  await page.goBack();
+  await expect(cash).toHaveText("$10.00");
+
+  reachable = false;
+  await page.reload();
+  await page.getByText("Can’t reach the test network.").waitFor();
+  expect(await storedAccounts(page)).toMatchObject(holding(account));
+
+  reachable = true;
+  await page.clock.runFor(5_000);
+  await expect(cash).toHaveText("$10.00");
+  expect(await attempts()).toEqual(restored);
+
+  await page.getByRole("button", { name: "Check price" }).click();
+  await page.getByRole("button", { name: /Buy Yes for/ }).waitFor();
+  expect(await attempts()).toEqual(restored);
+  await page.getByRole("button", { name: /Buy Yes for/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  expect(await attempts()).toEqual({ prompts: 4, assertions: 3 });
+
+  await page.getByRole("button", { name: "This device" }).click();
+  await page.getByRole("button", { name: "Forget this device" }).click();
+  await signIn.waitFor();
+  expect(await storedAccounts(page)).toMatchObject(holding());
+
+  const { credentials } = await device.send("WebAuthn.getCredentials", {
+    authenticatorId,
+  });
+
+  expect(credentials).toHaveLength(1);
 });
