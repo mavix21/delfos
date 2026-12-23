@@ -1,3 +1,4 @@
+import { AccountRelease, LOCAL_RELYING_PARTY } from "@delfos/account/release";
 import { Effect, Option, Redacted, Schema } from "effect";
 
 import { GateClosed, RequestRejected } from "../errors.ts";
@@ -6,8 +7,8 @@ import type { WorkerEnv } from "./settings.ts";
 const ACTION = "register";
 const SERVICE = "https://challenges.cloudflare.com";
 
-const Host = Schema.String.check(
-  Schema.isPattern(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),
+const Host = AccountRelease.fields.relyingPartyId.check(
+  Schema.makeFilter((host) => host !== LOCAL_RELYING_PARTY),
 );
 
 const Widget = Schema.Struct({
@@ -108,6 +109,7 @@ export function challengePage(request: Request, widget: Turnstile) {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
         "Permissions-Policy":
           "publickey-credentials-create=(), publickey-credentials-get=()",
         "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}' ${SERVICE}; frame-src ${SERVICE}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,

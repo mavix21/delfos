@@ -200,8 +200,6 @@ export class SponsorshipGate {
         const work = verifyCaller(request, browser).pipe(
           Effect.flatMap(({ id }) => this.#register(request, settings, id)),
           Effect.catch(answerFailure),
-          this.#registrations.withPermitsIfAvailable(1),
-          this.#unlessThrottled("registrations", busy),
         );
 
         const answer = yield* this.#traffic
@@ -282,10 +280,13 @@ export class SponsorshipGate {
         ]),
         Effect.catchTags({
           SqlError: ({ _tag }) => unavailable(_tag),
+          SchemaError: ({ _tag }) => unavailable(_tag),
           NotAdmitted: ({ _tag }) => unavailable(_tag),
           GateClosed: ({ _tag }) => unavailable(_tag),
           RelayerMisconfigured: ({ _tag }) => unavailable(_tag),
         }),
+        this.#registrations.withPermitsIfAvailable(1),
+        this.#unlessThrottled("registrations", busy),
       );
     },
   );
