@@ -1,4 +1,4 @@
-import { accountForCredential } from "@delfos/account/creation";
+import { accountForCredential } from "@delfos/account/credential";
 import { isRelyingPartyOrigin } from "@delfos/account/release";
 import {
   type Credit,

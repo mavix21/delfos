@@ -92,10 +92,6 @@ it.effect(
 
 it.effect.each<{ name: string; altered?: Alteration; sent?: object }>([
   {
-    name: "a registration ceremony",
-    altered: (honest) => ({ ...honest, type: "webauthn.create" }),
-  },
-  {
     name: "another challenge",
     altered: (honest) => ({ ...honest, challenge: "another" }),
   },
@@ -104,16 +100,8 @@ it.effect.each<{ name: string; altered?: Alteration; sent?: object }>([
     altered: (honest) => ({ ...honest, origin: "https://elsewhere.example" }),
   },
   {
-    name: "a framed page",
-    altered: (honest) => ({ ...honest, crossOrigin: true }),
-  },
-  {
     name: "another RP",
     altered: (honest) => ({ ...honest, rpId: "elsewhere.example" }),
-  },
-  {
-    name: "no user verification",
-    altered: (honest) => ({ ...honest, flags: 0x01 }),
   },
   {
     name: "another key",

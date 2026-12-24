@@ -83,7 +83,7 @@ export default function Onboarding({
       .catch(setupFailure)
       .then((result) => {
         if (!current) return;
-        setSetup(result);
+        setSetup((chosen) => chosen ?? result);
 
         if (crediting.has(result)) onChange();
       });

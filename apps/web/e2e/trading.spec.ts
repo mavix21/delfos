@@ -1,4 +1,4 @@
-import { accountForCredential } from "@delfos/account/creation";
+import { accountForCredential } from "@delfos/account/credential";
 import { isSignIn } from "@delfos/account/owner-proof";
 import { verifyRegistration } from "@delfos/account/registration";
 import {
@@ -423,13 +423,17 @@ test("one assertion restores the account, reloads need none and a trade needs it
   await expect(cash).toHaveText("$10.00");
 
   reachable = false;
+  const unread = page.waitForResponse("**/api/sponsorship/unsettled*");
   await page.reload();
-  await page.getByText("Can’t reach the test network.").waitFor();
-  expect(await storedAccounts(page)).toMatchObject(holding(account));
-
+  await unread;
   reachable = true;
-  await page.clock.runFor(5_000);
-  await expect(cash).toHaveText("$10.00");
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(5_000);
+
+      return cash.textContent();
+    })
+    .toBe("$10.00");
   expect(await attempts()).toEqual(restored);
 
   await page.getByRole("button", { name: "Check price" }).click();

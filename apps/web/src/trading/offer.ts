@@ -36,6 +36,7 @@ export type Offer = {
 };
 
 export type AccountView = {
+  account: Account;
   market: Account | null;
   balances: Effect.Success<ReturnType<typeof holdings>>;
   unsettled: TradeIntent | null;
@@ -87,7 +88,7 @@ const view = Effect.fn("view")(function* (
 
   const balances = yield* holdings(market, account, answer.trade);
 
-  return { market, balances, unsettled: answer.trade };
+  return { account, market, balances, unsettled: answer.trade };
 });
 
 export function readAccount(

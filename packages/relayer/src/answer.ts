@@ -1,5 +1,4 @@
-import { SignIn } from "@delfos/account/owner-proof";
-import { Registration } from "@delfos/account/registration";
+import { Registration, SignIn } from "@delfos/account/credential";
 import { AccountRelease, ContractId } from "@delfos/account/release";
 import { TradeIntent } from "@delfos/account/trade";
 import { Schema } from "effect";

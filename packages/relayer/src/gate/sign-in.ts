@@ -1,8 +1,5 @@
-import {
-  accountForCredential,
-  deriveAccount,
-  verifyOwnerRule,
-} from "@delfos/account/creation";
+import { deriveAccount, verifyOwnerRule } from "@delfos/account/creation";
+import { accountForCredential } from "@delfos/account/credential";
 import { isSignIn } from "@delfos/account/owner-proof";
 import { type AccountRelease, verifyRelease } from "@delfos/account/release";
 import { Effect, Schema } from "effect";
