@@ -10,7 +10,7 @@ import {
 import { ReleaseDrift } from "./listing.ts";
 import { ROUND_LENGTH } from "./terms.ts";
 
-export const STARTS_PER_SEARCH = 200;
+export const STARTS_PER_SEARCH = 50;
 const SLOWEST_LEDGER_SECONDS = 6;
 
 export interface ListedMarket {

@@ -304,7 +304,7 @@ export class HouseChain extends Context.Service<
               ),
             ),
           isPoolFunded: (market) =>
-            invoke(market, Schema.Json, ["pool"]).pipe(
+            invoke(market, PoolJson, ["pool"]).pipe(
               Effect.map(Schema.is(FundedPool)),
             ),
           balance: (usdc, holder) =>
@@ -471,6 +471,8 @@ const StateJson = Schema.Struct({
 });
 
 const FundedPool = Schema.Struct({ Funded: Schema.Json });
+
+const PoolJson = Schema.Union([Schema.Literals(["Empty", "Paid"]), FundedPool]);
 
 const Succeeded = Schema.Struct({ tx_success: Schema.Json });
 

@@ -36,7 +36,9 @@ export class ReleaseWatch extends Context.Service<
         const inspect = Effect.gen(function* () {
           const feedProblem = yield* gateFeeds.pipe(
             Effect.as(null),
-            Effect.catch(({ message }) => Effect.succeed(message)),
+            Effect.catchTag("FeedMismatch", ({ message }) =>
+              Effect.succeed(message),
+            ),
           );
 
           const live = yield* Effect.forEach(

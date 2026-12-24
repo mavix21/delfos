@@ -10,6 +10,7 @@ import { roundKeeper } from "./rounds.ts";
 const POLL = "3 seconds";
 const WATCH_POLL = "5 minutes";
 const WATCH_RETRY = "30 seconds";
+const WATCH_LIMIT = "2 minutes";
 const UNCHECKED = "The feeds are unchecked";
 
 export interface Signers {
@@ -22,7 +23,7 @@ const watchKeeper = (pause: Ref.Ref<string | null>) => {
 
   return Effect.gen(function* () {
     const { inspect } = yield* ReleaseWatch;
-    const health = yield* attempt("watch the release", inspect);
+    const health = yield* attempt("watch the release", inspect, WATCH_LIMIT);
 
     yield* Ref.set(pause, health === null ? UNCHECKED : health.feed_problem);
 
@@ -42,8 +43,13 @@ export const keepRounds = Effect.fn("keepRounds")(function* (
 ) {
   const pause = yield* Ref.make<string | null>(UNCHECKED);
 
-  const rounds = roundKeeper(release, payer).pipe(
-    Effect.andThen(Effect.sleep(POLL)),
+  const rounds = roundKeeper(release, payer);
+  const tending = rounds.tend.pipe(Effect.andThen(Effect.sleep(POLL)));
+
+  const searches = rounds.search.pipe(
+    Effect.flatMap((isCaughtUp) =>
+      isCaughtUp ? Effect.sleep(POLL) : Effect.void,
+    ),
   );
 
   const listings = listingKeeper(release, house, pause).pipe(
@@ -52,7 +58,8 @@ export const keepRounds = Effect.fn("keepRounds")(function* (
 
   return yield* Effect.all(
     [
-      Effect.forever(rounds),
+      Effect.forever(tending),
+      Effect.forever(searches),
       Effect.forever(listings),
       Effect.forever(watchKeeper(pause)),
     ],

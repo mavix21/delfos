@@ -25,6 +25,7 @@ export interface Ledger {
   fixings: Map<number, Fixing & { readonly visibleFrom: number }>;
   finality: Map<string, Finality>;
   returnedPools: Set<string>;
+  poolReadSeconds: number;
   code: Map<string, string | null>;
   factoryConfig: FactoryConfig;
   resolverConfig: ResolverConfig;
@@ -41,7 +42,7 @@ export interface Ledger {
 const PRIMARY_UNAVAILABLE = 205;
 const CAPTURE_GRACE = 900;
 const LEDGER = 5_000_000;
-const LEDGERS_SINCE_RELEASE = 600;
+const LEDGERS_SINCE_RELEASE = 5_000;
 
 export const AGREEING: Fixing = { redstone: "Agreeing", chainlink: "Agreeing" };
 
@@ -51,6 +52,7 @@ export const ledgerFor = (release: Release): Ledger => ({
   fixings: new Map(),
   finality: new Map(),
   returnedPools: new Set(),
+  poolReadSeconds: 0,
   code: new Map([
     [release.factory, release.factory_wasm],
     [release.resolver, release.resolver_wasm],
@@ -340,7 +342,9 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
       finality: (market) =>
         Effect.sync(() => ledger.finality.get(market) ?? "Open"),
       isPoolFunded: (market) =>
-        Effect.sync(() => !ledger.returnedPools.has(market)),
+        Effect.sync(() => !ledger.returnedPools.has(market)).pipe(
+          Effect.delay(`${ledger.poolReadSeconds} seconds`),
+        ),
       balance: () => Effect.sync(() => ledger.balance),
       prepare: ({ contract, signer, call: [name, , argument = ""] }) =>
         Effect.gen(function* () {

@@ -51,10 +51,10 @@ export const listingKeeper = (
       LISTING_LIMIT,
     );
 
-    if (outcome !== null && (lastChance || isDecided(outcome))) {
-      yield* publish(Report.Listing({ start, outcome }));
-    }
+    if (outcome === null || !(lastChance || isDecided(outcome))) return;
 
-    if (lastChance || (outcome !== null && isDecided(outcome))) decided = start;
+    decided = start;
+
+    yield* publish(Report.Listing({ start, outcome }));
   });
 };
