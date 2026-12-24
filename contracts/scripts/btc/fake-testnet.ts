@@ -31,7 +31,7 @@ const EVICTED_SLOT = {
 };
 
 const MIN_TTL = 120_960;
-const FEED_WASM = "fe".repeat(32);
+export const FEED_WASM = "fe".repeat(32);
 
 const FEED_CONTRACTS: ReadonlyArray<string> = [
   PINNED_FEEDS.reflector,
@@ -446,6 +446,7 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
                     {
                       key: encoded,
                       xdr: toBase64(JSON.stringify(found.value)),
+                      lastModifiedLedgerSeq: LEDGER,
                       liveUntilLedgerSeq: found.liveUntil,
                     },
                   ]

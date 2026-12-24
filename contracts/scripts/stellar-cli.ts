@@ -29,7 +29,7 @@ export class StellarCli extends Context.Service<
         const command = args.slice(0, 3).join(" ");
 
         return Effect.tryPromise({
-          try: async () => {
+          try: async (signal) => {
             const child = Bun.spawn(["stellar", ...args], {
               cwd: resolve(import.meta.dirname, ".."),
               stdin:
@@ -38,6 +38,7 @@ export class StellarCli extends Context.Service<
                   : new TextEncoder().encode(input),
               stdout: "pipe",
               stderr: "pipe",
+              signal,
             });
 
             const [stdout, stderr] = await Promise.all([

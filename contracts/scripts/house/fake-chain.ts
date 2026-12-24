@@ -1,24 +1,30 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 
+import { TestnetRpc } from "../btc/rpc.ts";
 import {
+  CallRefused,
   ChainUnavailable,
   HouseChain,
   SubmissionUnknown,
   type FactoryConfig,
-  type Opening,
+  type Finality,
+  type Fixing,
   type ResolverConfig,
   type TransactionStatus,
 } from "./chain.ts";
 import { decodeEnvelope } from "./envelope.ts";
-import type { Release, Round } from "./terms.ts";
+import { instanceKeyXdr } from "./identity.ts";
+import { BTC_SEED, roundOf, type Release, type Round } from "./terms.ts";
 
 export interface Ledger {
   now: number;
-  pollsBeforeOpening: number;
-  opening: Opening;
+  publicationDelay: number;
+  fixings: Map<number, Fixing & { readonly visibleFrom: number }>;
+  finality: Map<string, Finality>;
+  returnedPools: Set<string>;
   code: Map<string, string | null>;
   factoryConfig: FactoryConfig;
   resolverConfig: ResolverConfig;
@@ -29,14 +35,22 @@ export interface Ledger {
   simulation: "succeeds" | "fails";
   submission: "applies" | "lost";
   transactions: Map<string, TransactionStatus>;
+  codec: (json: string) => Effect.Effect<string, ChainUnavailable>;
 }
 
-const POLL_SECONDS = 5;
+const PRIMARY_UNAVAILABLE = 205;
+const CAPTURE_GRACE = 900;
+const LEDGER = 5_000_000;
+const LEDGERS_SINCE_RELEASE = 600;
+
+export const AGREEING: Fixing = { redstone: "Agreeing", chainlink: "Agreeing" };
 
 export const ledgerFor = (release: Release): Ledger => ({
   now: 0,
-  pollsBeforeOpening: 0,
-  opening: "listable",
+  publicationDelay: 0,
+  fixings: new Map(),
+  finality: new Map(),
+  returnedPools: new Set(),
   code: new Map([
     [release.factory, release.factory_wasm],
     [release.resolver, release.resolver_wasm],
@@ -60,6 +74,7 @@ export const ledgerFor = (release: Release): Ledger => ({
   simulation: "succeeds",
   submission: "applies",
   transactions: new Map(),
+  codec: encodedRoundTrip,
 });
 
 const stellar = (args: ReadonlyArray<string>, input: string) =>
@@ -97,12 +112,38 @@ const contractCall = (
   sub_invocations: calls,
 });
 
-const simulated = (
-  release: Release,
-  round: Round,
-  redirect: string | null,
+const unsigned = (
+  source: string,
   fee: number,
-) => {
+  invocation: Schema.Json,
+  auth: ReadonlyArray<Schema.Json>,
+) =>
+  JSON.stringify({
+    tx: {
+      tx: {
+        source_account: source,
+        fee,
+        seq_num: "7",
+        cond: "none",
+        memo: "none",
+        operations: [
+          {
+            source_account: null,
+            body: {
+              invoke_host_function: {
+                host_function: { invoke_contract: invocation },
+                auth,
+              },
+            },
+          },
+        ],
+        ext: "v0",
+      },
+      signatures: [],
+    },
+  });
+
+const simulatedListing = (release: Release, round: Round, ledger: Ledger) => {
   const amount = { i128: String(round.listing.amount) };
 
   const listing = {
@@ -116,7 +157,7 @@ const simulated = (
     "transfer",
     [
       { address: release.provider },
-      { address: redirect ?? round.market },
+      { address: ledger.redirect ?? round.market },
       amount,
     ],
     [],
@@ -124,82 +165,213 @@ const simulated = (
 
   const seed = contractCall(round.market, "seed", [amount], [transfer]);
 
-  return JSON.stringify({
-    tx: {
-      tx: {
-        source_account: release.provider,
-        fee,
-        seq_num: "7",
-        cond: "none",
-        memo: "none",
-        operations: [
-          {
-            source_account: null,
-            body: {
-              invoke_host_function: {
-                host_function: { invoke_contract: listing },
-                auth: [
-                  {
-                    credentials: "source_account",
-                    root_invocation: {
-                      function: { contract_fn: listing },
-                      sub_invocations: [seed],
-                    },
-                  },
-                ],
-              },
-            },
-          },
-        ],
-        ext: "v0",
+  return unsigned(release.provider, ledger.fee, listing, [
+    {
+      credentials: "source_account",
+      root_invocation: {
+        function: { contract_fn: listing },
+        sub_invocations: [seed],
       },
-      signatures: [],
     },
-  });
+  ]);
 };
 
-export const fakeHouseChain = (
-  release: Release,
-  round: Round,
-  ledger: Ledger,
-) =>
+const permissionlessArgs = (name: string, argument = "") => {
+  if (name === "fix") return [{ u64: argument }];
+
+  return name === "resolve" ? [{ address: argument }] : [];
+};
+
+const Sent = Schema.fromJsonString(
+  Schema.Struct({
+    tx: Schema.Struct({
+      tx: Schema.Struct({
+        operations: Schema.Tuple([
+          Schema.Struct({
+            body: Schema.Struct({
+              invoke_host_function: Schema.Struct({
+                host_function: Schema.Struct({
+                  invoke_contract: Schema.Struct({
+                    contract_address: Schema.String,
+                    function_name: Schema.String,
+                    args: Schema.Array(
+                      Schema.Record(Schema.String, Schema.String),
+                    ),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        ]),
+      }),
+    }),
+  }),
+);
+
+const ledgerNow = (ledger: Ledger) =>
+  Effect.map(
+    Clock.currentTimeMillis,
+    (millis) => ledger.now + Math.floor(millis / 1000),
+  );
+
+export const fakeTestnetRpc = (release: Release, ledger: Ledger) =>
   Layer.succeed(
+    TestnetRpc,
+    TestnetRpc.of({
+      latestLedger: Effect.map(ledgerNow(ledger), (closeTime) => ({
+        sequence: LEDGER,
+        protocolVersion: 30,
+        closeTime,
+      })),
+      entries: (keys) =>
+        Effect.sync(() => {
+          const markets = [...ledger.registry.values()].map(
+            ({ market }) => market,
+          );
+
+          const deployed = new Set(
+            [release.factory, ...markets].map(instanceKeyXdr),
+          );
+
+          return {
+            latestLedger: LEDGER,
+            entries: keys.flatMap((key) =>
+              deployed.has(key)
+                ? [
+                    {
+                      key,
+                      xdr: "",
+                      lastModifiedLedgerSeq: LEDGER - LEDGERS_SINCE_RELEASE,
+                    },
+                  ]
+                : [],
+            ),
+          };
+        }),
+    }),
+  );
+
+export const fakeHouseChain = (release: Release, ledger: Ledger) => {
+  const roundAt = (market: string) =>
+    [...ledger.registry.values()].find((round) => round.market === market);
+
+  const refusal = Effect.fn("refusal")(function* (
+    name: string,
+    argument: string,
+  ) {
+    const now = yield* ledgerNow(ledger);
+    const listed = roundAt(argument);
+    const at = listed === undefined ? Number(argument) : listed.listing.cutoff;
+
+    const isKnown =
+      ledger.fixings.has(at) || now >= at + ledger.publicationDelay;
+
+    const isRefused =
+      (name === "fix" && !isKnown) ||
+      (name === "resolve" && !isKnown && now < at + CAPTURE_GRACE);
+
+    if (isRefused) {
+      return yield* new CallRefused({
+        operation: `simulate ${name}`,
+        code: PRIMARY_UNAVAILABLE,
+      });
+    }
+  });
+
+  const apply = Effect.fn("apply")(function* (xdr: string) {
+    const sent = yield* Schema.decodeEffect(Sent)(xdr);
+    const [{ body }] = sent.tx.tx.operations;
+    const call = body.invoke_host_function.host_function.invoke_contract;
+    const now = yield* ledgerNow(ledger);
+    const [argument = {}] = call.args;
+
+    if (call.function_name === "list_round") {
+      const round = roundOf(release, Number(argument["u64"]));
+
+      ledger.registry.set(round.start, round);
+      ledger.balance -= round.listing.amount;
+    }
+
+    if (call.function_name === "fix") {
+      ledger.fixings.set(Number(argument["u64"]), {
+        ...AGREEING,
+        visibleFrom: now,
+      });
+    }
+
+    if (call.function_name === "resolve") {
+      const market = argument["address"] ?? "";
+      const cutoff = roundAt(market)?.listing.cutoff ?? 0;
+
+      ledger.finality.set(market, ledger.fixings.has(cutoff) ? "Yes" : "Void");
+    }
+
+    if (call.function_name === "redeem_pool") {
+      ledger.returnedPools.add(call.contract_address);
+      ledger.balance += BTC_SEED;
+    }
+  });
+
+  return Layer.succeed(
     HouseChain,
     HouseChain.of({
-      ledgerTime: Effect.sync(() => ledger.now),
+      ledgerTime: ledgerNow(ledger),
       directCode: (contract) =>
         Effect.succeed(ledger.code.get(contract) ?? null),
       factoryConfig: () => Effect.succeed(ledger.factoryConfig),
       resolverConfig: () => Effect.succeed(ledger.resolverConfig),
       marketAt: (_, start) =>
-        Effect.succeed(ledger.registry.get(start)?.market ?? null),
+        Effect.sync(() => ledger.registry.get(start)?.market ?? null),
       listing: (_, market) => {
-        const listed = [...ledger.registry.values()].find(
-          (entry) => entry.market === market,
-        );
+        const listed = roundAt(market);
 
         return listed === undefined
           ? Effect.fail(new ChainUnavailable({ operation: "read listing" }))
           : Effect.succeed(listed.listing);
       },
-      opening: () =>
-        Effect.sync(() => {
-          if (ledger.pollsBeforeOpening <= 0) return ledger.opening;
+      fixing: (_, at) =>
+        Effect.map(ledgerNow(ledger), (now) => {
+          const recorded = ledger.fixings.get(at);
 
-          ledger.pollsBeforeOpening -= 1;
-          ledger.now += POLL_SECONDS;
-
-          return "missing";
+          return recorded === undefined || now < recorded.visibleFrom
+            ? null
+            : { redstone: recorded.redstone, chainlink: recorded.chainlink };
         }),
+      finality: (market) =>
+        Effect.sync(() => ledger.finality.get(market) ?? "Open"),
+      isPoolFunded: (market) =>
+        Effect.sync(() => !ledger.returnedPools.has(market)),
       balance: () => Effect.sync(() => ledger.balance),
-      prepare: () =>
-        ledger.simulation === "fails"
-          ? Effect.fail(
-              new ChainUnavailable({ operation: "simulate the listing" }),
-            )
-          : encodedRoundTrip(
-              simulated(release, round, ledger.redirect, ledger.fee),
-            ).pipe(Effect.flatMap(decodeEnvelope)),
+      prepare: ({ contract, signer, call: [name, , argument = ""] }) =>
+        Effect.gen(function* () {
+          if (ledger.simulation === "fails") {
+            return yield* new ChainUnavailable({
+              operation: `simulate ${name}`,
+            });
+          }
+
+          yield* refusal(name, argument);
+
+          const json =
+            name === "list_round"
+              ? simulatedListing(
+                  release,
+                  roundOf(release, Number(argument)),
+                  ledger,
+                )
+              : unsigned(
+                  signer,
+                  ledger.fee,
+                  {
+                    contract_address: contract,
+                    function_name: name,
+                    args: permissionlessArgs(name, argument),
+                  },
+                  [],
+                );
+
+          return yield* decodeEnvelope(yield* ledger.codec(json));
+        }),
       sign: (_, envelope) =>
         Effect.sync(() => {
           const xdr = JSON.stringify(envelope);
@@ -209,24 +381,23 @@ export const fakeHouseChain = (
             xdr,
           };
         }),
-      submit: (listing) =>
+      submit: ({ transaction, xdr }) =>
         Effect.gen(function* () {
-          ledger.registry.set(round.start, round);
-          ledger.balance -= round.listing.amount;
-          ledger.transactions.set(listing.transaction, "success");
+          yield* apply(xdr).pipe(Effect.orDie);
+
+          ledger.transactions.set(transaction, "success");
 
           if (ledger.submission === "lost") {
             ledger.submission = "applies";
 
-            return yield* new SubmissionUnknown({
-              transaction: listing.transaction,
-            });
+            return yield* new SubmissionUnknown({ transaction });
           }
         }),
       status: (transaction) =>
         Effect.sync(() => ledger.transactions.get(transaction) ?? "missing"),
     }),
   );
+};
 
 export const Signed = Schema.Struct({
   tx: Schema.Struct({ tx: Schema.Struct({ cond: Schema.Json }) }),

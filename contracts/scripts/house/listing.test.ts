@@ -13,8 +13,8 @@ import {
   TESTNET_USDC,
   SignerAlias,
 } from "../release-schema.ts";
-import { discover } from "./discovery.ts";
 import {
+  AGREEING,
   fakeHouseChain,
   ledgerFor,
   Signed,
@@ -64,6 +64,7 @@ const REQUEST: ListingRequest = {
 const funded = (): Ledger => ({
   ...ledgerFor(RELEASE),
   now: START + 5,
+  fixings: new Map([[START, { ...AGREEING, visibleFrom: START }]]),
   balance: BTC_SEED,
 });
 
@@ -80,7 +81,7 @@ const workspace = Effect.acquireRelease(
 
 const house = (root: string, ledger: Ledger) =>
   Layer.mergeAll(
-    fakeHouseChain(RELEASE, ROUND, ledger),
+    fakeHouseChain(RELEASE, ledger),
     Attempts.directory(join(root, REQUEST.journal)),
   );
 
@@ -110,7 +111,12 @@ describe("house listing", () => {
     () =>
       Effect.gen(function* () {
         const root = yield* workspace;
-        const ledger = { ...funded(), pollsBeforeOpening: 2 };
+
+        const ledger = {
+          ...funded(),
+          fixings: new Map([[START, { ...AGREEING, visibleFrom: START + 15 }]]),
+        };
+
         const outcome = yield* run(root, ledger);
         const attempt = yield* journal(root, ledger);
 
@@ -157,15 +163,17 @@ describe("house listing", () => {
     },
     {
       name: "a divergent opening",
-      ledger: (ledger) => ({ ...ledger, opening: "divergent" }),
+      ledger: (ledger) => ({
+        ...ledger,
+        fixings: new Map([
+          [START, { ...AGREEING, redstone: "Divergent", visibleFrom: START }],
+        ]),
+      }),
       outcome: ListingOutcome.Skipped({ reason: "divergent_opening" }),
     },
     {
       name: "an opening still missing when the window closes",
-      ledger: (ledger) => ({
-        ...ledger,
-        pollsBeforeOpening: Number.POSITIVE_INFINITY,
-      }),
+      ledger: (ledger) => ({ ...ledger, fixings: new Map() }),
       outcome: ListingOutcome.Skipped({ reason: "no_opening" }),
     },
     {
@@ -253,31 +261,6 @@ describe("house listing", () => {
             Effect.map((error) => error._tag),
           ),
           "ListingConflict",
-        );
-      }),
-  );
-});
-
-describe("listing discovery", () => {
-  it.effect(
-    "finds every listed round by start, across a slot with no listing",
-    () =>
-      Effect.gen(function* () {
-        const later = roundOf(RELEASE, START + 600);
-
-        const ledger = {
-          ...funded(),
-          registry: new Map([
-            [START, ROUND],
-            [START + 600, later],
-          ]),
-        };
-
-        assert.deepStrictEqual(
-          yield* discover(RELEASE, START - 1, START + 600).pipe(
-            Effect.provide(fakeHouseChain(RELEASE, ROUND, ledger)),
-          ),
-          [ROUND, later],
         );
       }),
   );

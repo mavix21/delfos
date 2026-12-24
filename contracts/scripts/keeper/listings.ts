@@ -1,0 +1,60 @@
+import { Effect, Ref } from "effect";
+
+import { HouseChain } from "../house/chain.ts";
+import { listBtcRound, ListingOutcome } from "../house/listing.ts";
+import { OPENING_WINDOW, ROUND_LENGTH, type Release } from "../house/terms.ts";
+import { Report, Reports, retryable } from "./reports.ts";
+
+const LISTING_LIMIT = "2 minutes";
+
+const isDecided = ListingOutcome.$match({
+  Listed: () => true,
+  AlreadyListed: () => true,
+  Skipped: ({ reason }) => reason !== "unfunded",
+  Pending: () => false,
+  Failed: () => false,
+});
+
+export const listingKeeper = (
+  release: Release,
+  house: string,
+  pause: Ref.Ref<string | null>,
+) => {
+  const attempt = retryable();
+  let decided: number | null = null;
+
+  return Effect.gen(function* () {
+    const chain = yield* HouseChain;
+    const { publish } = yield* Reports;
+    const now = yield* attempt("read the ledger time", chain.ledgerTime);
+
+    if (now === null) return;
+
+    const start = now - (now % ROUND_LENGTH);
+
+    if (start === decided) return;
+
+    const lastChance = now >= start + OPENING_WINDOW;
+    const problem = yield* Ref.get(pause);
+
+    if (problem !== null) {
+      if (!lastChance) return;
+
+      decided = start;
+
+      return yield* publish(Report.ListingPaused({ start, problem }));
+    }
+
+    const outcome = yield* attempt(
+      `list ${start}`,
+      listBtcRound(release, start, house),
+      LISTING_LIMIT,
+    );
+
+    if (outcome !== null && (lastChance || isDecided(outcome))) {
+      yield* publish(Report.Listing({ start, outcome }));
+    }
+
+    if (lastChance || (outcome !== null && isDecided(outcome))) decided = start;
+  });
+};

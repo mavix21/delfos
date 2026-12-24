@@ -14,7 +14,7 @@ export class EnvelopeRejected extends Schema.TaggedError<EnvelopeRejected>()(
   { problem: Schema.String },
 ) {
   override get message() {
-    return `The house refuses to sign this listing: ${this.problem}`;
+    return `Refused to sign this transaction: ${this.problem}`;
   }
 }
 
@@ -94,22 +94,52 @@ export const listingAuthorization = (release: Release, round: Round) => {
   };
 };
 
-export const approve = Effect.fn("approve")(function* (
-  release: Release,
-  round: Round,
+export interface ExpectedCall {
+  readonly contract: string;
+  readonly name: string;
+  readonly args: ReadonlyArray<Schema.Json>;
+  readonly auth: ReadonlyArray<Schema.Json>;
+}
+
+export const approveCall = Effect.fn("approveCall")(function* (
+  expected: ExpectedCall,
   envelope: Envelope,
 ) {
   const transaction = envelope.tx.tx;
   const [operation] = transaction.operations;
   const { host_function, auth } = operation.body.invoke_host_function;
 
-  const listing = {
+  const invocation = {
     invoke_contract: {
-      contract_address: release.factory,
-      function_name: "list_round",
-      args: listingArgs(round),
+      contract_address: expected.contract,
+      function_name: expected.name,
+      args: expected.args,
     },
   };
+
+  if (!isDeepStrictEqual(host_function, invocation)) {
+    return yield* new EnvelopeRejected({
+      problem: `it is not the expected ${expected.name} call`,
+    });
+  }
+
+  if (!isDeepStrictEqual(auth, expected.auth)) {
+    return yield* new EnvelopeRejected({
+      problem: `it authorizes something other than ${expected.name}`,
+    });
+  }
+
+  if (transaction.fee > FEE_CAP_STROOPS) {
+    return yield* new EnvelopeRejected({ problem: "its fee is above the cap" });
+  }
+});
+
+export const approve = Effect.fn("approve")(function* (
+  release: Release,
+  round: Round,
+  envelope: Envelope,
+) {
+  const transaction = envelope.tx.tx;
 
   if (transaction.source_account !== release.provider) {
     return yield* new EnvelopeRejected({
@@ -117,24 +147,15 @@ export const approve = Effect.fn("approve")(function* (
     });
   }
 
-  if (!isDeepStrictEqual(host_function, listing)) {
-    return yield* new EnvelopeRejected({
-      problem: "it does not list this round",
-    });
-  }
-
-  if (!isDeepStrictEqual(auth, [listingAuthorization(release, round)])) {
-    return yield* new EnvelopeRejected({
-      problem:
-        "its authorization is not exactly the listing, its seed and its transfer",
-    });
-  }
-
-  if (transaction.fee > FEE_CAP_STROOPS) {
-    return yield* new EnvelopeRejected({
-      problem: "its fee is above the house cap",
-    });
-  }
+  yield* approveCall(
+    {
+      contract: release.factory,
+      name: "list_round",
+      args: listingArgs(round),
+      auth: [listingAuthorization(release, round)],
+    },
+    envelope,
+  );
 
   return {
     tx: {

@@ -1,0 +1,201 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  AGREEING,
+  fakeHouseChain,
+  fakeTestnetRpc,
+  ledgerFor,
+  type Ledger,
+} from "../house/fake-chain.ts";
+import { Attempts, type Attempt } from "../house/journal.ts";
+import {
+  BTC_SEED,
+  HouseAccount,
+  roundOf,
+  type Release,
+} from "../house/terms.ts";
+import {
+  ContractId,
+  Digest,
+  SignerAlias,
+  TESTNET_USDC,
+} from "../release-schema.ts";
+import { keepRounds } from "./keeper.ts";
+import { ReleaseWatch, type ReleaseHealth } from "./release-watch.ts";
+import { Report, Reports } from "./reports.ts";
+
+const START = 1_800_000_000;
+
+const RELEASE: Release = {
+  network: "testnet",
+  factory: ContractId.make(
+    "CBU3SSEHZVGZDQDQDMVI3JFBSGAOHPUY3SQTW6ROLDPC2LYSRV562VZF",
+  ),
+  resolver: ContractId.make(
+    "CCB5NJ32SJYUFHHEZUMJSJECPLWJ3LPIVSDKYGC67BOGY3TY2LCELHL6",
+  ),
+  usdc: TESTNET_USDC,
+  provider: HouseAccount.make(
+    "GAV4FAALGMLOACJAT76XK7NLDHGPBLUEXR5OSBSU4HUBOEWSOD3FH6AH",
+  ),
+  fee_bps: 100,
+  factory_wasm: Digest.make("aa".repeat(32)),
+  resolver_wasm: Digest.make("bb".repeat(32)),
+  market_wasm: Digest.make("cc".repeat(32)),
+};
+
+const ROUND = roundOf(RELEASE, START);
+
+const testnet = (now: number): Ledger => ({
+  ...ledgerFor(RELEASE),
+  now,
+  publicationDelay: 30,
+  balance: 2n * BTC_SEED,
+  codec: Effect.succeed,
+});
+
+const HEALTHY: ReleaseHealth = {
+  feed_problem: null,
+  changed_feeds: [],
+  renew: [],
+};
+
+const memory = () => {
+  const attempts = new Map<number, Attempt>();
+
+  return Layer.succeed(
+    Attempts,
+    Attempts.of({
+      read: (start) => Effect.sync(() => attempts.get(start) ?? null),
+      record: (attempt) =>
+        Effect.sync(() => void attempts.set(attempt.start, attempt)),
+      forget: (start) => Effect.sync(() => void attempts.delete(start)),
+    }),
+  );
+};
+
+const keep = Effect.fn("keep")(function* (
+  ledger: Ledger,
+  seconds: number,
+  health = HEALTHY,
+) {
+  const reports: Array<Report> = [];
+
+  const fiber = yield* keepRounds(RELEASE, {
+    house: SignerAlias.make("house"),
+    payer: SignerAlias.make("payer"),
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        fakeHouseChain(RELEASE, ledger),
+        fakeTestnetRpc(RELEASE, ledger),
+        memory(),
+        Layer.succeed(
+          ReleaseWatch,
+          ReleaseWatch.of({ inspect: Effect.succeed(health) }),
+        ),
+        Layer.succeed(
+          Reports,
+          Reports.of({
+            publish: (report) => Effect.sync(() => void reports.push(report)),
+          }),
+        ),
+      ),
+    ),
+    Effect.forkChild,
+  );
+
+  for (let second = 0; second < seconds; second += 1) {
+    yield* TestClock.adjust("1 second");
+  }
+
+  yield* Fiber.interrupt(fiber);
+
+  return reports;
+});
+
+const fixed = (...times: ReadonlyArray<number>) =>
+  new Map(times.map((at) => [at, { ...AGREEING, visibleFrom: at }] as const));
+
+describe("round keeper", () => {
+  it.effect(
+    "captures each grid time once published, lists the round, resolves it and recovers its seed",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START - 5);
+
+        yield* keep(ledger, 370);
+
+        assert.deepStrictEqual(
+          [...ledger.registry.keys()],
+          [START, START + 300],
+        );
+        assert.strictEqual(ledger.finality.get(ROUND.market), "Yes");
+        assert.strictEqual(ledger.balance, BTC_SEED);
+        assert.isBelow(
+          ledger.fixings.get(START + 300)?.visibleFrom ?? Infinity,
+          START + 340,
+        );
+      }),
+  );
+
+  it.effect(
+    "voids rounds listed while it was away once their close is missed",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START + 1_195);
+
+        ledger.publicationDelay = Infinity;
+        ledger.fixings = fixed(START);
+        ledger.registry.set(START, ROUND);
+
+        const reports = yield* keep(ledger, 30);
+
+        assert.strictEqual(ledger.finality.get(ROUND.market), "Void");
+        assert.isTrue(
+          reports.some(
+            (report) =>
+              Report.$is("Resolved")(report) &&
+              report.market === ROUND.market &&
+              report.result === "Void",
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "stops new listings while a feed is incompatible and keeps capturing",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START - 5);
+        const problem = "The live redstone feed does not match";
+
+        const reports = yield* keep(ledger, 120, {
+          ...HEALTHY,
+          feed_problem: problem,
+        });
+
+        assert.strictEqual(ledger.registry.size, 0);
+        assert.isTrue(ledger.fixings.has(START));
+        assert.deepInclude(
+          reports,
+          Report.ListingPaused({ start: START, problem }),
+        );
+      }),
+  );
+
+  it.effect("reports a grid time nobody captured before its window ends", () =>
+    Effect.gen(function* () {
+      const ledger = testnet(START - 5);
+
+      ledger.publicationDelay = Infinity;
+
+      const reports = yield* keep(ledger, 910);
+
+      assert.deepInclude(reports, Report.CaptureMissed({ at: START }));
+      assert.notDeepInclude(reports, Report.CaptureMissed({ at: START + 300 }));
+    }),
+  );
+});

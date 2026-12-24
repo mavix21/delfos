@@ -70,10 +70,9 @@ it.effect("simulates the listing on behalf of the account that pays it", () =>
     const chain = yield* HouseChain;
 
     yield* chain.prepare({
-      factory: FACTORY,
+      contract: FACTORY,
       signer: HOUSE,
-      start: 300,
-      amount: 1n,
+      call: ["list_round", "--start", "300", "--amount", "1"],
     });
 
     assert.deepStrictEqual(simulationSources, [HOUSE]);

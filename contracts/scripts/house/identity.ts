@@ -10,6 +10,9 @@ const SCV_U64 = 5;
 const SCV_SYMBOL = 15;
 const SCV_VEC = 16;
 const SCV_ADDRESS = 18;
+const SCV_LEDGER_KEY_CONTRACT_INSTANCE = 20;
+const LEDGER_ENTRY_CONTRACT_DATA = 6;
+const DURABILITY_PERSISTENT = 1;
 const ADDRESS_ACCOUNT = 0;
 const ADDRESS_CONTRACT = 1;
 const PUBLIC_KEY_ED25519 = 0;
@@ -195,3 +198,13 @@ export const marketAddress = (
       roundSalt(start),
     ),
   );
+
+export const instanceKeyXdr = (contract: string) =>
+  Buffer.from(
+    concat(
+      u32(LEDGER_ENTRY_CONTRACT_DATA),
+      scAddress(contract),
+      u32(SCV_LEDGER_KEY_CONTRACT_INSTANCE),
+      u32(DURABILITY_PERSISTENT),
+    ),
+  ).toString("base64");

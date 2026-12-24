@@ -15,6 +15,7 @@ export type LatestLedger = typeof LatestLedger.Type;
 const Entry = Schema.Struct({
   key: Schema.String,
   xdr: Schema.String,
+  lastModifiedLedgerSeq: Schema.Int,
   liveUntilLedgerSeq: Schema.optionalKey(Schema.Int),
 });
 

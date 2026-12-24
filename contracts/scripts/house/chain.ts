@@ -42,20 +42,46 @@ export interface ResolverConfig {
   readonly length: number;
 }
 
-export type Opening = "missing" | "divergent" | "listable";
+export class CallRefused extends Schema.TaggedError<CallRefused>()(
+  "CallRefused",
+  { operation: Schema.String, code: Schema.Int },
+) {
+  override get message() {
+    return `Could not ${this.operation}: a contract refused it with error ${this.code}`;
+  }
+}
+
+const Verdict = Schema.Literals([
+  "Agreeing",
+  "Divergent",
+  "Invalid",
+  "Future",
+  "Stale",
+  "Late",
+]);
+
+export type Check = typeof Verdict.Type | "Unavailable";
+
+export interface Fixing {
+  readonly redstone: Check;
+  readonly chainlink: Check;
+}
+
+const Resolution = Schema.Literals(["Yes", "No", "Void"]);
+
+export type Finality = "Open" | typeof Resolution.Type;
 
 export type TransactionStatus = "success" | "failed" | "missing";
 
-export interface SignedListing {
+export interface SignedTransaction {
   readonly transaction: string;
   readonly xdr: string;
 }
 
-export interface ListingCall {
-  readonly factory: ContractId;
+export interface Invocation {
+  readonly contract: ContractId;
   readonly signer: string;
-  readonly start: number;
-  readonly amount: bigint;
+  readonly call: readonly [name: string, ...args: ReadonlyArray<string>];
 }
 
 export class HouseChain extends Context.Service<
@@ -79,22 +105,27 @@ export class HouseChain extends Context.Service<
       factory: ContractId,
       market: ContractId,
     ): Effect.Effect<Listing, ChainUnavailable>;
-    opening(
+    fixing(
       resolver: ContractId,
-      start: number,
-    ): Effect.Effect<Opening, ChainUnavailable>;
+      at: number,
+    ): Effect.Effect<Fixing | null, ChainUnavailable>;
+    finality(market: ContractId): Effect.Effect<Finality, ChainUnavailable>;
+    isPoolFunded(market: ContractId): Effect.Effect<boolean, ChainUnavailable>;
     balance(
       usdc: ContractId,
       holder: string,
     ): Effect.Effect<bigint, ChainUnavailable>;
     prepare(
-      call: ListingCall,
-    ): Effect.Effect<Envelope, ChainUnavailable | EnvelopeRejected>;
+      invocation: Invocation,
+    ): Effect.Effect<
+      Envelope,
+      ChainUnavailable | CallRefused | EnvelopeRejected
+    >;
     sign(
       signer: string,
       envelope: Schema.Json,
-    ): Effect.Effect<SignedListing, ChainUnavailable>;
-    submit(listing: SignedListing): Effect.Effect<void, SubmissionUnknown>;
+    ): Effect.Effect<SignedTransaction, ChainUnavailable>;
+    submit(signed: SignedTransaction): Effect.Effect<void, SubmissionUnknown>;
     status(
       transaction: string,
     ): Effect.Effect<TransactionStatus, ChainUnavailable>;
@@ -177,6 +208,22 @@ export class HouseChain extends Context.Service<
             .run(args, input)
             .pipe(Effect.mapError(() => new ChainUnavailable({ operation })));
 
+        const simulate = (operation: string, signer: string, built: string) =>
+          stellar
+            .run(
+              ["tx", "simulate", "--source-account", signer, ...TESTNET_FLAGS],
+              built,
+            )
+            .pipe(
+              Effect.mapError(({ detail }) => {
+                const code = CONTRACT_ERROR.exec(detail)?.[1];
+
+                return code === undefined
+                  ? new ChainUnavailable({ operation })
+                  : new CallRefused({ operation, code: Number(code) });
+              }),
+            );
+
         return HouseChain.of({
           ledgerTime: Effect.gen(function* () {
             const latest = yield* read(
@@ -234,58 +281,59 @@ export class HouseChain extends Context.Service<
             ]),
           listing: (factory, market) =>
             invoke(factory, ListingJson, ["listing", "--market", market]),
-          opening: (resolver, start) =>
+          fixing: (resolver, at) =>
             lookup(
-              `read the opening at ${start}`,
+              `read the fixing at ${at}`,
               FixingJson,
-              invocation(resolver, ["fixing", "--t", String(start)]),
+              invocation(resolver, ["fixing", "--t", String(at)]),
               MISSING_FIXING,
             ).pipe(
-              Effect.map((recorded): Opening => {
-                if (recorded === null) return "missing";
-
-                return [recorded.found.redstone, recorded.found.chainlink].some(
-                  isDivergent,
-                )
-                  ? "divergent"
-                  : "listable";
-              }),
+              Effect.map((recorded) =>
+                recorded === null
+                  ? null
+                  : {
+                      redstone: checkOf(recorded.found.redstone),
+                      chainlink: checkOf(recorded.found.chainlink),
+                    },
+              ),
+            ),
+          finality: (market) =>
+            invoke(market, StateJson, ["state"]).pipe(
+              Effect.map(({ finality }) =>
+                finality === "Open" ? finality : finality.Final,
+              ),
+            ),
+          isPoolFunded: (market) =>
+            invoke(market, Schema.Json, ["pool"]).pipe(
+              Effect.map(Schema.is(FundedPool)),
             ),
           balance: (usdc, holder) =>
             invoke(usdc, Schema.BigIntFromString, ["balance", "--id", holder]),
-          prepare: (call) =>
+          prepare: ({ contract, signer, call }) =>
             Effect.gen(function* () {
-              const built = yield* run("build the listing", [
+              const target = `${call[0]} on ${contract}`;
+
+              const built = yield* run(`build ${target}`, [
                 "contract",
                 "invoke",
                 "--id",
-                call.factory,
+                contract,
                 "--source-account",
-                call.signer,
+                signer,
                 "--build-only",
                 ...TESTNET_FLAGS,
                 "--",
-                "list_round",
-                "--start",
-                String(call.start),
-                "--amount",
-                String(call.amount),
+                ...call,
               ]);
 
-              const simulated = yield* run(
-                "simulate the listing",
-                [
-                  "tx",
-                  "simulate",
-                  "--source-account",
-                  call.signer,
-                  ...TESTNET_FLAGS,
-                ],
+              const simulated = yield* simulate(
+                `simulate ${target}`,
+                signer,
                 built,
               );
 
               const json = yield* run(
-                "decode the listing",
+                `decode ${target}`,
                 [
                   "xdr",
                   "decode",
@@ -302,32 +350,29 @@ export class HouseChain extends Context.Service<
           sign: (signer, envelope) =>
             Effect.gen(function* () {
               const unsigned = yield* run(
-                "encode the listing",
+                "encode the transaction",
                 ["xdr", "encode", "--type", "TransactionEnvelope"],
                 JSON.stringify(envelope),
               );
 
               const xdr = yield* run(
-                "sign the listing",
+                "sign the transaction",
                 ["tx", "sign", "--sign-with-key", signer, ...TESTNET_FLAGS],
                 unsigned,
               );
 
               const transaction = yield* run(
-                "hash the listing",
+                "hash the transaction",
                 ["tx", "hash", "--network-passphrase", TESTNET_PASSPHRASE],
                 xdr,
               );
 
               return { transaction, xdr };
             }),
-          submit: (listing) =>
-            stellar.run(["tx", "send", ...TESTNET_FLAGS], listing.xdr).pipe(
+          submit: ({ transaction, xdr }) =>
+            stellar.run(["tx", "send", ...TESTNET_FLAGS], xdr).pipe(
               Effect.asVoid,
-              Effect.mapError(
-                () =>
-                  new SubmissionUnknown({ transaction: listing.transaction }),
-              ),
+              Effect.mapError(() => new SubmissionUnknown({ transaction })),
             ),
           status: (transaction) => {
             const operation = `read transaction ${transaction}`;
@@ -364,6 +409,8 @@ export class HouseChain extends Context.Service<
 }
 
 export const MISSING_FIXING = "Error(Contract, #204)";
+
+const CONTRACT_ERROR = /Error\(Contract, #(\d+)\)/;
 
 const DirectWasm = Schema.Struct({ wasm: Digest });
 
@@ -406,15 +453,24 @@ const ListingJson = Schema.Struct({
   amount: Schema.BigIntFromString,
 });
 
-const Check = Schema.Union([
-  Schema.Struct({ Read: Schema.Tuple([Schema.String, Schema.Json]) }),
+const CheckJson = Schema.Union([
+  Schema.Struct({ Read: Schema.Tuple([Verdict, Schema.Json]) }),
   Schema.Struct({ Unavailable: Schema.Int }),
 ]);
 
-const FixingJson = Schema.Struct({ redstone: Check, chainlink: Check });
+const FixingJson = Schema.Struct({ redstone: CheckJson, chainlink: CheckJson });
 
-const isDivergent = (check: typeof Check.Type) =>
-  "Read" in check && check.Read[0] === "Divergent";
+const checkOf = (check: typeof CheckJson.Type): Check =>
+  "Read" in check ? check.Read[0] : "Unavailable";
+
+const StateJson = Schema.Struct({
+  finality: Schema.Union([
+    Schema.Literal("Open"),
+    Schema.Struct({ Final: Resolution }),
+  ]),
+});
+
+const FundedPool = Schema.Struct({ Funded: Schema.Json });
 
 const Succeeded = Schema.Struct({ tx_success: Schema.Json });
 
