@@ -56,7 +56,11 @@ export type SponsorshipOutcome = Data.TaggedEnum<{
   Failed: { readonly hash: string; readonly ledger: number };
   Expired: { readonly hash: string };
   Pending: { readonly hash: string; readonly purpose: Purpose };
-  Uncertain: { readonly hash: string; readonly purpose: Purpose };
+  Uncertain: {
+    readonly hash: string;
+    readonly purpose: Purpose;
+    readonly rejection?: string;
+  };
   Busy: { readonly retryAfterSeconds: number };
   Exhausted: {};
   Paused: {};
@@ -448,7 +452,8 @@ function outcomeOf(
     Expired: () => SponsorshipOutcome.Expired({ hash }),
     Pending: () => SponsorshipOutcome.Pending({ hash, purpose }),
     Duplicate: () => SponsorshipOutcome.Pending({ hash, purpose }),
-    Uncertain: () => SponsorshipOutcome.Uncertain({ hash, purpose }),
+    Uncertain: (uncertain) =>
+      SponsorshipOutcome.Uncertain({ ...uncertain, purpose }),
   });
 }
 
@@ -469,13 +474,17 @@ function answerOf(
 ) {
   return Option.gen(function* () {
     const { hash, purpose, outcome, ledger } = yield* journaled;
-    const included = yield* ledger;
+
+    if (purpose !== "Operation") return yield* Option.none();
+
     const settled = yield* outcome;
 
-    return purpose === "Operation" &&
-      (settled === "Succeeded" ||
-        (settled === "Failed" && Option.isSome(nonce)))
-      ? SponsorshipOutcome[settled]({ hash, ledger: included })
-      : yield* Option.none();
+    if (settled !== "Succeeded" && Option.isNone(nonce)) {
+      return yield* Option.none();
+    }
+
+    return settled === "Expired"
+      ? SponsorshipOutcome.Expired({ hash })
+      : SponsorshipOutcome[settled]({ hash, ledger: yield* ledger });
   });
 }

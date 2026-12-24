@@ -86,6 +86,7 @@ export interface OwnerAuthorization {
   readonly nonce: bigint;
   readonly deadline: bigint;
   readonly lastLedger: number;
+  readonly action: TradeIntent["action"];
 }
 
 export function operationOf(
@@ -226,6 +227,7 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
       nonce,
       deadline: intent.expiresAt - 1n,
       lastLedger: signatureExpirationLedger,
+      action: intent.action,
     }),
   } satisfies SponsoredOperation;
 });

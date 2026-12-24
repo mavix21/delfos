@@ -42,7 +42,7 @@ const {
 
 const maybeSent = Pending.make({});
 
-const isFinal = SponsorshipAnswer.isAnyOf(["Settled", "Failed"]);
+const isFinal = SponsorshipAnswer.isAnyOf(["Settled", "Failed", "Expired"]);
 
 const { AccountCreation, TreasuryPayment } = SubmissionRequest.cases;
 
@@ -71,7 +71,12 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
           .find(request)
           .pipe(
             Effect.map(Option.map(answerOutcome)),
-            Effect.map(Option.filter((answer) => !isUnsent(answer))),
+            Effect.map(
+              Option.filter(
+                (answer) =>
+                  isFinal(answer) || SponsorshipAnswer.guards.Pending(answer),
+              ),
+            ),
           );
 
       const waitInLine = Effect.fn("waitInLine")(function* (

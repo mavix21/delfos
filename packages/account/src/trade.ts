@@ -22,7 +22,9 @@ const MARKET_WASM_HASH =
 export const USDC_SAC =
   "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
-export const SIGNATURE_LEDGERS = 12;
+export const SIGNATURE_LEDGERS = { buy: 60, sell: 12 };
+
+const BUY_SIGNING_SECONDS = 120n;
 
 const UNITS_RANGE = Schema.isBetweenBigInt({
   minimum: 1n,
@@ -145,7 +147,12 @@ export const offerTrade = Effect.fn("offerTrade")(function* (
     return yield* new TradeRejected({ reason: "quote" });
   }
 
-  return { intent, fee, cutoff };
+  if (order.action === "sell") return { intent, fee, cutoff };
+
+  const deadline = intent.expiresAt + BUY_SIGNING_SECONDS;
+  const expiresAt = deadline < cutoff ? deadline : cutoff;
+
+  return { intent: { ...intent, expiresAt }, fee, cutoff };
 });
 
 export function tradeArgs(owner: string, intent: TradeIntent) {

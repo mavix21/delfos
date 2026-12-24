@@ -400,7 +400,7 @@ const verifyOwner = Effect.fn("verifyOwner")(function* (
 });
 
 function requireLive(
-  { deadline, lastLedger }: OwnerAuthorization,
+  { deadline, lastLedger, action }: OwnerAuthorization,
   latest: { readonly sequence: number; readonly closeTime: bigint },
 ) {
   if (latest.closeTime >= deadline) {
@@ -408,7 +408,7 @@ function requireLive(
   }
 
   return lastLedger > latest.sequence &&
-    lastLedger <= latest.sequence + SIGNATURE_LEDGERS + RPC_LEDGER_LAG
+    lastLedger <= latest.sequence + SIGNATURE_LEDGERS[action] + RPC_LEDGER_LAG
     ? Effect.void
     : Effect.fail(new SubmissionRejected({ reason: "authorization" }));
 }

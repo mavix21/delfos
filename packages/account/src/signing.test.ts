@@ -132,7 +132,7 @@ const refusals: ReadonlyArray<{
   },
   {
     name: "the quote stays open longer than the market allows",
-    quoted: { expiresAt: NOW + 60n },
+    quoted: { expiresAt: NOW + 200n },
     tag: "TradeRejected",
     reason: "quote",
   },

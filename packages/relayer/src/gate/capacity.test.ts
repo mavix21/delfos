@@ -59,7 +59,11 @@ describe("sharing the sponsor between traders", () => {
       const trader = yield* world.open().visit();
 
       const sent = yield* trader.signed(1n);
-      const queued = yield* Effect.forEach([2n, 3n, 4n, 5n], trader.signed);
+
+      const queued = yield* Effect.forEach([2n, 3n, 4n, 5n], (nonce) =>
+        trader.signed(nonce),
+      );
+
       const latecomer = yield* trader.signed(6n);
 
       yield* TestClock.setTime((Number(sent.intent.expiresAt) - 2) * 1_000);

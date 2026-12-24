@@ -15,7 +15,7 @@ import { Effect, Layer, Schema } from "effect";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "../ledger.ts";
 import { TreasuryId } from "../release.ts";
-import { connectTrader } from "../signing.ts";
+import { connectTrader, type QuotedTrade } from "../signing.ts";
 import { type Assertion, softwarePasskey } from "../software-passkey.ts";
 import { type SubmissionRequest, TEST_CREDIT } from "../sponsored-operation.ts";
 import { Submission } from "../submission.ts";
@@ -138,16 +138,32 @@ export const trade = (action: "buy" | "sell") => {
   };
 };
 
-export const ownerSigned = (altered?: (honest: Assertion) => Assertion) =>
+export const ownerSigned = ({
+  altered,
+  quoted = buy.quoted,
+  duringPrompt,
+}: {
+  altered?: (honest: Assertion) => Assertion;
+  quoted?: QuotedTrade;
+  duringPrompt?: (() => void) | undefined;
+} = {}) =>
   connectTrader(
     release,
     evidence,
     RP_ORIGIN,
-    passkey.passkeys(undefined, altered),
+    passkey.passkeys(duringPrompt, altered),
   ).pipe(
-    Effect.flatMap(({ prepare }) => prepare(buy.order, buy.quoted)),
+    Effect.flatMap(({ prepare }) => prepare(buy.order, quoted)),
     Effect.flatMap(({ confirm }) => confirm),
-    Effect.map(({ authorization }) => ({ ...trade("buy"), authorization })),
+    Effect.map((signed) => {
+      const purchase = trade("buy");
+
+      return {
+        ...purchase,
+        ...signed,
+        quote: { ...purchase.quote, ...signed.intent },
+      };
+    }),
     Effect.provide(Ledger.testnet),
   );
 
