@@ -28,7 +28,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { SponsorshipAnswer } from "../answer.ts";
+import { SponsorshipAnswer, type TradeBody } from "../answer.ts";
 import { databaseLayer } from "../database.ts";
 import { SponsorshipGate } from "../gate/gate.ts";
 import type { WorkerEnv } from "../gate/settings.ts";
@@ -95,11 +95,7 @@ interface QuoteChanges {
   readonly fee?: string;
 }
 
-export interface SignedTrade {
-  readonly record: string;
-  readonly intent: Omit<ReturnType<typeof trade>["intent"], never>;
-  readonly authorization: string;
-}
+export type SignedTrade = typeof TradeBody.Encoded;
 
 export function gateWorld() {
   const world = relayerWorld();
@@ -189,17 +185,23 @@ export function gateWorld() {
           options,
         );
 
-      const signed = Effect.fn("signed")(function* (nonce: bigint) {
+      const signed = Effect.fn("signed")(function* (
+        nonce: bigint,
+        duringPrompt?: () => void,
+      ) {
         const quoted = yield* quote();
 
         assert(SponsorshipAnswer.guards.Quoted(quoted));
         world.chain.record = (call) => [authorized(marketCall(call), nonce)];
 
-        const { authorization } = yield* ownerSigned();
+        const { authorization, intent } = yield* ownerSigned({
+          quoted,
+          duringPrompt,
+        });
 
         return {
           record: quoted.record,
-          intent: trade("buy").intent,
+          intent,
           authorization,
         };
       });

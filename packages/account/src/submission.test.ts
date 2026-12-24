@@ -325,7 +325,7 @@ const refusals: ReadonlyArray<{
   {
     name: "the signature has expired",
     arrange: () => {
-      chain.sequence = 1_012;
+      chain.sequence = 1_060;
     },
     tag: "SubmissionRejected",
     reason: "authorization",
@@ -638,7 +638,7 @@ describe("transaction submission", () => {
     "refuses a passkey assertion that $name before paying for a restore",
     ({ altered }) =>
       Effect.gen(function* () {
-        const request = yield* ownerSigned(altered);
+        const request = yield* ownerSigned({ altered });
 
         restoring(chain.restored)();
 
@@ -651,7 +651,7 @@ describe("transaction submission", () => {
 
   it.effect("bounds a trade to the ledgers its signature covers", () =>
     Effect.gen(function* () {
-      chain.sequence = 989;
+      chain.sequence = 941;
       const signed = yield* ownerSigned();
       chain.sequence = 1_000;
 

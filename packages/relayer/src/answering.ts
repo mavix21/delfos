@@ -67,8 +67,8 @@ export const answerOutcome = SponsorshipOutcome.$match({
   Expired: () => Expired.make({}),
   Pending: ({ hash, purpose }) =>
     purpose === "Operation" ? Pending.make({ hash }) : busy,
-  Uncertain: ({ hash, purpose }) =>
-    purpose === "Operation" ? Pending.make({ hash }) : busy,
+  Uncertain: ({ hash, purpose, rejection }) =>
+    purpose === "Operation" ? Pending.make(rejection ? {} : { hash }) : busy,
   Busy: () => busy,
   Exhausted: () => Unavailable.make({}),
   Paused: () => Unavailable.make({}),

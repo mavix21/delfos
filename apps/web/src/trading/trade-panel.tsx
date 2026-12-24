@@ -6,7 +6,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
-import { tradeLabel } from "./amounts";
+import { outcomeLabels, tradeLabel } from "./amounts";
 import { type Failure, failures, type Problem } from "./failures";
 import type { Offer } from "./offer";
 import type { Setup } from "./passkey";
@@ -260,7 +260,9 @@ export function TradePanel({
         ? m.reading_cash()
         : isExpired
           ? m.review_again()
-          : m.get_price()}
+          : buy
+            ? m.buy_outcome({ outcome: outcomeLabels[pick.outcome]() })
+            : m.get_price()}
     </Button>
   );
 

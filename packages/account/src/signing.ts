@@ -146,7 +146,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
           kit.signAuthEntry(unsigned, {
             credentialId: claim.credentialId,
             contextRuleIds: contextRuleIds(intent.action),
-            expiration: sequence + SIGNATURE_LEDGERS,
+            expiration: sequence + SIGNATURE_LEDGERS[intent.action],
           }),
         catch: (cause) =>
           new TradeRejected({

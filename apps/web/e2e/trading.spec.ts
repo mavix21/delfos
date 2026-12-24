@@ -55,7 +55,7 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   page,
 }) => {
   const { answers, attempts, land, submitted } = await openRound(page);
-  const price = page.getByRole("button", { name: "Check price" });
+  const price = page.getByRole("button", { name: /^Buy (Yes|No)$/ });
   const buy = page.getByRole("button", { name: /Buy Yes for/ });
   const cashOut = page.getByRole("button", { name: /Cash out for/ });
   const done = page.getByRole("button", { name: "Done" });
@@ -102,10 +102,11 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   await page.getByRole("tab", { name: "Cash out" }).click();
   await expect(amount).toHaveValue("6.94");
   await amount.fill("1,21000");
-  await price.click();
+  const salePrice = page.getByRole("button", { name: "Check price" });
+  await salePrice.click();
   await expect(page.getByTestId("at-stake")).toHaveText("$5.73");
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await price.click();
+  await salePrice.click();
   await cashOut.click();
   await receipt.waitFor();
   await done.click();
@@ -142,7 +143,7 @@ const setbacks: ReadonlyArray<{
   {
     name: "the sponsor is too busy to send it",
     answer: () => Busy.make({ retryAfterSeconds: 5 }),
-    next: "Check price",
+    next: /^Buy Yes$/,
   },
   {
     name: "its price expires before it is sent",
@@ -158,7 +159,7 @@ for (const { name, answer, next } of setbacks) {
 
     answers.push(answer);
     await amount.fill("3");
-    await page.getByRole("button", { name: "Check price" }).click();
+    await page.getByRole("button", { name: /^Buy Yes$/ }).click();
     await page.getByRole("button", { name: /Buy Yes for/ }).click();
     await expect.poll(submitted).toHaveLength(1);
     await expect(page.getByRole("button", { name: next })).toBeEnabled();
@@ -194,7 +195,7 @@ test("a guest sees a price and keeps the pick through account creation", async (
     });
   });
   const amount = page.getByRole("textbox");
-  const price = page.getByRole("button", { name: "Check price" });
+  const price = page.getByRole("button", { name: /^Buy (Yes|No)$/ });
   const no = page.getByRole("radio", { name: "No", exact: true });
   const proceeds = page.getByTestId("proceeds");
 
@@ -222,7 +223,7 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   const { attempts, submitted } = await openRound(page);
   const buy = page.getByRole("button", { name: /Buy Yes for/ });
   const refresh = page.getByRole("button", { name: "Get a new price" });
-  await page.getByRole("button", { name: "Check price" }).click();
+  await page.getByRole("button", { name: /^Buy Yes$/ }).click();
   await buy.waitFor();
   await page.clock.setFixedTime(at(30));
   await refresh.waitFor();
@@ -405,7 +406,7 @@ test("one assertion restores the account, reloads need none and a trade needs it
     .toBe("$10.00");
   expect(await attempts()).toEqual(restored);
 
-  await page.getByRole("button", { name: "Check price" }).click();
+  await page.getByRole("button", { name: /^Buy Yes$/ }).click();
   await page.getByRole("button", { name: /Buy Yes for/ }).waitFor();
   expect(await attempts()).toEqual(restored);
   await page.getByRole("button", { name: /Buy Yes for/ }).click();

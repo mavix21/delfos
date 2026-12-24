@@ -111,6 +111,7 @@
   "checking_price": "Consultando el precio…",
   "reading_cash": "Consultando tu dinero…",
   "sell_position": "Vender",
+  "buy_outcome": "Comprar {outcome}",
   "buy_for": "Comprar {outcome} por {amount}",
   "sell_for": "Vender por {amount}",
   "try_test_money": "Usar dinero de prueba",

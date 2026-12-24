@@ -111,6 +111,7 @@
   "checking_price": "Checking price…",
   "reading_cash": "Checking your Cash…",
   "sell_position": "Cash out",
+  "buy_outcome": "Buy {outcome}",
   "buy_for": "Buy {outcome} for {amount}",
   "sell_for": "Cash out for {amount}",
   "try_test_money": "Try with test money",

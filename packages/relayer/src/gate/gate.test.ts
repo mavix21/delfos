@@ -1,7 +1,9 @@
 import { derived, read, trade } from "@delfos/account/test/submissions";
 import { TradeIntent } from "@delfos/account/trade";
 import { assert, describe, it } from "@effect/vitest";
+import { xdr } from "@stellar/stellar-sdk";
 import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { SponsorshipAnswer } from "../answer.ts";
 import {
@@ -179,7 +181,13 @@ describe("gating sponsorship requests", () => {
         yield* world.startClock;
         const { visit, lookUp } = world.open();
         const trader = yield* visit();
-        const signed = yield* trader.signed(1_001n);
+
+        const signed = yield* trader.signed(1_001n, () => {
+          world.chain.closeTime += 60n;
+          world.chain.sequence += 20;
+        });
+
+        yield* TestClock.adjust("60 seconds");
         const none = Unsettled.make({ trade: null });
 
         assert.deepStrictEqual(
@@ -187,7 +195,13 @@ describe("gating sponsorship requests", () => {
           none,
         );
 
-        yield* trader.submit(signed);
+        assert.strictEqual((yield* trader.submit(signed))._tag, "Pending");
+        const { transaction } = read(world.lastSent);
+        assert.isAtLeast(
+          Number(transaction.timeBounds?.maxTime) -
+            Number(world.chain.closeTime),
+          29,
+        );
 
         assert.deepStrictEqual(
           yield* lookUp("unsettled", derived.account),
@@ -210,6 +224,30 @@ describe("gating sponsorship requests", () => {
           none,
         );
       }),
+  );
+
+  it.effect("returns proven trade expiry even when sponsorship pauses", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      const signed = yield* trader.signed(1_001n);
+
+      world.chain.submit = () => ({
+        status: "ERROR",
+        errorResultXdr: new xdr.TransactionResult({
+          feeCharged: xdr.Int64(0),
+          result: xdr.TransactionResultResult.txTooLate(),
+          ext: xdr.TransactionResultExt.v0(),
+        }).toXdr("base64"),
+      });
+
+      assert.deepStrictEqual(yield* trader.submit(signed), Pending.make({}));
+      world.chain.closeTime += 31n;
+      yield* world.setPaused("sponsorship", true);
+
+      assert.strictEqual((yield* trader.submit(signed))._tag, "Expired");
+      assert.strictEqual((yield* trader.submit(signed))._tag, "Expired");
+    }),
   );
 
   it.effect("serves only accounts with a verified creation", () =>
