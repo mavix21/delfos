@@ -164,6 +164,7 @@ export function TradePanel({
     const { intent } = confirmed;
     setProblem(undefined);
     setWork("signing");
+
     const signed = await confirmed
       .confirm()
       .catch((): Problem => ({ error: "signing" }));
