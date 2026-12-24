@@ -7,7 +7,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
 import { tradeLabel } from "./amounts";
-import { type Failure, failures } from "./failures";
+import { type Failure, failures, type Problem } from "./failures";
 import type { Offer } from "./offer";
 import type { Setup } from "./passkey";
 import { type Pick, takePick } from "./pick";
@@ -106,7 +106,11 @@ export function TradePanel({
     setWork("pricing");
 
     try {
-      const { requestOffer } = await import("./offer");
+      const [{ requestOffer }] = await Promise.all([
+        import("./offer"),
+        import("./settlement"),
+      ]);
+
       const result = await requestOffer(order, end, account);
 
       if (!("error" in result)) {
@@ -160,7 +164,10 @@ export function TradePanel({
     const { intent } = confirmed;
     setProblem(undefined);
     setWork("signing");
-    const signed = await confirmed.confirm();
+    const signed = await confirmed
+      .confirm()
+      .catch((): Problem => ({ error: "signing" }));
+
     setWork(undefined);
 
     if ("error" in signed) return stop(confirmed, signed.error);
