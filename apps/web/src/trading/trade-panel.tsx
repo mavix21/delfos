@@ -84,6 +84,13 @@ export function TradePanel({
       ? priced?.offer
       : undefined;
 
+  const remaining =
+    trade?.settled &&
+    view?.account === trade.account &&
+    view.market === trade.intent.market
+      ? view.balances[trade.intent.outcome]
+      : undefined;
+
   const secondsLeft = offer ? offer.intent.expiresAt - now : 0n;
   const isExpired = offer !== undefined && secondsLeft <= 0n;
 
@@ -160,7 +167,7 @@ export function TradePanel({
   }
 
   async function confirm(confirmed: Offer) {
-    if (!confirmed.confirm) return;
+    if (!confirmed.confirm || !account) return;
     const { intent } = confirmed;
     setProblem(undefined);
     setWork("signing");
@@ -173,7 +180,7 @@ export function TradePanel({
 
     if ("error" in signed) return stop(confirmed, signed.error);
 
-    setTrade({ intent, isMatched: false });
+    setTrade({ account, intent, isMatched: false });
     setReceiptOpen(true);
     const { settleTrade } = await import("./settlement");
 
@@ -297,10 +304,7 @@ export function TradePanel({
           </section>
         </div>
         {isReceiptOpen && trade && (
-          <Receipt
-            trade={trade}
-            remaining={trade.settled && balances?.[trade.intent.outcome]}
-          />
+          <Receipt trade={trade} remaining={remaining} />
         )}
       </div>
       <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
