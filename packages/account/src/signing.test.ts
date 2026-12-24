@@ -10,7 +10,7 @@ import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
 import { connectTrader, type Passkeys } from "./signing.ts";
 import { softwarePasskey } from "./software-passkey.ts";
-import type { TradeIntent } from "./trade.ts";
+import { offerTrade, type TradeIntent } from "./trade.ts";
 import {
   FACTORY,
   MARKET_CODE,
@@ -289,6 +289,25 @@ const lapses: ReadonlyArray<{
 ];
 
 describe("owner-signed trades", () => {
+  it.effect(
+    "allows time to sign a buy up to cutoff without extending a cash-out",
+    () =>
+      Effect.gen(function* () {
+        const cutoff = NOW + 90n;
+        chain.views.set("config", struct([["cutoff", u64(cutoff)]]));
+        const sale = quotedTrade("sell");
+
+        const purchase = yield* offerTrade(release, order);
+        const cashOut = yield* offerTrade(release, sale.order);
+
+        assert.strictEqual(purchase.intent.expiresAt, cutoff);
+        assert.strictEqual(
+          cashOut.intent.expiresAt,
+          sale.quoted.intent.expiresAt,
+        );
+      }).pipe(Effect.provide(Ledger.testnet)),
+  );
+
   it.effect.each(["buy", "sell"] as const)(
     "signs the exact %s the contracts accept",
     (action) =>

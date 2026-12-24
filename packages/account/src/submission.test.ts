@@ -239,7 +239,7 @@ const restoring = (restored: typeof chain.restored) => () => {
   chain.restored = restored;
 };
 
-const refusals: ReadonlyArray<{
+type Refusal = {
   readonly name: string;
   readonly request?: typeof SubmissionRequest.Encoded;
   readonly arrange?: () => void;
@@ -249,7 +249,9 @@ const refusals: ReadonlyArray<{
     | "AccountRejected"
     | "LedgerUnavailable";
   readonly reason?: string;
-}> = [
+};
+
+const refusals: ReadonlyArray<Refusal> = [
   {
     name: "the minimum output changes after signing",
     request: changedBuy({ minOut: "1" }),
@@ -330,14 +332,15 @@ const refusals: ReadonlyArray<{
     tag: "SubmissionRejected",
     reason: "authorization",
   },
-  {
-    name: "the signature outlives the allowed window",
+  ...[trade("buy"), trade("sell")].map<Refusal>((request) => ({
+    name: `the ${request.intent.action} signature outlives its allowed window`,
+    request,
     arrange: () => {
       chain.sequence = 997;
     },
     tag: "SubmissionRejected",
     reason: "authorization",
-  },
+  })),
   {
     name: "the quote has expired",
     arrange: () => {
