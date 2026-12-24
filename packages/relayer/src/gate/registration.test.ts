@@ -5,6 +5,7 @@ import {
   read,
   treasury,
 } from "@delfos/account/test/submissions";
+import { CreationClaim } from "@delfos/account/credential";
 import { release, RP_ORIGIN } from "@delfos/account/test/trades";
 import { assert, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -22,7 +23,7 @@ import { gateWorld, type Visitor } from "../test/gate-world.ts";
 const { Begin, Admit, Register, Resume } = RegistrationRequest.cases;
 const world = gateWorld();
 const host = "check.delfos.example";
-const { Rejected, Created } = SponsorshipAnswer.cases;
+const { Owner, Rejected, Created } = SponsorshipAnswer.cases;
 const refused = Rejected.make({ reason: "registration" });
 
 const post = (visitor: Visitor, body: Record<string, string>) =>
@@ -30,7 +31,7 @@ const post = (visitor: Visitor, body: Record<string, string>) =>
 
 const start = Effect.fn("start")(function* () {
   yield* world.startClock;
-  const { visit, fundUnpaid } = world.open({ fixture: false });
+  const { visit, fundUnpaid, lookUp } = world.open({ fixture: false });
 
   const browser = yield* visit({
     env: {
@@ -64,11 +65,11 @@ const start = Effect.fn("start")(function* () {
       : rpc(url, init),
   );
 
-  return { browser, admit, result, visit, fundUnpaid };
+  return { browser, admit, result, visit, fundUnpaid, lookUp };
 });
 
 const issue = Effect.fn("issue")(function* () {
-  const { browser, admit, visit, fundUnpaid } = yield* start();
+  const { browser, admit, visit, fundUnpaid, lookUp } = yield* start();
   const challenge = yield* post(browser, admit);
 
   assert(SponsorshipAnswer.guards.Challenge(challenge));
@@ -99,17 +100,31 @@ const issue = Effect.fn("issue")(function* () {
     }),
   );
 
-  return { browser, visit, register, resume, challenge, fundUnpaid };
+  return {
+    browser,
+    visit,
+    register,
+    resume,
+    challenge,
+    fundUnpaid,
+    lookUp,
+  };
 });
 
 const confirm = Effect.fn("confirm")(function* () {
-  const { browser, register, resume, fundUnpaid } = yield* issue();
+  const { browser, register, resume, fundUnpaid, lookUp } = yield* issue();
   world.chain.executables.delete(derived.account);
   yield* post(browser, register);
+  const transactionHash = world.lastHash;
   world.land(world.lastSent);
   world.chain.executables.set(derived.account, release.accountWasmHash);
 
-  return { check: post(browser, resume), fundUnpaid };
+  return {
+    check: post(browser, resume),
+    fundUnpaid,
+    owner: lookUp("owner", derived.account),
+    transactionHash,
+  };
 });
 
 const payouts = () =>
@@ -274,7 +289,9 @@ it.effect(
 
 it.effect("credits a confirmed account once through racing checks", () =>
   Effect.gen(function* () {
-    const { check } = yield* confirm();
+    const { check, owner, transactionHash } = yield* confirm();
+
+    assert.deepStrictEqual(yield* owner, Rejected.make({ reason: "account" }));
 
     const race = Effect.all([check, check, check, check], {
       concurrency: "unbounded",
@@ -282,6 +299,16 @@ it.effect("credits a confirmed account once through racing checks", () =>
 
     yield* race;
     assert.strictEqual(payouts().size, 1);
+    assert.deepStrictEqual(
+      yield* owner,
+      Owner.make({
+        release,
+        creation: yield* Schema.decodeEffect(CreationClaim)({
+          ...creation,
+          transactionHash,
+        }),
+      }),
+    );
 
     world.land(world.lastSent, "FAILED");
     assert.deepStrictEqual(yield* check, created("Pending"));

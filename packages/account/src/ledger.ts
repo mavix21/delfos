@@ -57,6 +57,7 @@ const RpcTransaction = Schema.Union([
     ledger: Schema.Int,
     envelope: Schema.String,
     charged: Schema.BigInt,
+    returned: Schema.UndefinedOr(Schema.String),
     ...RetainedHistory,
   }),
 ]);
@@ -79,6 +80,7 @@ export interface LedgerTransaction {
   readonly ledger: number;
   readonly envelope: string;
   readonly charged: Option.Option<bigint>;
+  readonly returned?: xdr.ScVal;
 }
 
 export interface PayerSequence {
@@ -255,6 +257,10 @@ export class Ledger extends Context.Service<
                 ledger: response.ledger,
                 envelope: response.envelopeXdr.toXdr("base64"),
                 charged: response.resultXdr.feeCharged,
+                returned:
+                  response.status === rpc.Api.GetTransactionStatus.SUCCESS
+                    ? response.returnValue?.toXdr("base64")
+                    : undefined,
               }),
             }),
           ),
@@ -270,6 +276,9 @@ export class Ledger extends Context.Service<
                     ledger: response.ledger,
                     envelope: response.envelope,
                     charged: Option.some(response.charged),
+                    ...(response.returned && {
+                      returned: xdr.ScVal.fromXdr(response.returned, "base64"),
+                    }),
                   }),
           })),
         ),

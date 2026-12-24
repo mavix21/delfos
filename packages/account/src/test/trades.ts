@@ -19,7 +19,13 @@ import type { Passkey } from "../credential.ts";
 import { fakeFetch, type FakeRpc, type Invocation } from "../fake-rpc.ts";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { AccountRelease } from "../release.ts";
-import { isOwnerTrade, tradeArgs, TradeIntent, TradeOrder } from "../trade.ts";
+import {
+  isOwnerTrade,
+  type SignedTerms,
+  tradeArgs,
+  TradeIntent,
+  TradeOrder,
+} from "../trade.ts";
 
 const ACCOUNT_CODE =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -276,8 +282,9 @@ export function browserTrader(owner: Passkey) {
     );
   };
 
-  const land = (intent: TradeIntent, status: "SUCCESS" | "FAILED") => {
-    const { market: contract, action, outcome, amount, minOut } = intent;
+  const land = ({ intent, authorization }: SignedTerms, bonus = 0n) => {
+    const { market: contract, action, outcome, amount } = intent;
+    const output = intent.minOut + bonus;
 
     const transaction = new TransactionBuilder(new Account(sponsor, "1"), {
       fee: BASE_FEE,
@@ -288,6 +295,9 @@ export function browserTrader(owner: Passkey) {
           contract,
           function: action,
           args: tradeArgs(evidence.account, intent),
+          auth: [
+            xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
+          ],
         }),
       )
       .setTimeout(0)
@@ -295,13 +305,18 @@ export function browserTrader(owner: Passkey) {
 
     const hash = xdr.encodeBytes(transaction.hash(), "hex");
 
-    if (!chain.landed.has(hash) && status === "SUCCESS") {
-      held.cash += action === "buy" ? -amount : minOut;
-      held[outcome] += action === "buy" ? minOut : -amount;
-      showHoldings();
-    }
+    if (chain.landed.has(hash)) return hash;
 
-    chain.landed.set(hash, { status, envelope: transaction.toXdr() });
+    held.cash += action === "buy" ? -amount : output;
+    held[outcome] += action === "buy" ? output : -amount;
+    showHoldings();
+    chain.landed.set(hash, {
+      status: "SUCCESS",
+      envelope: transaction.toXdr(),
+      returned: nativeToScVal(output, {
+        type: action === "buy" ? "u128" : "i128",
+      }),
+    });
 
     return hash;
   };

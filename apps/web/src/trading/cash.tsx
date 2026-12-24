@@ -1,19 +1,12 @@
-import type { TradeIntent } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { MonitorSmartphone } from "lucide-react";
 
 import { m } from "../paraglide/messages.js";
-import { dollars, outcomeLabels } from "./amounts";
+import { dollars, outcomeLabels, tradeLabel } from "./amounts";
 import type { AccountView } from "./offer";
 
 const outcomes = ["Yes", "No"] as const;
-
-function tradeLabel({ action, outcome, amount, minOut }: TradeIntent) {
-  return action === "buy"
-    ? m.buy_for({ outcome: outcomeLabels[outcome](), amount: dollars(amount) })
-    : m.sell_for({ amount: dollars(minOut) });
-}
 
 export function Cash({
   view,

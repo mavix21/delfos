@@ -9,8 +9,8 @@ import {
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
 import { release } from "@delfos/account/test/trades";
-import type { TradeIntent } from "@delfos/account/trade";
-import { expect, test } from "@playwright/test";
+import type { SignedTerms } from "@delfos/account/trade";
+import { expect, type Page, test } from "@playwright/test";
 
 import {
   at,
@@ -26,6 +26,7 @@ const {
   Challenge,
   Created,
   Expired,
+  Rejected,
   Pending,
   SignedIn,
   SignInChallenge,
@@ -34,6 +35,20 @@ const {
   Unsettled,
   Verification,
 } = SponsorshipAnswer.cases;
+
+async function passUntil(page: Page, reached: () => Promise<number>) {
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1_000);
+
+        return reached();
+      },
+      { intervals: [100] },
+    )
+    .toBe(1);
+  await page.clock.setFixedTime(at(0));
+}
 
 test("each buy and cash-out takes one confirmation and settles from the ledger", async ({
   page,
@@ -59,43 +74,35 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   expect(await attempts()).toEqual({ prompts: 1, assertions: 0 });
   expect(submitted()).toEqual([]);
 
-  const sent = Promise.withResolvers<TradeIntent>();
+  const sent: Array<SignedTerms> = [];
   answers.push(
     () => null,
-    (intent) => {
-      sent.resolve(intent);
+    () => Rejected.make({ reason: "browser" }),
+    (signed) => {
+      sent.push(signed);
 
       return Settled.make({ hash: "00".repeat(32), ledger: 1 });
     },
   );
   await price.click();
   await buy.click();
-  const intent = await sent.promise;
+  await passUntil(page, () => Promise.resolve(sent.length));
   await expect(done).toBeDisabled();
   await expect(receipt).toHaveCount(0);
 
-  const hash = land(intent, "SUCCESS");
-  await expect
-    .poll(
-      async () => {
-        await page.clock.runFor(1_000);
-
-        return receipt.count();
-      },
-      { intervals: [100] },
-    )
-    .toBe(1);
-  await page.clock.setFixedTime(at(0));
+  const [hash = ""] = sent.map((signed) => land(signed, 200_000n));
+  await passUntil(page, () => receipt.count());
   await expect(receipt).toHaveAttribute("href", new RegExp(hash));
+  await expect(page.getByTestId("received")).toHaveText("$3.94");
   await done.click();
   await expect(cash).toHaveText("$7.99");
   expect(await attempts()).toEqual({ prompts: 2, assertions: 1 });
 
   await page.getByRole("tab", { name: "Cash out" }).click();
-  await expect(amount).toHaveValue("6.92");
+  await expect(amount).toHaveValue("6.94");
   await amount.fill("1,21000");
   await price.click();
-  await expect(page.getByTestId("at-stake")).toHaveText("$5.71");
+  await expect(page.getByTestId("at-stake")).toHaveText("$5.73");
   await page.getByRole("button", { name: "All", exact: true }).click();
   await price.click();
   await cashOut.click();
@@ -104,7 +111,7 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   await expect(cash).toHaveText("$9.95");
   expect(submitted()).toEqual([
     { action: "buy", outcome: "Yes", amount: 20_100_000n },
-    { action: "sell", outcome: "Yes", amount: 69_215_572n },
+    { action: "sell", outcome: "Yes", amount: 69_415_572n },
   ]);
   expect(await attempts()).toEqual({ prompts: 3, assertions: 2 });
 });

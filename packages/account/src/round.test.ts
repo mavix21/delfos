@@ -17,14 +17,14 @@ import {
   testTrader,
   u64,
 } from "./test/trades.ts";
-import { landedTrade, TradeIntent } from "./trade.ts";
+import { landedTrade, tradeAuthorization, TradeIntent } from "./trade.ts";
 
 const owner = {
   credentialId: Uint8Array.of(1),
   publicKey: new Uint8Array(65).fill(4),
 };
 
-const { world, evidence } = testTrader(owner);
+const { authorized, world, evidence } = testTrader(owner);
 
 const fixing = (timestamp: bigint) =>
   struct([
@@ -148,17 +148,36 @@ it.effect.each([
   }).pipe(Effect.provide(Ledger.testnet)),
 );
 
-it.effect("counts a landed transaction only for the trade it carries", () =>
+const LANDED = 39_215_580n;
+
+it.effect.each([
+  { name: "the signed trade", nonce: 1n, output: LANDED },
+  {
+    name: "the same terms under another signature",
+    nonce: 2n,
+    output: undefined,
+  },
+])("reads a receipt only from $name", ({ nonce, output }) =>
   Effect.gen(function* () {
     const { land, rpc } = browserTrader(owner);
     const { intent } = quotedTrade("buy").quoted;
-    const hash = land(intent, "SUCCESS");
+
+    const signedWith = (used: bigint) => ({
+      intent,
+      authorization: authorized(
+        tradeAuthorization(evidence.account, intent),
+        used,
+      ).toXdr("base64"),
+    });
+
+    const hash = land(signedWith(1n), 9n);
 
     vi.stubGlobal("fetch", rpc);
 
-    const other = { ...intent, amount: intent.amount + 1n };
+    const receipt = Option.getOrUndefined(
+      yield* landedTrade(hash, signedWith(nonce)),
+    );
 
-    assert.isTrue(Option.isSome(yield* landedTrade(hash, intent)));
-    assert.isTrue(Option.isNone(yield* landedTrade(hash, other)));
+    assert.strictEqual(receipt?.output, output);
   }).pipe(Effect.provide(Ledger.testnet)),
 );

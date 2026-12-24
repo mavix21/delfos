@@ -6,9 +6,9 @@ import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
-import { dollars, outcomeLabels } from "./amounts";
+import { tradeLabel } from "./amounts";
 import { type Failure, failures } from "./failures";
-import type { Offer } from "./offer";
+import type { Offer, SettledTrade } from "./offer";
 import type { Setup } from "./passkey";
 import { type Pick, takePick } from "./pick";
 import { PickForm } from "./pick-form";
@@ -40,12 +40,6 @@ function enteredDollars(value: string) {
   return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
-function confirmLabel({ intent: { action, outcome, amount, minOut } }: Offer) {
-  return action === "buy"
-    ? m.buy_for({ outcome: outcomeLabels[outcome](), amount: dollars(amount) })
-    : m.sell_for({ amount: dollars(minOut) });
-}
-
 export function TradePanel({
   market,
   end,
@@ -65,9 +59,10 @@ export function TradePanel({
   const [problem, setProblem] = useState<Failure>();
   const [work, setWork] = useState<"pricing" | "signing">();
   const [trade, setTrade] = useState<ReceiptTrade>();
+  const [settled, setSettled] = useState<SettledTrade>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const [setup, setSetup] = useState<Setup>();
-  const { account, view, unread, refresh } = useAccount(market, trade);
+  const { account, view, unread, refresh } = useAccount(market, settled);
 
   const buy = pick.action === "buy";
   const balances = view?.market === market ? view.balances : undefined;
@@ -82,7 +77,12 @@ export function TradePanel({
 
   const amount = full ?? enteredDollars(shown);
   const invalid = shown !== "" && amount === null;
-  const offer = priced?.account === account ? priced?.offer : undefined;
+
+  const offer =
+    priced?.account === account && priced?.offer.intent.amount === amount
+      ? priced?.offer
+      : undefined;
+
   const secondsLeft = offer ? offer.intent.expiresAt - now : 0n;
   const isExpired = offer !== undefined && secondsLeft <= 0n;
 
@@ -164,19 +164,18 @@ export function TradePanel({
 
     if ("error" in signed) return stop(confirmed, signed.error);
 
-    setTrade({ intent, remaining: held - intent.amount });
+    setTrade({ intent, isMatched: false, remaining: held - intent.amount });
     setReceiptOpen(true);
     const { settleTrade } = await import("./settlement");
 
-    const settled = await settleTrade(signed, (hash) =>
-      setTrade((sent) =>
-        sent && sent.hash !== hash ? { ...sent, hash } : sent,
-      ),
+    const outcome = await settleTrade(signed, () =>
+      setTrade((sent) => sent && { ...sent, isMatched: true }),
     );
 
-    if ("error" in settled) return stop(confirmed, settled.error);
+    if ("error" in outcome) return stop(confirmed, outcome.error);
 
-    setTrade((sent) => sent && { ...sent, ...settled });
+    setTrade((sent) => sent && { ...sent, settled: outcome });
+    setSettled({ ...outcome, intent });
   }
 
   async function createAccount() {
@@ -213,7 +212,7 @@ export function TradePanel({
     <Button
       key="done"
       className="min-h-14 grow disabled:opacity-50"
-      disabled={trade?.ledger === undefined}
+      disabled={!trade?.settled}
       onClick={finish}
     >
       {m.done()}
@@ -229,13 +228,15 @@ export function TradePanel({
       onClick={() => (offer.confirm ? confirm(offer) : createAccount())}
     >
       {offer.confirm && <Fingerprint className="max-compact:hidden" />}
-      {confirmLabel(offer)}
+      {tradeLabel(offer.intent)}
     </Button>
   ) : (
     <Button
       key="price"
       className="min-h-14 grow disabled:opacity-50"
-      disabled={!market || closed || amount === null || isReading}
+      disabled={
+        !market || closed || amount === null || isReading || work !== undefined
+      }
       pendingAnnouncement={m.checking_price()}
       onClick={review}
     >

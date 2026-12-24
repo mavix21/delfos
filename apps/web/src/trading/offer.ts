@@ -13,7 +13,7 @@ import { type Cause, Data, Effect, Match, Schedule, Schema } from "effect";
 
 import type { Failure, Problem } from "./failures";
 import { post } from "./passkey";
-import type { SignedTrade } from "./settlement";
+import type { Settled, SignedTrade } from "./settlement";
 
 type Account = TradeOrder["market"];
 
@@ -23,11 +23,7 @@ export type Offer = {
   confirm?: () => Promise<SignedTrade | Problem>;
 };
 
-export type PlacedTrade = {
-  intent: TradeIntent;
-  hash?: string;
-  ledger?: number;
-};
+export type SettledTrade = Settled & { intent: TradeIntent };
 
 export type AccountView = {
   account: Account;
@@ -100,32 +96,26 @@ const reached = (sequence: number) =>
     );
   });
 
-function stillUnsettled(
-  sponsored: TradeIntent | null,
-  placed: PlacedTrade | undefined,
-) {
-  if (!placed) return sponsored;
-
-  if (placed.ledger === undefined) return placed.intent;
-
-  return sponsored && isSameTrade(sponsored, placed.intent) ? null : sponsored;
-}
-
 const view = Effect.fn("view")(function* (
   market: Account | null,
   account: Account,
-  placed: PlacedTrade | undefined,
+  settled: SettledTrade | undefined,
 ) {
   const answer = yield* lookUp("unsettled", account);
 
   if (!Unsettled(answer))
     return yield* new LedgerUnavailable({ request: "unsettled trade" });
 
-  const ledger = placed?.ledger;
+  const ledger = settled?.ledger;
 
   if (ledger !== undefined) yield* reached(ledger);
 
-  const unsettled = stillUnsettled(answer.trade, placed);
+  const isSettledHere =
+    settled !== undefined &&
+    answer.trade !== null &&
+    isSameTrade(answer.trade, settled.intent);
+
+  const unsettled = isSettledHere ? null : answer.trade;
   const balances = yield* holdings(market, account, unsettled);
 
   return { account, market, balances, unsettled, ledger };
@@ -134,9 +124,9 @@ const view = Effect.fn("view")(function* (
 export function readAccount(
   market: Account | null,
   account: Account,
-  placed: PlacedTrade | undefined,
+  settled: SettledTrade | undefined,
 ): Promise<AccountView | Problem> {
-  return view(market, account, placed).pipe(
+  return view(market, account, settled).pipe(
     Effect.provide(Ledger.testnet),
     Effect.timeout("12 seconds"),
     Effect.match({ onFailure: problem, onSuccess: (read) => read }),

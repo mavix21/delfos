@@ -160,19 +160,58 @@ export function tradeArgs(owner: string, intent: TradeIntent) {
 
 export const isSameTrade = Schema.toEquivalence(TradeIntent);
 
+export interface SignedTerms {
+  readonly intent: TradeIntent;
+  readonly authorization: string;
+}
+
+export interface LandedTrade {
+  readonly ledger: number;
+  readonly output: bigint | null;
+}
+
 export const landedTrade = Effect.fn("landedTrade")(function* (
   hash: string,
-  intent: TradeIntent,
+  signed: SignedTerms,
 ) {
   const ledger = yield* Ledger;
   const { found } = yield* ledger.rpcTransaction(hash);
 
-  return Option.filter(found, ({ envelope }) =>
-    Option.exists(tradeIn(envelope), (trade) => isSameTrade(trade, intent)),
-  );
+  if (Option.isNone(found) || !carries(found.value.envelope, signed)) {
+    return Option.none<LandedTrade>();
+  }
+
+  const { successful, returned, ledger: sequence } = found.value;
+  const output = successful ? outputIn(returned) : Option.some(null);
+
+  return Option.map(output, (received): LandedTrade => ({
+    ledger: sequence,
+    output: received,
+  }));
 });
 
-export function tradeIn(envelope: string) {
+const outputIn = (returned: xdr.ScVal | undefined) =>
+  Option.fromUndefinedOr(returned).pipe(
+    Option.map((value) => scValToNative(value)),
+    Option.flatMap(
+      Schema.decodeUnknownOption(Schema.BigInt.check(UNITS_RANGE)),
+    ),
+  );
+
+function carries(envelope: string, { intent, authorization }: SignedTerms) {
+  const [entry, ...others] = Option.match(invocationIn(envelope), {
+    onNone: () => [],
+    onSome: ({ auth }) => auth,
+  });
+
+  return (
+    others.length === 0 &&
+    entry?.toXdr("base64") === authorization &&
+    Option.exists(tradeIn(envelope), (trade) => isSameTrade(trade, intent))
+  );
+}
+
+function invocationIn(envelope: string) {
   const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
 
   if (transaction instanceof FeeBumpTransaction) return Option.none();
@@ -186,18 +225,25 @@ export function tradeIn(envelope: string) {
     return Option.none();
   }
 
-  const { contractAddress, functionName, args } = operation.func.invokeContract;
+  return Option.some({
+    call: operation.func.invokeContract,
+    auth: operation.auth ?? [],
+  });
+}
 
-  const [, outcome, ...amounts] = args.map((arg) => scValToNative(arg));
-  const [amount, minOut, expiresAt] = amounts.map(String);
+export function tradeIn(envelope: string) {
+  return Option.flatMap(invocationIn(envelope), ({ call }) => {
+    const [, outcome, ...amounts] = call.args.map((arg) => scValToNative(arg));
+    const [amount, minOut, expiresAt] = amounts.map(String);
 
-  return Schema.decodeUnknownOption(TradeIntent)({
-    market: Address.fromScAddress(contractAddress).toString(),
-    action: String(functionName),
-    outcome: String(outcome),
-    amount,
-    minOut,
-    expiresAt,
+    return Schema.decodeUnknownOption(TradeIntent)({
+      market: Address.fromScAddress(call.contractAddress).toString(),
+      action: String(call.functionName),
+      outcome: String(outcome),
+      amount,
+      minOut,
+      expiresAt,
+    });
   });
 }
 
