@@ -344,8 +344,10 @@ test("one assertion restores the account, reloads need none and a trade needs it
 
   const signIn = page.getByRole("button", { name: "Sign in with my passkey" });
   const cash = page.getByTestId("cash");
+  const amount = page.getByRole("textbox");
 
   await signIn.waitFor();
+  await amount.fill("3");
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 
   await page.evaluate(() => sessionStorage.setItem("cancelNext", "1"));
@@ -363,6 +365,7 @@ test("one assertion restores the account, reloads need none and a trade needs it
   reachable = true;
   await signIn.click();
   await expect(cash).toHaveText("$10.00");
+  await expect(amount).toHaveValue("3");
   expect(await storedAccounts(page)).toMatchObject(holding(account));
 
   const restored = { prompts: 3, assertions: 2 };
