@@ -13,6 +13,7 @@ const UNKNOWN = "–";
 const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
 export type ReceiptTrade = {
+  account: TradeIntent["market"];
   intent: TradeIntent;
   isMatched: boolean;
   settled?: Settled;
@@ -77,7 +78,9 @@ export function Receipt({
           </Row>
         ) : (
           <Row label={m.if_wins_too({ outcome })}>
-            {remaining === undefined ? UNKNOWN : dollars(remaining)}
+            <span data-testid="remaining">
+              {remaining === undefined ? UNKNOWN : dollars(remaining)}
+            </span>
           </Row>
         )}
         <Row label={m.transaction()}>

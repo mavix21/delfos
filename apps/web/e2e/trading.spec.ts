@@ -8,7 +8,7 @@ import {
   SponsorshipAnswer,
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
-import { release } from "@delfos/account/test/trades";
+import { otherContract, release } from "@delfos/account/test/trades";
 import type { SignedTerms } from "@delfos/account/trade";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -18,6 +18,7 @@ import {
   opaque,
   openRound,
   origin,
+  rememberInAnotherTab,
   storedAccounts,
 } from "./round-page";
 
@@ -114,6 +115,21 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
     { action: "sell", outcome: "Yes", amount: 69_415_572n },
   ]);
   expect(await attempts()).toEqual({ prompts: 3, assertions: 2 });
+});
+
+test("a cash-out receipt never shows the position of another account", async ({
+  page,
+}) => {
+  await openRound(page);
+  await page.getByRole("tab", { name: "Cash out" }).click();
+  await page.getByRole("button", { name: "Check price" }).click();
+  const cashOut = page.getByRole("button", { name: /Cash out for/ });
+  await cashOut.waitFor();
+  await rememberInAnotherTab(page, otherContract);
+  await cashOut.click();
+  await page.getByRole("link", { name: "View" }).waitFor();
+  await expect(page.getByTestId("cash")).toHaveText("$11.96");
+  await expect(page.getByTestId("remaining")).toHaveText("–");
 });
 
 const setbacks: ReadonlyArray<{

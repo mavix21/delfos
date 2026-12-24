@@ -69,6 +69,29 @@ export async function storedAccounts(page: Page) {
   return origins.find((entry) => entry.origin === origin);
 }
 
+export async function rememberInAnotherTab(page: Page, account: string) {
+  const tab = await page.context().newPage();
+  await tab.route(origin + "/**", (route) => route.fulfill({ body: "" }));
+  await tab.goto(origin);
+  await tab.evaluate(
+    ([key, value]) =>
+      new Promise<void>((resolve, reject) => {
+        const opening = indexedDB.open("keyval-store");
+
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const writing = opening.result.transaction("keyval", "readwrite");
+
+          writing.objectStore("keyval").put(value, key);
+          writing.onerror = () => reject(writing.error);
+          writing.oncomplete = () => resolve();
+        };
+      }),
+    [accountKey, account],
+  );
+  await tab.close();
+}
+
 export const holding = (...accounts: Array<string>) => ({
   indexedDB: [
     {
