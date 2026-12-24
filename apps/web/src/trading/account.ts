@@ -2,7 +2,8 @@ import type { TradeOrder } from "@delfos/account/trade";
 import { useCallback, useEffect, useState } from "react";
 
 import type { Failure } from "./failures";
-import type { AccountView, SettledTrade } from "./offer";
+import type { AccountView } from "./offer";
+import type { Settled } from "./settlement";
 
 type Account = TradeOrder["market"];
 
@@ -10,7 +11,7 @@ const READ_AGAIN = 5000;
 
 export function useAccount(
   market: Account | null,
-  settled: SettledTrade | undefined,
+  settled: Settled | undefined,
 ) {
   const [account, setAccount] = useState<Account | null>();
   const [view, setView] = useState<AccountView>();

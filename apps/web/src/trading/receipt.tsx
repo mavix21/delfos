@@ -8,11 +8,12 @@ import { m } from "../paraglide/messages.js";
 import { dollars, outcomeLabels } from "./amounts";
 import type { Settled } from "./settlement";
 
+const UNKNOWN = "–";
+
 const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
 export type ReceiptTrade = {
   intent: TradeIntent;
-  remaining: bigint;
   isMatched: boolean;
   settled?: Settled;
 };
@@ -27,9 +28,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function Receipt({
-  trade: { intent, remaining, isMatched, settled },
+  trade: { intent, isMatched, settled },
+  remaining,
 }: {
   trade: ReceiptTrade;
+  remaining: bigint | undefined;
 }) {
   const receipt = useRef<HTMLDivElement>(null);
   const buy = intent.action === "buy";
@@ -73,7 +76,9 @@ export function Receipt({
             {dollars(intent.amount, "up")}
           </Row>
         ) : (
-          <Row label={m.if_wins_too({ outcome })}>{dollars(remaining)}</Row>
+          <Row label={m.if_wins_too({ outcome })}>
+            {remaining === undefined ? UNKNOWN : dollars(remaining)}
+          </Row>
         )}
         <Row label={m.transaction()}>
           {settled ? (
@@ -87,7 +92,7 @@ export function Receipt({
               <ArrowUpRight size={16} />
             </a>
           ) : (
-            "–"
+            UNKNOWN
           )}
         </Row>
       </dl>

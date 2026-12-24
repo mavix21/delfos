@@ -89,7 +89,11 @@ export const SponsorshipAnswer = Schema.Union([
     release: AccountRelease,
     creation: CreationClaim,
   }),
-  Schema.TaggedStruct("Unsettled", { trade: Schema.NullOr(TradeIntent) }),
+  Schema.TaggedStruct("Unsettled", {
+    trade: Schema.NullOr(
+      Schema.Struct({ hash: Schema.String, intent: TradeIntent }),
+    ),
+  }),
   Schema.TaggedStruct("Browser", { csrfToken: Schema.String }),
   Schema.TaggedStruct("Quoted", {
     record: Schema.String,
