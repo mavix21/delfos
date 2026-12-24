@@ -82,7 +82,7 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
     Address.fromString(market).toScVal(),
   ]);
 
-  const running = yield* ledger.executableHash(market);
+  const running = yield* ledger.sharedCodeHash(market, BTC_FACTORY);
 
   if (
     !Option.exists(listed, (answer) => scValToNative(answer) === true) ||

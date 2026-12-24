@@ -33,7 +33,7 @@ const ACCOUNT_CODE =
 const VERIFIER_CODE =
   "e63a030d0f1a1481e36059a4837c433083b33e704c1f9625b7314795b6d72b76";
 
-const MARKET_CODE =
+export const MARKET_CODE =
   "3b4b313993f0fb385fb3a1ed611f2dbcf5033b56499b1bb81fefd5f1e9347e10";
 
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
@@ -226,8 +226,8 @@ export function testTrader(owner: Passkey) {
     executables: new Map([
       [release.verifier.address, VERIFIER_CODE],
       [derived.account, ACCOUNT_CODE],
-      [market, MARKET_CODE],
     ]),
+    shared: new Map([[market, { publisher: FACTORY, code: MARKET_CODE }]]),
     sequences: new Map(),
     creation: { ledger: CREATION_LEDGER, envelope: creation.toXdr() },
     oldestCloseTime: NOW - 86_400n,
