@@ -158,6 +158,20 @@ export function tradeArgs(owner: string, intent: TradeIntent) {
   ];
 }
 
+const isSameTrade = Schema.toEquivalence(TradeIntent);
+
+export const landedTrade = Effect.fn("landedTrade")(function* (
+  hash: string,
+  intent: TradeIntent,
+) {
+  const ledger = yield* Ledger;
+  const { found } = yield* ledger.rpcTransaction(hash);
+
+  return Option.filter(found, ({ envelope }) =>
+    Option.exists(tradeIn(envelope), (trade) => isSameTrade(trade, intent)),
+  );
+});
+
 export function tradeIn(envelope: string) {
   const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
 

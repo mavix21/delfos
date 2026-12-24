@@ -59,6 +59,7 @@ const ROUTE_METHODS = {
   trade: "POST",
   registration: "POST",
   "sign-in": "POST",
+  owner: "GET",
   unsettled: "GET",
 } as const;
 
@@ -68,6 +69,7 @@ const Route = Schema.Literals([
   "trade",
   "registration",
   "sign-in",
+  "owner",
   "unsettled",
 ]);
 
@@ -232,13 +234,14 @@ export class SponsorshipGate {
       if (
         route === "registration" ||
         route === "sign-in" ||
+        route === "owner" ||
         route === "unsettled"
       ) {
         const source = `${route} ${sourceOf(request)}`;
 
         const work = (
-          route === "unsettled"
-            ? this.#unsettled(request, settings)
+          route === "owner" || route === "unsettled"
+            ? this.#remembered(route, request, settings)
             : verifyCaller(request, browser).pipe(
                 Effect.flatMap(({ id }) =>
                   route === "registration"
@@ -364,15 +367,19 @@ export class SponsorshipGate {
     },
   );
 
-  readonly #unsettled = Effect.fn("answerUnsettled")(
+  readonly #remembered = Effect.fn("answerRemembered")(
     { self: this },
-    function* (request: Request, settings: GateSettings) {
+    function* (
+      route: "owner" | "unsettled",
+      request: Request,
+      settings: GateSettings,
+    ) {
       const account = yield* Schema.decodeUnknownEffect(ContractId)(
         new URL(request.url).searchParams.get("account"),
       );
 
       return yield* Sponsorship.pipe(
-        Effect.flatMap(({ unsettled }) => unsettled(account)),
+        Effect.flatMap((sponsorship) => sponsorship[route](account)),
         Effect.provide(this.#sponsorship(settings)),
         Effect.catch(({ _tag }) => unavailable(_tag)),
         this.#returns.withPermitsIfAvailable(1),

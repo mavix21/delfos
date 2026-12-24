@@ -20,6 +20,7 @@ import type { Passkey } from "../credential.ts";
 import { fakeFetch, type FakeRpc, type Invocation } from "../fake-rpc.ts";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { AccountRelease } from "../release.ts";
+import { TradeIntent, TradeOrder } from "../trade.ts";
 
 const ACCOUNT_CODE =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -138,6 +139,17 @@ export const credentials = (address: string, nonce: bigint) =>
     signatureExpirationLedger: 0,
     signature: xdr.ScVal.scvVoid(),
   });
+
+export function quotedTrade(action: "buy" | "sell") {
+  const { intent, fee } = fixture.trades[action];
+  const quote = Schema.decodeUnknownSync(TradeIntent)(intent);
+  const { market, outcome, amount } = quote;
+
+  return {
+    order: TradeOrder.make({ market, action, outcome, amount }),
+    quoted: { intent: quote, fee: BigInt(fee) },
+  };
+}
 
 export function testTrader(owner: Passkey) {
   const derived = deriveAccount(release, owner);

@@ -7,12 +7,12 @@ import {
 } from "smart-account-kit";
 
 import {
-  CreationClaim,
   type CreationEvidence,
   deriveAccount,
   verifyCreation,
   verifyOwnerRule,
 } from "./creation.ts";
+import { CreationClaim } from "./credential.ts";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger, RPC_URL } from "./ledger.ts";
 import {
@@ -32,9 +32,22 @@ import {
 
 export type Passkeys = NonNullable<SmartAccountConfig["webAuthn"]>;
 
+export interface ClaimedAccount extends CreationClaim {
+  readonly account: CreationEvidence["account"];
+}
+
+export interface QuotedTrade {
+  readonly intent: TradeIntent;
+  readonly fee: bigint;
+}
+
+const CLOCK_LAG_SECONDS = 10n;
+
+const isSameOrder = Schema.toEquivalence(TradeOrder);
+
 export const connectTrader = Effect.fn("connectTrader")(function* (
   release: AccountRelease,
-  evidence: CreationEvidence,
+  claimed: ClaimedAccount,
   origin: string,
   passkeys?: Passkeys,
 ) {
@@ -42,10 +55,10 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
     return yield* new TradeRejected({ reason: "connection" });
   }
 
-  const claim = yield* Schema.encodeEffect(CreationClaim)(evidence);
+  const claim = yield* Schema.encodeEffect(CreationClaim)(claimed);
   const owner = yield* verifyCreation(release, claim);
 
-  if (owner.account !== evidence.account) {
+  if (owner.account !== claimed.account) {
     return yield* new TradeRejected({ reason: "connection" });
   }
 
@@ -73,14 +86,34 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
   });
 
   const prepare = Effect.fn("prepareTrade")(function* (
-    submitted: typeof TradeOrder.Encoded,
+    order: TradeOrder,
+    { intent, fee }: QuotedTrade,
   ) {
     const offer = yield* Ref.updateAndGet(latestOffer, (count) => count + 1);
-    const order = yield* Schema.decodeEffect(TradeOrder)(submitted);
 
-    yield* verifyRelease(release);
-    yield* verifyOwnerRule(release, deriveAccount(release, owner));
-    const { intent, fee, cutoff } = yield* offerTrade(release, order);
+    if (!isSameOrder(order, intent)) {
+      return yield* new TradeRejected({ reason: "authorization" });
+    }
+
+    const { live } = yield* Effect.all(
+      {
+        release: verifyRelease(release),
+        rule: verifyOwnerRule(release, deriveAccount(release, owner)),
+        live: offerTrade(release, order),
+      },
+      { concurrency: "unbounded" },
+    );
+
+    const { cutoff } = live;
+
+    if (
+      intent.minOut !== live.intent.minOut ||
+      fee !== live.fee ||
+      intent.expiresAt > cutoff ||
+      intent.expiresAt > live.intent.expiresAt + CLOCK_LAG_SECONDS
+    ) {
+      return yield* new TradeRejected({ reason: "quote" });
+    }
 
     yield* requireUnexpired(intent);
 

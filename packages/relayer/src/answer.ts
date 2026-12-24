@@ -1,4 +1,8 @@
-import { Registration, SignIn } from "@delfos/account/credential";
+import {
+  CreationClaim,
+  Registration,
+  SignIn,
+} from "@delfos/account/credential";
 import { AccountRelease, ContractId } from "@delfos/account/release";
 import { TradeIntent } from "@delfos/account/trade";
 import { Schema } from "effect";
@@ -65,6 +69,10 @@ export const SponsorshipAnswer = Schema.Union([
     release: AccountRelease,
   }),
   Schema.TaggedStruct("SignedIn", { account: ContractId }),
+  Schema.TaggedStruct("Owner", {
+    release: AccountRelease,
+    creation: CreationClaim,
+  }),
   Schema.TaggedStruct("Unsettled", { trade: Schema.NullOr(TradeIntent) }),
   Schema.TaggedStruct("Browser", { csrfToken: Schema.String }),
   Schema.TaggedStruct("Quoted", {

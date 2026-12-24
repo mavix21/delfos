@@ -28,6 +28,7 @@ const statusOf = SponsorshipAnswer.match({
   Created: () => 200,
   SignInChallenge: () => 200,
   SignedIn: () => 200,
+  Owner: () => 200,
   Unsettled: () => 200,
   Browser: () => 200,
   Quoted: () => 200,

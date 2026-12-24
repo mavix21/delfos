@@ -14,7 +14,12 @@ import {
 } from "smart-account-kit";
 import { Client } from "smart-account-kit-bindings";
 
-import { accountForCredential, Passkey } from "./credential.ts";
+import {
+  accountForCredential,
+  CreationClaim,
+  Hex32,
+  type Passkey,
+} from "./credential.ts";
 import {
   AccountRejected,
   type CreationFault,
@@ -28,16 +33,6 @@ import {
   ContractId,
   verifyRelease,
 } from "./release.ts";
-
-const Hex32 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
-
-export const CreationClaim = Schema.Struct({
-  ...Passkey.fields,
-  transactionHash: Hex32,
-  ledger: Schema.Int.check(Schema.isGreaterThan(0)),
-});
-
-export type CreationClaim = typeof CreationClaim.Type;
 
 export const CreationEvidence = Schema.Struct({
   ...CreationClaim.fields,

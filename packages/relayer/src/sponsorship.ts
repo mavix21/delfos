@@ -29,8 +29,16 @@ import { issueQuote } from "./quote-record.ts";
 import { Relayer, type SponsorshipRequest } from "./relayer.ts";
 import { type Lane, SponsorQueue, type Ticket } from "./sponsor-queue.ts";
 
-const { Expired, Pending, Quoted, Refused, Rejected, Unavailable, Unsettled } =
-  SponsorshipAnswer.cases;
+const {
+  Expired,
+  Owner,
+  Pending,
+  Quoted,
+  Refused,
+  Rejected,
+  Unavailable,
+  Unsettled,
+} = SponsorshipAnswer.cases;
 
 const maybeSent = Pending.make({});
 
@@ -49,9 +57,9 @@ export interface QuoteRequest {
 export class Sponsorship extends Context.Service<Sponsorship>()(
   "@delfos/relayer/Sponsorship",
   {
-    make: Effect.fn("makeSponsorship")(function* (release: {
-      readonly sponsor: SubmissionConfig["release"]["sponsor"];
-    }) {
+    make: Effect.fn("makeSponsorship")(function* (
+      release: SubmissionConfig["release"],
+    ) {
       const relayer = yield* Relayer;
       const queue = yield* SponsorQueue;
       const onboarding = yield* Onboarding;
@@ -229,6 +237,17 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
           ),
         ),
 
+        owner: (account: string) =>
+          onboarding.creation(account).pipe(
+            Effect.map(
+              Option.match({
+                onNone: (): SponsorshipAnswer =>
+                  Rejected.make({ reason: "account" }),
+                onSome: (creation) => Owner.make({ release, creation }),
+              }),
+            ),
+          ),
+
         unsettled: (account: string) =>
           relayer
             .unsettledTrade(account)
@@ -261,9 +280,8 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
     }),
   },
 ) {
-  static readonly layer = (release: {
-    readonly sponsor: SubmissionConfig["release"]["sponsor"];
-  }) => Layer.effect(Sponsorship, Sponsorship.make(release));
+  static readonly layer = (release: SubmissionConfig["release"]) =>
+    Layer.effect(Sponsorship, Sponsorship.make(release));
 }
 
 export const requestFor = (requestId: string, submission: SubmissionRequest) =>
