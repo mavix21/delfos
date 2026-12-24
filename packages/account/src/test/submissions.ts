@@ -24,6 +24,7 @@ import {
   RP_ORIGIN,
   i128,
   market,
+  quotedTrade,
   release,
   testTrader,
 } from "./trades.ts";
@@ -36,6 +37,8 @@ const { authorized, derived, evidence, world } = testTrader({
   credentialId: bytes(passkey.credentialId),
   publicKey: bytes(passkey.publicKey),
 });
+
+const buy = quotedTrade("buy");
 
 export const treasuryKeys = Keypair.fromRawEd25519Seed(
   new Uint8Array(32).fill(7),
@@ -142,14 +145,7 @@ export const ownerSigned = (altered?: (honest: Assertion) => Assertion) =>
     RP_ORIGIN,
     passkey.passkeys(undefined, altered),
   ).pipe(
-    Effect.flatMap(({ prepare }) =>
-      prepare({
-        market,
-        action: "buy",
-        outcome: "Yes",
-        amount: fixture.trades.buy.intent.amount,
-      }),
-    ),
+    Effect.flatMap(({ prepare }) => prepare(buy.order, buy.quoted)),
     Effect.flatMap(({ confirm }) => confirm),
     Effect.map(({ authorization }) => ({ ...trade("buy"), authorization })),
     Effect.provide(Ledger.testnet),

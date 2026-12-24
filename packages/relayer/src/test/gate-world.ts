@@ -1,4 +1,4 @@
-import { CreationClaim } from "@delfos/account/creation";
+import { CreationClaim } from "@delfos/account/credential";
 import { Ledger } from "@delfos/account/ledger";
 import { Submission } from "@delfos/account/submission";
 import {
@@ -213,10 +213,10 @@ export function gateWorld() {
       };
     });
 
-    const unsettled = (account: string) =>
+    const lookUp = (route: "owner" | "unsettled", account: string) =>
       exchange(
         new Request(
-          `${origin}/api/sponsorship/unsettled?account=${encodeURIComponent(account)}`,
+          `${origin}/api/sponsorship/${route}?account=${encodeURIComponent(account)}`,
         ),
         env(),
       ).pipe(Effect.map(({ answer }) => answer));
@@ -230,7 +230,7 @@ export function gateWorld() {
     return {
       visit,
       introduce,
-      unsettled,
+      lookUp,
       report: gate.report(env()),
       fundUnpaid: gate.fundUnpaid(env()),
     };

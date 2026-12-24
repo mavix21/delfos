@@ -12,7 +12,8 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 
-import { CreationClaim, CreationEvidence, verifyCreation } from "./creation.ts";
+import { CreationEvidence, verifyCreation } from "./creation.ts";
+import { CreationClaim } from "./credential.ts";
 import { fakeLedger, type FakeTestnet } from "./fake-ledger.ts";
 import fixture from "./fixtures/testnet-account.json" with { type: "json" };
 import { AccountRelease } from "./release.ts";

@@ -9,7 +9,8 @@ import {
 import { Effect, Match, Option, Schema } from "effect";
 import { signerToScVal } from "smart-account-kit";
 
-import { CreationClaim, deriveAccount } from "./creation.ts";
+import { deriveAccount } from "./creation.ts";
+import { CreationClaim } from "./credential.ts";
 import { SubmissionRejected } from "./errors.ts";
 import { isOwnerAssertion } from "./owner-proof.ts";
 import { AccountRelease, ContractId, TreasuryId } from "./release.ts";

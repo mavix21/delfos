@@ -1,4 +1,11 @@
-import { derived, read, trade } from "@delfos/account/test/submissions";
+import { CreationClaim } from "@delfos/account/credential";
+import {
+  creation,
+  derived,
+  read,
+  trade,
+} from "@delfos/account/test/submissions";
+import { release } from "@delfos/account/test/trades";
 import { TradeIntent } from "@delfos/account/trade";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
@@ -13,7 +20,7 @@ import { logsDuring, SEQUENCE } from "../test/world.ts";
 
 const world = gateWorld();
 
-const { Busy, Pending, Rejected, Unavailable, Unsettled } =
+const { Busy, Owner, Pending, Rejected, Unavailable, Unsettled } =
   SponsorshipAnswer.cases;
 
 const BUSY = Busy.make({ retryAfterSeconds: 5 });
@@ -177,40 +184,55 @@ describe("gating sponsorship requests", () => {
     () =>
       Effect.gen(function* () {
         yield* world.startClock;
-        const { visit, unsettled } = world.open();
+        const { visit, lookUp } = world.open();
         const trader = yield* visit();
         const signed = yield* trader.signed(1_001n);
         const none = Unsettled.make({ trade: null });
 
-        assert.deepStrictEqual(yield* unsettled(derived.account), none);
+        assert.deepStrictEqual(
+          yield* lookUp("unsettled", derived.account),
+          none,
+        );
 
         yield* trader.submit(signed);
 
         assert.deepStrictEqual(
-          yield* unsettled(derived.account),
+          yield* lookUp("unsettled", derived.account),
           Unsettled.make({
             trade: yield* Schema.decodeEffect(TradeIntent)(signed.intent),
           }),
         );
-        assert.deepStrictEqual(yield* unsettled(signed.intent.market), none);
+        assert.deepStrictEqual(
+          yield* lookUp("unsettled", signed.intent.market),
+          none,
+        );
 
         world.land(world.lastSent);
 
-        assert.deepStrictEqual(yield* unsettled(derived.account), none);
+        assert.deepStrictEqual(
+          yield* lookUp("unsettled", derived.account),
+          none,
+        );
       }),
   );
 
-  it.effect("quotes only accounts with a verified creation", () =>
+  it.effect("serves only accounts with a verified creation", () =>
     Effect.gen(function* () {
       yield* world.startClock;
-      const { visit } = world.open();
+      const { visit, lookUp } = world.open();
       const visitor = yield* visit();
+      const account = trade("buy").intent.market;
+      const refused = Rejected.make({ reason: "account" });
 
-      const stranger = yield* visitor.quote({
-        account: trade("buy").intent.market,
-      });
-
-      assert.deepStrictEqual(stranger, Rejected.make({ reason: "account" }));
+      assert.deepStrictEqual(yield* visitor.quote({ account }), refused);
+      assert.deepStrictEqual(yield* lookUp("owner", account), refused);
+      assert.deepStrictEqual(
+        yield* lookUp("owner", derived.account),
+        Owner.make({
+          release,
+          creation: yield* Schema.decodeEffect(CreationClaim)(creation),
+        }),
+      );
     }),
   );
 

@@ -1,4 +1,5 @@
-import { CreationClaim, verifyCreation } from "@delfos/account/creation";
+import { verifyCreation } from "@delfos/account/creation";
+import { CreationClaim } from "@delfos/account/credential";
 import { LOCAL_RELYING_PARTY } from "@delfos/account/release";
 import { verifyRegistration } from "@delfos/account/registration";
 import { Effect, Option, Schema } from "effect";

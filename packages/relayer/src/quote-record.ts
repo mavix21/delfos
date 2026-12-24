@@ -1,4 +1,4 @@
-import { CreationClaim } from "@delfos/account/creation";
+import { CreationClaim } from "@delfos/account/credential";
 import { QuoteRecord } from "@delfos/account/sponsored-operation";
 import { Effect, Option, Schema } from "effect";
 

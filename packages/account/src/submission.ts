@@ -14,7 +14,8 @@ import {
 } from "@stellar/stellar-sdk";
 import { Context, Data, Effect, Layer, Match, Option, Schema } from "effect";
 
-import { CreationClaim, verifyCreation } from "./creation.ts";
+import { verifyCreation } from "./creation.ts";
+import { CreationClaim } from "./credential.ts";
 import { SubmissionRejected } from "./errors.ts";
 import { Ledger, type LedgerTransaction } from "./ledger.ts";
 import { type AccountRelease, verifyRelease } from "./release.ts";

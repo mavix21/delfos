@@ -10,6 +10,7 @@ import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
 import { connectTrader, type Passkeys } from "./signing.ts";
 import { softwarePasskey } from "./software-passkey.ts";
+import type { TradeIntent } from "./trade.ts";
 import {
   FACTORY,
   NOW,
@@ -23,6 +24,7 @@ import {
   otherContract,
   payment,
   quoted,
+  quotedTrade,
   release,
   struct,
   u64,
@@ -51,18 +53,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const order = {
-  market,
-  action: "buy",
-  outcome: "Yes",
-  amount: fixture.trades.buy.intent.amount,
-} as const;
+const { order, quoted: buy } = quotedTrade("buy");
 
 const trader = (passkeys: Passkeys = passkey.passkeys()) =>
   connectTrader(release, evidence, RP_ORIGIN, passkeys);
 
 const prepared = (passkeys?: Passkeys) =>
-  trader(passkeys).pipe(Effect.flatMap(({ prepare }) => prepare(order)));
+  trader(passkeys).pipe(Effect.flatMap(({ prepare }) => prepare(order, buy)));
 
 const recordedInstead = (
   entries: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>,
@@ -72,7 +69,8 @@ const recordedInstead = (
 
 const refusals: ReadonlyArray<{
   readonly name: string;
-  readonly arrange: () => void;
+  readonly arrange?: () => void;
+  readonly quoted?: Partial<TradeIntent>;
   readonly tag: "TradeRejected" | "AccountRejected";
   readonly reason: TradeFault | "rule";
 }> = [
@@ -105,6 +103,24 @@ const refusals: ReadonlyArray<{
     arrange: () => {
       chain.views.set("config", struct([["cutoff", u64(NOW + 29n)]]));
     },
+    tag: "TradeRejected",
+    reason: "quote",
+  },
+  {
+    name: "the quote promises other proceeds than the market",
+    quoted: { minOut: buy.intent.minOut - 1n },
+    tag: "TradeRejected",
+    reason: "quote",
+  },
+  {
+    name: "the quote spends more than the customer chose",
+    quoted: { amount: buy.intent.amount + 1n },
+    tag: "TradeRejected",
+    reason: "authorization",
+  },
+  {
+    name: "the quote stays open longer than the market allows",
+    quoted: { expiresAt: NOW + 60n },
     tag: "TradeRejected",
     reason: "quote",
   },
@@ -268,12 +284,8 @@ describe("owner-signed trades", () => {
         const { account, prepare } = yield* trader();
         const expected = fixture.trades[action];
 
-        const offer = yield* prepare({
-          market,
-          action,
-          outcome: "Yes",
-          amount: expected.intent.amount,
-        });
+        const { order, quoted } = quotedTrade(action);
+        const offer = yield* prepare(order, quoted);
 
         const signed = yield* offer.confirm;
 
@@ -299,13 +311,15 @@ describe("owner-signed trades", () => {
 
   it.effect.each(refusals)(
     "never offers a confirmation when $name",
-    ({ arrange, tag, reason }) =>
+    ({ arrange, quoted, tag, reason }) =>
       Effect.gen(function* () {
         const { prepare } = yield* trader();
 
-        arrange();
+        arrange?.();
 
-        const refusal = yield* Effect.flip(prepare(order));
+        const refusal = yield* Effect.flip(
+          prepare(order, { ...buy, intent: { ...buy.intent, ...quoted } }),
+        );
 
         assert.deepInclude(refusal, { _tag: tag });
         assert.strictEqual(
@@ -387,9 +401,12 @@ describe("owner-signed trades", () => {
   it.effect("drops the earlier confirmation when the order changes", () =>
     Effect.gen(function* () {
       const { prepare } = yield* trader(passkey.passkeys(unwantedPrompt));
-      const earlier = yield* prepare(order);
+      const earlier = yield* prepare(order, buy);
 
-      yield* prepare({ ...order, outcome: "No" });
+      yield* prepare(
+        { ...order, outcome: "No" },
+        { ...buy, intent: { ...buy.intent, outcome: "No" } },
+      );
 
       const refusal = yield* Effect.flip(earlier.confirm);
 
