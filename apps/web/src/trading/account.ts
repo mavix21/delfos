@@ -1,13 +1,17 @@
 import type { TradeOrder } from "@delfos/account/trade";
 import { useCallback, useEffect, useState } from "react";
 
-import type { AccountView, Failure } from "./offer";
+import type { Failure } from "./failures";
+import type { AccountView, PlacedTrade } from "./offer";
 
 type Account = TradeOrder["market"];
 
 const READ_AGAIN = 5000;
 
-export function useAccount(market: Account | null) {
+export function useAccount(
+  market: Account | null,
+  placed: PlacedTrade | undefined,
+) {
   const [account, setAccount] = useState<Account | null>();
   const [view, setView] = useState<AccountView>();
   const [unread, setUnread] = useState<Failure | null>(null);
@@ -36,7 +40,7 @@ export function useAccount(market: Account | null) {
       }
 
       const { readAccount } = await import("./offer");
-      const result = await readAccount(market, remembered);
+      const result = await readAccount(market, remembered, placed);
 
       if (!current) return;
       const failed = "error" in result;
@@ -60,13 +64,16 @@ export function useAccount(market: Account | null) {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [market, reads]);
+  }, [market, placed, reads]);
 
   const refresh = useCallback(() => setReads((count) => count + 1), []);
 
   return {
     account,
-    view: view?.account === account ? view : undefined,
+    view:
+      view && view.account === account && view.ledger === placed?.ledger
+        ? view
+        : undefined,
     unread,
     refresh,
   };

@@ -158,7 +158,7 @@ export function tradeArgs(owner: string, intent: TradeIntent) {
   ];
 }
 
-const isSameTrade = Schema.toEquivalence(TradeIntent);
+export const isSameTrade = Schema.toEquivalence(TradeIntent);
 
 export const landedTrade = Effect.fn("landedTrade")(function* (
   hash: string,

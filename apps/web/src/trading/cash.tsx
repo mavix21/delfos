@@ -38,7 +38,7 @@ export function Cash({
         <dl className="flex gap-4 tabular-nums">
           <div>
             <dt>{m.cash()}</dt>
-            <dd className="text-subtitle text-primary">
+            <dd data-testid="cash" className="text-subtitle text-primary">
               {balances ? dollars(balances.cash) : "$ –"}
             </dd>
           </div>

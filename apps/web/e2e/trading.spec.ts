@@ -8,253 +8,195 @@ import {
   SponsorshipAnswer,
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
+import { release } from "@delfos/account/test/trades";
+import type { TradeIntent } from "@delfos/account/trade";
+import { expect, test } from "@playwright/test";
+
 import {
-  browserTrader,
-  NOW,
-  RP_ID,
-  release,
-} from "@delfos/account/test/trades";
-import { expect, test, type Page } from "@playwright/test";
-import { toCrossJSON } from "seroval";
+  at,
+  holding,
+  opaque,
+  openRound,
+  origin,
+  storedAccounts,
+} from "./round-page";
 
-const origin = "https://" + RP_ID;
+const {
+  Busy,
+  Challenge,
+  Created,
+  Expired,
+  Pending,
+  SignedIn,
+  SignInChallenge,
+  Settled,
+  Unavailable,
+  Unsettled,
+  Verification,
+} = SponsorshipAnswer.cases;
 
-const accountKey = "stellar-testnet";
-
-const { Browser, Challenge, Created, Pending, SignedIn } =
-  SponsorshipAnswer.cases;
-
-const { SignInChallenge, Unavailable, Unsettled } = SponsorshipAnswer.cases;
-
-const opaque = () =>
-  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-
-const remembering = (account: string) => ({
-  cookies: [],
-  origins: [
-    {
-      origin,
-      localStorage: [],
-      indexedDB: [
-        {
-          name: "keyval-store",
-          version: 1,
-          stores: [
-            {
-              name: "keyval",
-              autoIncrement: false,
-              records: [{ key: accountKey, value: account }],
-              indexes: [],
-            },
-          ],
-        },
-      ],
-    },
-  ],
-});
-
-async function storedAccounts(page: Page) {
-  const { origins } = await page.context().storageState({ indexedDB: true });
-
-  return origins.find((entry) => entry.origin === origin);
-}
-
-const holding = (...accounts: Array<string>) => ({
-  indexedDB: [
-    {
-      stores: [
-        { records: accounts.map((value) => ({ key: accountKey, value })) },
-      ],
-    },
-  ],
-});
-
-const at = (seconds: number) => new Date((Number(NOW) + seconds) * 1000);
-
-async function openRound(page: Page, guest = false) {
-  const keys = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  );
-
-  const publicKey = new Uint8Array(
-    await crypto.subtle.exportKey("raw", keys.publicKey),
-  );
-
-  const credentialId = crypto.getRandomValues(new Uint8Array(32));
-
-  const { session, round, rpc, saleAmount } = browserTrader({
-    credentialId,
-    publicKey,
-  });
-
-  if (!guest)
-    await page.context().setStorageState(remembering(session.evidence.account));
-
-  const device = await page.context().newCDPSession(page);
-  await device.send("WebAuthn.enable");
-
-  const { authenticatorId } = await device.send(
-    "WebAuthn.addVirtualAuthenticator",
-    {
-      options: {
-        protocol: "ctap2",
-        transport: "internal",
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    },
-  );
-
-  await device.send("WebAuthn.addCredential", {
-    authenticatorId,
-    credential: {
-      credentialId: Buffer.from(credentialId).toString("base64"),
-      isResidentCredential: true,
-      rpId: RP_ID,
-      privateKey: Buffer.from(
-        await crypto.subtle.exportKey("pkcs8", keys.privateKey),
-      ).toString("base64"),
-      signCount: 0,
-      userHandle: "AQID",
-    },
-  });
-  let assertions = 0;
-  device.on("WebAuthn.credentialAsserted", () => assertions++);
-  await page.addInitScript(() => {
-    const get = navigator.credentials.get.bind(navigator.credentials);
-    navigator.credentials.get = async (options) => {
-      const prompts = Number(sessionStorage.getItem("prompts")) + 1;
-      sessionStorage.setItem("prompts", String(prompts));
-
-      if (sessionStorage.getItem("cancelNext")) {
-        sessionStorage.removeItem("cancelNext");
-        throw new DOMException("cancelled", "NotAllowedError");
-      }
-
-      return get(options);
-    };
-  });
-  await page.clock.setFixedTime(at(0));
-  await page.route(origin + "/**", async (route) => {
-    const url = new URL(route.request().url());
-
-    if (url.pathname === "/api/trader") return route.fulfill({ json: session });
-
-    if (url.pathname === "/api/sponsorship/browser")
-      return route.fulfill({ json: Browser.make({ csrfToken: opaque() }) });
-
-    if (url.pathname === "/api/sponsorship/unsettled")
-      return route.fulfill({ json: Unsettled.make({ trade: null }) });
-
-    if (url.pathname.startsWith("/_serverFn/"))
-      return route.fulfill({
-        headers: { "x-tss-serialized": "true" },
-        json: toCrossJSON({ result: { round } }),
-      });
-
-    return route.fulfill({
-      response: await page.request.get(url.pathname + url.search),
-    });
-  });
-  await page.route("https://soroban-testnet.stellar.org/**", async (route) => {
-    const request = route.request();
-    const response = await rpc(request.url(), { body: request.postData() });
-
-    return route.fulfill({
-      contentType: "application/json",
-      headers: { "access-control-allow-origin": origin },
-      body: await response.text(),
-    });
-  });
-  await page.goto(origin);
-
-  const attempts = async () => ({
-    prompts: await page.evaluate(() =>
-      Number(sessionStorage.getItem("prompts")),
-    ),
-    assertions,
-  });
-
-  const owner = { credentialId, publicKey };
-
-  return { attempts, saleAmount, device, authenticatorId, owner };
-}
-
-test("cancellation preserves the order and each fresh confirmation uses one passkey assertion", async ({
+test("each buy and cash-out takes one confirmation and settles from the ledger", async ({
   page,
 }) => {
-  const { attempts, saleAmount } = await openRound(page);
+  const { answers, attempts, land, submitted } = await openRound(page);
   const price = page.getByRole("button", { name: "Check price" });
   const buy = page.getByRole("button", { name: /Buy Yes for/ });
+  const cashOut = page.getByRole("button", { name: /Cash out for/ });
   const done = page.getByRole("button", { name: "Done" });
+  const receipt = page.getByRole("link", { name: "View" });
   const amount = page.getByRole("textbox");
+  const cash = page.getByTestId("cash");
 
   await amount.fill("2,01");
   await price.click();
   await buy.waitFor();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
+
   await page.evaluate(() => sessionStorage.setItem("cancelNext", "1"));
   await buy.click();
+  await price.waitFor();
   await expect(amount).toHaveValue("2,01");
   expect(await attempts()).toEqual({ prompts: 1, assertions: 0 });
+  expect(submitted()).toEqual([]);
+
+  const sent = Promise.withResolvers<TradeIntent>();
+  answers.push(
+    () => null,
+    (intent) => {
+      sent.resolve(intent);
+
+      return Settled.make({ hash: "00".repeat(32), ledger: 1 });
+    },
+  );
   await price.click();
   await buy.click();
+  const intent = await sent.promise;
+  await expect(done).toBeDisabled();
+  await expect(receipt).toHaveCount(0);
+
+  const hash = land(intent, "SUCCESS");
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1_000);
+
+        return receipt.count();
+      },
+      { intervals: [100] },
+    )
+    .toBe(1);
+  await page.clock.setFixedTime(at(0));
+  await expect(receipt).toHaveAttribute("href", new RegExp(hash));
   await done.click();
+  await expect(cash).toHaveText("$7.99");
   expect(await attempts()).toEqual({ prompts: 2, assertions: 1 });
-  await page.getByRole("tab", { name: "Buy" }).press("ArrowRight");
-  await expect(amount).toHaveValue("3.00");
-  await price.click();
-  const edit = page.getByRole("button", { name: "Edit" });
-  await edit.click();
-  expect(saleAmount()).toBe(30_000_001n);
-  await page.getByRole("radio", { name: "No", exact: true }).click();
-  await expect(amount).toHaveValue("");
-  await page.getByRole("radio", { name: "Yes", exact: true }).click();
+
+  await page.getByRole("tab", { name: "Cash out" }).click();
+  await expect(amount).toHaveValue("6.92");
   await amount.fill("1,21000");
   await price.click();
-  await expect(page.getByRole("definition").last()).toHaveText("$1.79");
-  expect(saleAmount()).toBe(12_100_000n);
-  await edit.click();
+  await expect(page.getByTestId("at-stake")).toHaveText("$5.71");
   await page.getByRole("button", { name: "All", exact: true }).click();
   await price.click();
-  await expect(page.getByRole("definition").last()).toHaveText("$0.00");
-  await page.getByRole("button", { name: /Cash out for/ }).click();
-  await done.waitFor();
-  expect(saleAmount()).toBe(30_000_001n);
+  await cashOut.click();
+  await receipt.waitFor();
+  await done.click();
+  await expect(cash).toHaveText("$9.95");
+  expect(submitted()).toEqual([
+    { action: "buy", outcome: "Yes", amount: 20_100_000n },
+    { action: "sell", outcome: "Yes", amount: 69_215_572n },
+  ]);
   expect(await attempts()).toEqual({ prompts: 3, assertions: 2 });
 });
 
-test("a guest can review a price without signing", async ({ page }) => {
+const setbacks: ReadonlyArray<{
+  readonly name: string;
+  readonly answer: Parameters<
+    Awaited<ReturnType<typeof openRound>>["answers"]["push"]
+  >[0];
+  readonly next: string | RegExp;
+}> = [
+  {
+    name: "the sponsor is too busy to send it",
+    answer: () => Busy.make({ retryAfterSeconds: 5 }),
+    next: "Check price",
+  },
+  {
+    name: "its price expires before it is sent",
+    answer: () => Expired.make({}),
+    next: /Buy Yes for/,
+  },
+];
+
+for (const { name, answer, next } of setbacks) {
+  test(`keeps the order for a new decision when ${name}`, async ({ page }) => {
+    const { answers, attempts, submitted } = await openRound(page);
+    const amount = page.getByRole("textbox");
+
+    answers.push(answer);
+    await amount.fill("3");
+    await page.getByRole("button", { name: "Check price" }).click();
+    await page.getByRole("button", { name: /Buy Yes for/ }).click();
+    await expect.poll(submitted).toHaveLength(1);
+    await expect(page.getByRole("button", { name: next })).toBeEnabled();
+    await expect(amount).toHaveValue("3");
+    await expect(page.getByTestId("cash")).toHaveText("$10.00");
+    expect(submitted()).toHaveLength(1);
+    expect(await attempts()).toEqual({ prompts: 1, assertions: 1 });
+  });
+}
+
+test("a guest sees a price and keeps the pick through account creation", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const { attempts } = await openRound(page, true);
+  const registrationId = crypto.randomUUID();
+  await page.route(origin + "/api/sponsorship/registration", (route) => {
+    const request = Schema.decodeUnknownSync(RegistrationRequest)(
+      route.request().postDataJSON(),
+    );
+
+    return route.fulfill({
+      json: RegistrationRequest.guards.Begin(request)
+        ? Verification.make({
+            url: `${origin}/?returned#registrationId=${registrationId}&token=1`,
+          })
+        : Challenge.make({
+            release,
+            registrationId,
+            challenge: opaque(),
+            userHandle: opaque(),
+          }),
+    });
+  });
   const amount = page.getByRole("textbox");
   const price = page.getByRole("button", { name: "Check price" });
+  const no = page.getByRole("radio", { name: "No", exact: true });
+  const proceeds = page.getByTestId("proceeds");
+
   await expect(price).toBeInViewport({ ratio: 1 });
+  await no.click();
   await amount.fill("2.001");
   await expect(price).toBeDisabled();
-  await amount.fill("2.000");
-  await expect(price).toBeEnabled();
+  await amount.fill("2.500");
   await price.click();
-  const payout = page.getByRole("definition").last();
-  await expect(payout).toHaveText("$3.92");
-  await expect(payout).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("button", { name: "Edit" })).toBeInViewport({
-    ratio: 1,
-  });
+  await expect(proceeds).toHaveText("$3.92");
+  await expect(proceeds).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: /Buy No for/ }).click();
+  await page.waitForURL("**/?returned");
   await expect(
-    page.getByRole("button", { name: /Buy Yes for/ }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Save a passkey" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(no).toBeChecked();
+  await expect(amount).toHaveValue("2.500");
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
 
 test("an expired offer needs a new decision and cutoff ends trading", async ({
   page,
 }) => {
-  const { attempts } = await openRound(page);
+  const { attempts, submitted } = await openRound(page);
   const buy = page.getByRole("button", { name: /Buy Yes for/ });
   const refresh = page.getByRole("button", { name: "Get a new price" });
   await page.getByRole("button", { name: "Check price" }).click();
@@ -265,6 +207,7 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   await page.clock.setFixedTime(at(300));
   await page.getByRole("button", { name: "Find the next round" }).waitFor();
   await expect(refresh).toHaveCount(0);
+  expect(submitted()).toEqual([]);
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
 
@@ -393,7 +336,7 @@ test("one assertion restores the account, reloads need none and a trade needs it
   });
 
   const signIn = page.getByRole("button", { name: "Sign in with my passkey" });
-  const cash = page.getByRole("definition").first();
+  const cash = page.getByTestId("cash");
 
   await signIn.waitFor();
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
