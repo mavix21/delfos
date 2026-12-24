@@ -4,22 +4,11 @@ import { Option, Schema } from "effect";
 
 import {
   accountForCredential,
-  CreationClaim,
   type Passkey,
-} from "./creation.ts";
+  type Registration,
+} from "./credential.ts";
 import { isAuthenticatorData } from "./owner-proof.ts";
-import {
-  type AccountRelease,
-  ContractId,
-  isRelyingPartyOrigin,
-} from "./release.ts";
-
-export const Registration = Schema.Struct({
-  account: ContractId,
-  credentialId: CreationClaim.fields.credentialId,
-  clientDataJSON: Schema.Uint8ArrayFromBase64Url,
-  attestationObject: Schema.Uint8ArrayFromBase64Url,
-});
+import { type AccountRelease, isRelyingPartyOrigin } from "./release.ts";
 
 const Client = Schema.fromJsonString(
   Schema.Struct({

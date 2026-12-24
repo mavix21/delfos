@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./creation": "./src/creation.ts",
+    "./credential": "./src/credential.ts",
     "./dollars": "./src/dollars.ts",
     "./errors": "./src/errors.ts",
     "./ledger": "./src/ledger.ts",

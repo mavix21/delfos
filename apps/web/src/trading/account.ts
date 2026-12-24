@@ -29,7 +29,6 @@ export function useAccount(market: Account | null) {
       setAccount(remembered);
 
       if (!remembered) {
-        setView(undefined);
         setUnread(null);
 
         return;
@@ -64,5 +63,10 @@ export function useAccount(market: Account | null) {
 
   const refresh = useCallback(() => setReads((count) => count + 1), []);
 
-  return { account, view, unread, refresh };
+  return {
+    account,
+    view: view?.account === account ? view : undefined,
+    unread,
+    refresh,
+  };
 }

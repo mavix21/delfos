@@ -3,7 +3,6 @@ import {
   FeeBumpTransaction,
   hash,
   Networks,
-  StrKey,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -15,6 +14,7 @@ import {
 } from "smart-account-kit";
 import { Client } from "smart-account-kit-bindings";
 
+import { accountForCredential, Passkey } from "./credential.ts";
 import {
   AccountRejected,
   type CreationFault,
@@ -31,17 +31,8 @@ import {
 
 const Hex32 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 
-const CredentialId = Schema.Uint8ArrayFromBase64Url.check(
-  Schema.makeFilter((id: Uint8Array) => id.length >= 1 && id.length <= 191),
-);
-
-const PublicKey = Schema.Uint8ArrayFromBase64Url.check(
-  Schema.makeFilter((key: Uint8Array) => key.length === 65 && key[0] === 4),
-);
-
 export const CreationClaim = Schema.Struct({
-  credentialId: CredentialId,
-  publicKey: PublicKey,
+  ...Passkey.fields,
   transactionHash: Hex32,
   ledger: Schema.Int.check(Schema.isGreaterThan(0)),
 });
@@ -56,8 +47,6 @@ export const CreationEvidence = Schema.Struct({
 });
 
 export type CreationEvidence = typeof CreationEvidence.Type;
-
-export type Passkey = Pick<CreationClaim, "credentialId" | "publicKey">;
 
 const OriginalRule = Schema.Struct({
   id: Schema.Literal(0),
@@ -75,32 +64,7 @@ const OriginalRule = Schema.Struct({
   policy_ids: Schema.Tuple([]),
 });
 
-export function accountForCredential(
-  release: AccountRelease,
-  credentialId: Uint8Array,
-) {
-  return accountAddress(release, hash(credentialId));
-}
-
-function accountAddress(release: AccountRelease, salt: Uint8Array) {
-  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-    new xdr.HashIdPreimageContractId({
-      networkId: hash(new TextEncoder().encode(Networks.TESTNET)),
-      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({
-          address: Address.fromString(release.sponsor).toScAddress(),
-          salt,
-        }),
-      ),
-    }),
-  );
-
-  return ContractId.make(StrKey.encodeContract(hash(preimage.toXdr())));
-}
-
 export function deriveAccount(release: AccountRelease, passkey: Passkey) {
-  const salt = hash(passkey.credentialId);
-
   const signer = createWebAuthnSigner(
     release.verifier.address,
     passkey.publicKey,
@@ -113,8 +77,8 @@ export function deriveAccount(release: AccountRelease, passkey: Passkey) {
   ];
 
   return {
-    account: accountAddress(release, salt),
-    salt,
+    account: accountForCredential(release, passkey.credentialId),
+    salt: hash(passkey.credentialId),
     signer,
     constructorArgs,
     constructorArgsHash: argsHash(constructorArgs),

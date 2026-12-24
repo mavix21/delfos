@@ -6,7 +6,7 @@ import {
   KNOWN_AUTH_DIGEST_SCHEMES,
 } from "smart-account-kit";
 
-import { CreationClaim, type Passkey } from "./creation.ts";
+import type { Passkey, SignIn } from "./credential.ts";
 import { type AccountRelease, isRelyingPartyOrigin } from "./release.ts";
 
 const AUTHENTICATOR_DATA_BYTES = 37;
@@ -29,17 +29,6 @@ const ClientData = Schema.fromJsonString(
     topOrigin: Schema.optionalKey(Schema.Never),
   }),
 );
-
-export const SignIn = Schema.Struct({
-  challenge: Schema.String,
-  credentialId: CreationClaim.fields.credentialId,
-  userHandle: Schema.Uint8ArrayFromBase64Url,
-  clientDataJSON: Schema.Uint8ArrayFromBase64Url,
-  authenticatorData: Schema.Uint8ArrayFromBase64Url,
-  signature: Schema.Uint8ArrayFromBase64Url,
-});
-
-export type SignIn = typeof SignIn.Type;
 
 const base64Url = Schema.encodeSync(Schema.Uint8ArrayFromBase64Url);
 

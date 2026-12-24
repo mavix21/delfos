@@ -15,7 +15,8 @@ import {
 import { Schema } from "effect";
 import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
 
-import { CreationEvidence, deriveAccount, type Passkey } from "../creation.ts";
+import { CreationEvidence, deriveAccount } from "../creation.ts";
+import type { Passkey } from "../credential.ts";
 import { fakeFetch, type FakeRpc, type Invocation } from "../fake-rpc.ts";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { AccountRelease } from "../release.ts";
