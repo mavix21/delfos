@@ -34,6 +34,13 @@ async function audit(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if ("value" in entry && entry.value !== 0)
+          performance.mark("shift", { detail: entry.value });
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+
     document.addEventListener("transitionstart", (event) => {
       if (
         event.target instanceof HTMLElement &&
@@ -47,15 +54,6 @@ test.beforeEach(async ({ page }) => {
     });
   });
 });
-
-function observeShifts() {
-  new PerformanceObserver((list) => {
-    for (const entry of list.getEntries()) {
-      if ("value" in entry && entry.value !== 0)
-        performance.mark("shift", { detail: entry.value });
-    }
-  }).observe({ type: "layout-shift" });
-}
 
 function observeSheet() {
   document.addEventListener("transitionstart", ({ target, propertyName }) => {
@@ -100,7 +98,6 @@ async function marks(page: Page, name: string) {
 test("trade dialog stays centered and the page remains stable", async ({
   page,
 }) => {
-  await page.addInitScript(observeShifts);
   await openPreview(page);
   const trigger = page.getByRole("button", { name: "Up 58¢" });
   const dialog = page.getByRole("dialog");
@@ -173,7 +170,6 @@ test("mobile trade sheet slides completely into and out of view", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPreview(page, true);
-  await page.evaluate(observeShifts);
   await page.evaluate(observeSheet);
   await page.getByRole("button", { name: "Down 42¢" }).click();
   await expect.poll(() => marks(page, "arrived")).toBeGreaterThan(0);

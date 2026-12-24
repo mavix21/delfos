@@ -9,6 +9,7 @@ export function MarketGrid({
 }) {
   return (
     <div
+      id="market-grid"
       className={
         list
           ? "divide-y divide-hairline"

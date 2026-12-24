@@ -236,12 +236,6 @@ export function gateWorld() {
     };
   };
 
-  const shared = Layer.suspend(() =>
-    Layer.mergeAll(Journal.layer(DAILY_FEE_CEILING), SponsorQueue.layer).pipe(
-      Layer.provide(databaseLayer(Redacted.make(world.databaseUrl))),
-    ),
-  );
-
   return Object.assign(world, {
     env,
     open,
@@ -278,7 +272,11 @@ export function gateWorld() {
     setPaused: (capability: Capability, paused: boolean) =>
       Journal.pipe(
         Effect.flatMap((journal) => journal.setPaused(capability, paused)),
-        Effect.provide(shared),
+        Effect.provide(
+          Journal.layer(DAILY_FEE_CEILING).pipe(
+            Layer.provide(databaseLayer(Redacted.make(world.databaseUrl))),
+          ),
+        ),
       ),
     expireTickets: world.query(
       (sql) => sql`update sponsor_queue set held_until = 'epoch'`,
@@ -294,12 +292,6 @@ export function gateWorld() {
         `,
       )
       .pipe(Effect.repeat({ until: (blocked) => blocked.length > 0 })),
-    untilWaiting: (count: number) =>
-      SponsorQueue.pipe(
-        Effect.flatMap(({ length }) => length),
-        Effect.repeat({ until: ({ waiting }) => waiting === count }),
-        Effect.provide(shared),
-      ),
     payCredits: (count: number) =>
       world.query(
         (sql) =>

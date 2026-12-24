@@ -56,24 +56,18 @@ describe("sharing the sponsor between traders", () => {
   it.effect("queues a burst in order and turns the rest away unsigned", () =>
     Effect.gen(function* () {
       yield* world.startClock;
-      const { visit } = world.open();
-      const trader = yield* visit();
+      const trader = yield* world.open().visit();
 
-      const signed = yield* Effect.forEach([1n, 2n, 3n, 4n, 5n, 6n], (nonce) =>
-        trader.signed(nonce),
-      );
+      const sent = yield* trader.signed(1n);
+      const queued = yield* Effect.forEach([2n, 3n, 4n, 5n], trader.signed);
+      const latecomer = yield* trader.signed(6n);
 
-      const [sent, next, ...others] = signed;
-
-      assert(sent && next);
-      const latecomer = others.pop();
-
-      assert(latecomer);
+      yield* TestClock.setTime((Number(sent.intent.expiresAt) - 2) * 1_000);
       yield* trader.submit(sent);
 
-      const waiting = yield* Effect.forEach([next, ...others], (body, index) =>
+      const waiting = yield* Effect.forEach(queued, (body, index) =>
         Effect.forkChild(trader.submit(body)).pipe(
-          Effect.tap(() => world.untilWaiting(index + 1)),
+          Effect.tap(() => world.passAfterAsleep(index + 1, 1, 0)),
         ),
       );
 
@@ -82,7 +76,7 @@ describe("sharing the sponsor between traders", () => {
       assert.strictEqual(distinctSent(), 1);
 
       world.land(world.lastSent);
-      yield* world.passAfterAsleep(waiting.length, 1);
+      yield* TestClock.adjust("1 second");
       const [first, ...behind] = waiting;
 
       assert(first);
@@ -91,7 +85,6 @@ describe("sharing the sponsor between traders", () => {
       assert.deepStrictEqual(served, Pending.make({ hash: world.lastHash }));
       assert.strictEqual(distinctSent(), 2);
 
-      yield* world.passAfterAsleep(behind.length, 1, 30);
       yield* world.passAfterAsleep(behind.length, 1);
       const unserved = yield* Effect.forEach(behind, Fiber.join);
 

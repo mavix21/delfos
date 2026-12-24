@@ -2,6 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Preview, type Theme } from "../preview/preview";
 
 export const Route = createFileRoute("/preview")({
+  head: () => ({
+    links: [{ rel: "expect", href: "#market-grid", blocking: "render" }],
+  }),
   component: PreviewRoute,
 });
 
