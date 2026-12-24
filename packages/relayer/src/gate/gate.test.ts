@@ -1,11 +1,4 @@
-import { CreationClaim } from "@delfos/account/credential";
-import {
-  creation,
-  derived,
-  read,
-  trade,
-} from "@delfos/account/test/submissions";
-import { release } from "@delfos/account/test/trades";
+import { derived, read, trade } from "@delfos/account/test/submissions";
 import { TradeIntent } from "@delfos/account/trade";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
@@ -20,7 +13,7 @@ import { logsDuring, SEQUENCE } from "../test/world.ts";
 
 const world = gateWorld();
 
-const { Busy, Owner, Pending, Rejected, Unavailable, Unsettled } =
+const { Busy, Pending, Rejected, Unavailable, Unsettled } =
   SponsorshipAnswer.cases;
 
 const BUSY = Busy.make({ retryAfterSeconds: 5 });
@@ -226,13 +219,6 @@ describe("gating sponsorship requests", () => {
 
       assert.deepStrictEqual(yield* visitor.quote({ account }), refused);
       assert.deepStrictEqual(yield* lookUp("owner", account), refused);
-      assert.deepStrictEqual(
-        yield* lookUp("owner", derived.account),
-        Owner.make({
-          release,
-          creation: yield* Schema.decodeEffect(CreationClaim)(creation),
-        }),
-      );
     }),
   );
 

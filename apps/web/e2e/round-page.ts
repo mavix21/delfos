@@ -5,7 +5,7 @@ import {
   release,
   RP_ID,
 } from "@delfos/account/test/trades";
-import type { TradeIntent } from "@delfos/account/trade";
+import type { SignedTerms, TradeIntent } from "@delfos/account/trade";
 import {
   QuoteBody,
   SponsorshipAnswer,
@@ -134,10 +134,9 @@ export async function openRound(page: Page, guest = false) {
   });
   const submitted = new Map<string, TradeIntent>();
 
-  const landing = (intent: TradeIntent) =>
-    Pending.make({ hash: land(intent, "SUCCESS") });
+  const landing = (signed: SignedTerms) => Pending.make({ hash: land(signed) });
 
-  const answers: Array<(intent: TradeIntent) => SponsorshipAnswer | null> = [];
+  const answers: Array<(signed: SignedTerms) => SponsorshipAnswer | null> = [];
 
   let assertions = 0;
 
@@ -184,7 +183,7 @@ export async function openRound(page: Page, guest = false) {
       expect(record).toBe(recordOf(intent));
       expect(isAuthorized(authorization, intent)).toBe(true);
       submitted.set(authorization, intent);
-      const answer = (answers.shift() ?? landing)(intent);
+      const answer = (answers.shift() ?? landing)({ intent, authorization });
 
       return answer
         ? route.fulfill({ json: encodeAnswer(answer) })

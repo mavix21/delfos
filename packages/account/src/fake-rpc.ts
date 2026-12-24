@@ -71,6 +71,7 @@ export interface Landed {
   readonly status: "SUCCESS" | "FAILED";
   readonly envelope: string;
   readonly charged?: bigint;
+  readonly returned?: xdr.ScVal;
 }
 
 export function fakeFetch(chain: FakeRpc) {
@@ -187,8 +188,27 @@ function transaction(chain: FakeRpc, hash: string) {
           : xdr.TransactionResultResult.txFailed([]),
       ext: xdr.TransactionResultExt.v0(),
     }).toXdr("base64"),
-    resultMetaXdr: zeros(TRANSACTION_META_BYTES),
+    resultMetaXdr: found.returned
+      ? returning(found.returned)
+      : zeros(TRANSACTION_META_BYTES),
   };
+}
+
+function returning(value: xdr.ScVal) {
+  return xdr.TransactionMeta.v4(
+    new xdr.TransactionMetaV4({
+      ext: xdr.ExtensionPoint.v0(),
+      txChangesBefore: [],
+      operations: [],
+      txChangesAfter: [],
+      sorobanMeta: new xdr.SorobanTransactionMetaV2({
+        ext: xdr.SorobanTransactionMetaExt.v0(),
+        returnValue: value,
+      }),
+      events: [],
+      diagnosticEvents: [],
+    }),
+  ).toXdr("base64");
 }
 
 function creation(chain: FakeRpc): Landed | undefined {

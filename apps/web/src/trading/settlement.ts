@@ -1,5 +1,5 @@
 import { Ledger } from "@delfos/account/ledger";
-import { landedTrade, type TradeIntent } from "@delfos/account/trade";
+import { type LandedTrade, landedTrade } from "@delfos/account/trade";
 import { SponsorshipAnswer, TradeBody } from "@delfos/relayer/answer";
 import { Effect, Match, Option, Schedule, Schema } from "effect";
 
@@ -8,7 +8,7 @@ import { post } from "./passkey";
 
 export type SignedTrade = typeof TradeBody.Type;
 
-export type Settled = { hash: string; ledger: number };
+export type Settled = { hash: string; ledger: number; output: bigint };
 
 const encode = Schema.encodeSync(Schema.fromJsonString(TradeBody));
 
@@ -21,9 +21,9 @@ const submit = (body: string) =>
     Effect.orElseSucceed(() => maybeSent),
   );
 
-const landing = (hash: string, intent: TradeIntent) =>
-  landedTrade(hash, intent).pipe(
-    Effect.orElseSucceed(() => Option.none()),
+const landing = (hash: string, signed: SignedTrade) =>
+  landedTrade(hash, signed).pipe(
+    Effect.orElseSucceed(() => Option.none<LandedTrade>()),
     Effect.repeat({
       until: Option.isSome,
       schedule: Schedule.spaced("1 second"),
@@ -41,39 +41,45 @@ const unsent = (answer: SponsorshipAnswer): Problem => ({
   ),
 });
 
+const isLapsed = SponsorshipAnswer.isAnyOf(["Expired", "Refused"]);
+
 const settle = Effect.fn("settle")(function* (
   signed: SignedTrade,
-  onSent: (hash: string) => void,
+  onSent: () => void,
 ) {
   const body = encode(signed);
+  let maybeSubmitted = false;
+  let hash: string | undefined;
 
   while (true) {
     const answer = yield* submit(body);
 
-    if (!isSent(answer)) return unsent(answer);
+    if (isSent(answer)) {
+      maybeSubmitted = true;
+      hash = answer.hash ?? hash;
+    } else if (!maybeSubmitted || isLapsed(answer)) return unsent(answer);
 
-    if (answer.hash === undefined) {
+    if (hash === undefined) {
       yield* Effect.sleep("5 seconds");
       continue;
     }
 
-    const { hash } = answer;
-    onSent(hash);
-    const landed = yield* landing(hash, signed.intent);
+    onSent();
+    const landed = yield* landing(hash, signed);
 
     if (Option.isNone(landed)) continue;
 
-    const { successful, ledger } = landed.value;
+    const { ledger, output } = landed.value;
 
-    return successful
-      ? ({ hash, ledger } satisfies Settled)
-      : ({ error: "failed" } satisfies Problem);
+    return output === null
+      ? ({ error: "failed" } satisfies Problem)
+      : ({ hash, ledger, output } satisfies Settled);
   }
 });
 
 export const settleTrade = (
   signed: SignedTrade,
-  onSent: (hash: string) => void,
+  onSent: () => void,
 ): Promise<Settled | Problem> =>
   settle(signed, onSent).pipe(
     Effect.provide(Ledger.testnet),
