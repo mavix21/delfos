@@ -29,6 +29,7 @@ export function useAccount(market: Account | null) {
       setAccount(remembered);
 
       if (!remembered) {
+        setView(undefined);
         setUnread(null);
 
         return;
