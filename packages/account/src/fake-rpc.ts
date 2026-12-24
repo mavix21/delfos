@@ -27,6 +27,8 @@ const Call = Schema.fromJsonString(
   }),
 );
 
+const SHARED_TAG = "market_v1";
+
 export interface Invocation {
   readonly contract: string;
   readonly method: string;
@@ -38,6 +40,10 @@ export interface FakeRpc {
   closeTime: bigint;
   creationReads: number;
   readonly executables: Map<string, string>;
+  readonly shared: Map<
+    string,
+    { readonly publisher: string; readonly code: string }
+  >;
   readonly sequences: Map<string, bigint>;
   readonly creation: { readonly ledger: number; readonly envelope: string };
   readonly views: Map<string, xdr.ScVal>;
@@ -264,6 +270,42 @@ function ledgerEntry(chain: FakeRpc, key: string) {
       : undefined;
 
   const running = chain.executables.get(contract ?? "");
+  const shared = chain.shared.get(contract ?? "");
+
+  if (contract !== undefined && shared !== undefined) {
+    const reference = instanceEntry(
+      contract,
+      xdr.ContractExecutable.contractExecutableExternalRef(
+        new xdr.ContractExecutableExternalRef({
+          executableOwner: Address.fromString(shared.publisher).toScAddress(),
+          tag: SHARED_TAG,
+        }),
+      ),
+    );
+
+    return { key, xdr: reference.toXdr("base64") };
+  }
+
+  if (
+    ledgerKey.type === "contractData" &&
+    ledgerKey.contractData.key.type === "scvExecutableTag"
+  ) {
+    const published = [...chain.shared.values()].find(
+      ({ publisher }) => publisher === contract,
+    );
+
+    const reference = xdr.LedgerEntryData.contractData(
+      new xdr.ContractDataEntry({
+        ext: xdr.ExtensionPoint.v0(),
+        contract: ledgerKey.contractData.contract,
+        key: ledgerKey.contractData.key,
+        durability: xdr.ContractDataDurability.persistent,
+        val: xdr.ScVal.scvBytes(xdr.decodeBytes(published?.code ?? "", "hex")),
+      }),
+    );
+
+    return { key, xdr: reference.toXdr("base64") };
+  }
 
   return { key, xdr: entryData(contract, running).toXdr("base64") };
 }
@@ -296,6 +338,15 @@ function entryData(contract: string | undefined, running: string | undefined) {
     );
   }
 
+  return instanceEntry(
+    contract,
+    xdr.ContractExecutable.contractExecutableWasm(
+      xdr.decodeBytes(running, "hex"),
+    ),
+  );
+}
+
+function instanceEntry(contract: string, executable: xdr.ContractExecutable) {
   return xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
       ext: xdr.ExtensionPoint.v0(),
@@ -303,12 +354,7 @@ function entryData(contract: string | undefined, running: string | undefined) {
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
       durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(
-        new xdr.ScContractInstance({
-          executable: xdr.ContractExecutable.contractExecutableWasm(
-            xdr.decodeBytes(running, "hex"),
-          ),
-          storage: null,
-        }),
+        new xdr.ScContractInstance({ executable, storage: null }),
       ),
     }),
   );

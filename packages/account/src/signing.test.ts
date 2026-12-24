@@ -13,6 +13,7 @@ import { softwarePasskey } from "./software-passkey.ts";
 import type { TradeIntent } from "./trade.ts";
 import {
   FACTORY,
+  MARKET_CODE,
   NOW,
   RP_ID,
   RP_ORIGIN,
@@ -85,7 +86,18 @@ const refusals: ReadonlyArray<{
   {
     name: "the market runs other code",
     arrange: () => {
-      chain.executables.set(market, "ab".repeat(32));
+      chain.shared.set(market, { publisher: FACTORY, code: "ab".repeat(32) });
+    },
+    tag: "TradeRejected",
+    reason: "market",
+  },
+  {
+    name: "another contract publishes the market's code",
+    arrange: () => {
+      chain.shared.set(market, {
+        publisher: release.verifier.address,
+        code: MARKET_CODE,
+      });
     },
     tag: "TradeRejected",
     reason: "market",

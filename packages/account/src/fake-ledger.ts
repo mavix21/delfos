@@ -40,6 +40,7 @@ export function fakeLedger(testnet: FakeTestnet) {
         Effect.sync(() =>
           Option.fromNullishOr(testnet.executables.get(contract)),
         ),
+      sharedCodeHash: () => Effect.die("The creation path reads no market"),
       payerSequence: () =>
         Effect.die("The creation path reads no payer sequence"),
       read: (_source, _contract, method) =>

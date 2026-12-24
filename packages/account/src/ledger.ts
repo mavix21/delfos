@@ -104,6 +104,10 @@ export class Ledger extends Context.Service<
     executableHash(
       contract: string,
     ): Effect.Effect<Option.Option<string>, LedgerUnavailable>;
+    sharedCodeHash(
+      contract: string,
+      publisher: string,
+    ): Effect.Effect<Option.Option<string>, LedgerUnavailable>;
     payerSequence(
       payer: string,
     ): Effect.Effect<Option.Option<PayerSequence>, LedgerUnavailable>;
@@ -195,6 +199,19 @@ export class Ledger extends Context.Service<
       executableHash: (contract) =>
         entry(instanceKey(contract)).pipe(
           Effect.map(Option.flatMap(({ val }) => wasmHashOf(val))),
+        ),
+      sharedCodeHash: (contract, publisher) =>
+        entry(instanceKey(contract)).pipe(
+          Effect.map(
+            Option.flatMap(({ val }) => sharedCodeKey(val, publisher)),
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeedNone,
+              onSome: entry,
+            }),
+          ),
+          Effect.map(Option.flatMap(({ val }) => sharedHashOf(val))),
         ),
       payerSequence: (payer) =>
         lookup(accountKey(payer)).pipe(
@@ -379,17 +396,52 @@ function instanceKey(contract: string) {
   );
 }
 
+function executableOf(entry: xdr.LedgerEntryData) {
+  return entry.type === "contractData" &&
+    entry.contractData.val.type === "scvContractInstance"
+    ? Option.some(entry.contractData.val.instance.executable)
+    : Option.none();
+}
+
 function wasmHashOf(entry: xdr.LedgerEntryData) {
-  if (
-    entry.type !== "contractData" ||
-    entry.contractData.val.type !== "scvContractInstance"
-  ) {
-    return Option.none();
-  }
+  return executableOf(entry).pipe(
+    Option.flatMap((executable) =>
+      executable.type === "contractExecutableWasm"
+        ? Option.some(xdr.encodeBytes(executable.wasmHash.toBytes(), "hex"))
+        : Option.none(),
+    ),
+  );
+}
 
-  const { executable } = entry.contractData.val.instance;
+function sharedCodeKey(entry: xdr.LedgerEntryData, publisher: string) {
+  return executableOf(entry).pipe(
+    Option.flatMap((executable) => {
+      if (executable.type !== "contractExecutableExternalRef") {
+        return Option.none();
+      }
 
-  return executable.type === "contractExecutableWasm"
-    ? Option.some(xdr.encodeBytes(executable.wasmHash.toBytes(), "hex"))
+      const { executableOwner, tag } = executable.externalRef;
+
+      return Address.fromScAddress(executableOwner).toString() === publisher
+        ? Option.some(
+            xdr.LedgerKey.contractData(
+              new xdr.LedgerKeyContractData({
+                contract: executableOwner,
+                key: xdr.ScVal.scvExecutableTag(tag),
+                durability: xdr.ContractDataDurability.persistent,
+              }),
+            ),
+          )
+        : Option.none();
+    }),
+  );
+}
+
+function sharedHashOf(entry: xdr.LedgerEntryData) {
+  return entry.type === "contractData" &&
+    entry.contractData.val.type === "scvBytes"
+    ? Option.some(
+        xdr.encodeBytes(entry.contractData.val.bytes.toBytes(), "hex"),
+      )
     : Option.none();
 }
