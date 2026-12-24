@@ -119,6 +119,14 @@ const keep = Effect.fn("keep")(function* (
 const fixed = (...times: ReadonlyArray<number>) =>
   new Map(times.map((at) => [at, { ...AGREEING, visibleFrom: at }] as const));
 
+const coverage = (reports: ReadonlyArray<Report>, time: number) => {
+  const captured = reports
+    .filter(Report.$is("Captured"))
+    .find(({ at }) => at === time);
+
+  return { redstone: captured?.redstone, chainlink: captured?.chainlink };
+};
+
 describe("round keeper", () => {
   it.effect(
     "captures each grid time once published, lists the round, resolves it and recovers its seed",
@@ -126,7 +134,7 @@ describe("round keeper", () => {
       Effect.gen(function* () {
         const ledger = testnet(START - 5);
 
-        yield* keep(ledger, 370);
+        const reports = yield* keep(ledger, 370);
 
         assert.deepStrictEqual(
           [...ledger.registry.keys()],
@@ -138,20 +146,29 @@ describe("round keeper", () => {
           ledger.fixings.get(START + 300)?.visibleFrom ?? Infinity,
           START + 340,
         );
+        assert.deepStrictEqual(coverage(reports, START), AGREEING);
       }),
   );
 
   it.effect(
-    "voids rounds listed while it was away once their close is missed",
+    "voids a round whose close was missed and captures on time behind a slow backlog",
     () =>
       Effect.gen(function* () {
-        const ledger = testnet(START + 1_195);
+        const ledger = testnet(START + 1_200);
 
-        ledger.publicationDelay = Infinity;
+        ledger.poolReadSeconds = 5;
         ledger.fixings = fixed(START);
+
+        for (let start = START - 80 * 300; start < START; start += 300) {
+          const round = roundOf(RELEASE, start);
+
+          ledger.registry.set(start, round);
+          ledger.returnedPools.add(round.market);
+        }
+
         ledger.registry.set(START, ROUND);
 
-        const reports = yield* keep(ledger, 30);
+        const reports = yield* keep(ledger, 120);
 
         assert.strictEqual(ledger.finality.get(ROUND.market), "Void");
         assert.isTrue(
@@ -161,6 +178,10 @@ describe("round keeper", () => {
               report.market === ROUND.market &&
               report.result === "Void",
           ),
+        );
+        assert.isBelow(
+          ledger.fixings.get(START + 1_200)?.visibleFrom ?? Infinity,
+          START + 1_240,
         );
       }),
   );

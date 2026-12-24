@@ -111,8 +111,16 @@ export const roundKeeper = (release: Release, payer: string) => {
     newestAwaited = newest;
   };
 
-  const findEndedRounds = Effect.fn("findEndedRounds")(function* (now: number) {
+  const isClosed = ({ start }: ListedMarket) => {
+    const end = start + ROUND_LENGTH;
+
+    return newestAwaited !== null && end <= newestAwaited && !awaited.has(end);
+  };
+
+  const findEndedRounds = Effect.gen(function* () {
     const chain = yield* HouseChain;
+    const now = yield* chain.ledgerTime;
+    const newestEnded = now - (now % ROUND_LENGTH) - ROUND_LENGTH;
 
     searchedThrough ??=
       (yield* firstPossibleStart(release.factory)) - ROUND_LENGTH;
@@ -120,11 +128,11 @@ export const roundKeeper = (release: Release, payer: string) => {
     const from = searchedThrough + ROUND_LENGTH;
 
     const through = Math.min(
-      now - (now % ROUND_LENGTH) - ROUND_LENGTH,
+      newestEnded,
       searchedThrough + STARTS_PER_SEARCH * ROUND_LENGTH,
     );
 
-    if (from > through) return;
+    if (from > through) return true;
 
     const listed = yield* listedMarkets(release.factory, from, through);
 
@@ -137,9 +145,16 @@ export const roundKeeper = (release: Release, payer: string) => {
     for (const round of pending) unresolved.add(round);
 
     searchedThrough = through;
+
+    return through === newestEnded;
   });
 
-  return Effect.gen(function* () {
+  const search = Effect.map(
+    attempt("find ended rounds", findEndedRounds),
+    (isCaughtUp) => isCaughtUp ?? true,
+  );
+
+  const tend = Effect.gen(function* () {
     const chain = yield* HouseChain;
     const now = yield* attempt("read the ledger time", chain.ledgerTime);
 
@@ -156,11 +171,7 @@ export const roundKeeper = (release: Release, payer: string) => {
       );
     }
 
-    yield* attempt("find ended rounds", findEndedRounds(now));
-
-    const ended = [...unresolved].find(
-      ({ start }) => !awaited.has(start + ROUND_LENGTH),
-    );
+    const ended = [...unresolved].find(isClosed);
 
     if (ended !== undefined) {
       unresolved.delete(ended);
@@ -193,4 +204,6 @@ export const roundKeeper = (release: Release, payer: string) => {
       );
     }
   });
+
+  return { tend, search };
 };
