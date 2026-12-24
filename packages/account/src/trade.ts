@@ -158,7 +158,7 @@ export function tradeArgs(owner: string, intent: TradeIntent) {
   ];
 }
 
-export const isSameTrade = Schema.toEquivalence(TradeIntent);
+const isSameTrade = Schema.toEquivalence(TradeIntent);
 
 export interface SignedTerms {
   readonly intent: TradeIntent;

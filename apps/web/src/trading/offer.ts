@@ -3,7 +3,6 @@ import { Ledger } from "@delfos/account/ledger";
 import { isRelyingPartyOrigin } from "@delfos/account/release";
 import { holdings, reader } from "@delfos/account/round";
 import {
-  isSameTrade,
   offerTrade,
   type TradeIntent,
   type TradeOrder,
@@ -22,8 +21,6 @@ export type Offer = {
   fee: bigint;
   confirm?: () => Promise<SignedTrade | Problem>;
 };
-
-export type SettledTrade = Settled & { intent: TradeIntent };
 
 export type AccountView = {
   account: Account;
@@ -99,7 +96,7 @@ const reached = (sequence: number) =>
 const view = Effect.fn("view")(function* (
   market: Account | null,
   account: Account,
-  settled: SettledTrade | undefined,
+  settled: Settled | undefined,
 ) {
   const answer = yield* lookUp("unsettled", account);
 
@@ -110,12 +107,11 @@ const view = Effect.fn("view")(function* (
 
   if (ledger !== undefined) yield* reached(ledger);
 
-  const isSettledHere =
-    settled !== undefined &&
-    answer.trade !== null &&
-    isSameTrade(answer.trade, settled.intent);
+  const unsettled =
+    answer.trade && answer.trade.hash !== settled?.hash
+      ? answer.trade.intent
+      : null;
 
-  const unsettled = isSettledHere ? null : answer.trade;
   const balances = yield* holdings(market, account, unsettled);
 
   return { account, market, balances, unsettled, ledger };
@@ -124,7 +120,7 @@ const view = Effect.fn("view")(function* (
 export function readAccount(
   market: Account | null,
   account: Account,
-  settled: SettledTrade | undefined,
+  settled: Settled | undefined,
 ): Promise<AccountView | Problem> {
   return view(market, account, settled).pipe(
     Effect.provide(Ledger.testnet),

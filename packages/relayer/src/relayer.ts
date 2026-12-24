@@ -327,13 +327,13 @@ export class Relayer extends Context.Service<Relayer>()(
         if (!open) return Option.none();
 
         const envelope = yield* unseal(open);
-        const trade = tradeIn(envelope);
+        const intent = tradeIn(envelope);
 
-        if (Option.isNone(trade)) return trade;
+        if (Option.isNone(intent)) return Option.none();
 
         return isConclusive(yield* submission.reconcile(envelope))
           ? Option.none()
-          : trade;
+          : Option.some({ hash: open.hash, intent: intent.value });
       });
 
       const capacity = Effect.fn("capacity")(function* (

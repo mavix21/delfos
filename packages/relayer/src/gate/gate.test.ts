@@ -192,7 +192,10 @@ describe("gating sponsorship requests", () => {
         assert.deepStrictEqual(
           yield* lookUp("unsettled", derived.account),
           Unsettled.make({
-            trade: yield* Schema.decodeEffect(TradeIntent)(signed.intent),
+            trade: {
+              hash: world.lastHash,
+              intent: yield* Schema.decodeEffect(TradeIntent)(signed.intent),
+            },
           }),
         );
         assert.deepStrictEqual(

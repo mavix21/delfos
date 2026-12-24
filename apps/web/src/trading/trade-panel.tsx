@@ -8,10 +8,11 @@ import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
 import { tradeLabel } from "./amounts";
 import { type Failure, failures } from "./failures";
-import type { Offer, SettledTrade } from "./offer";
+import type { Offer } from "./offer";
 import type { Setup } from "./passkey";
 import { type Pick, takePick } from "./pick";
 import { PickForm } from "./pick-form";
+import type { Settled } from "./settlement";
 import { Terms } from "./terms";
 import { Receipt, type ReceiptTrade } from "./receipt";
 
@@ -59,7 +60,7 @@ export function TradePanel({
   const [problem, setProblem] = useState<Failure>();
   const [work, setWork] = useState<"pricing" | "signing">();
   const [trade, setTrade] = useState<ReceiptTrade>();
-  const [settled, setSettled] = useState<SettledTrade>();
+  const [settled, setSettled] = useState<Settled>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const [setup, setSetup] = useState<Setup>();
   const { account, view, unread, refresh } = useAccount(market, settled);
@@ -164,7 +165,7 @@ export function TradePanel({
 
     if ("error" in signed) return stop(confirmed, signed.error);
 
-    setTrade({ intent, isMatched: false, remaining: held - intent.amount });
+    setTrade({ intent, isMatched: false });
     setReceiptOpen(true);
     const { settleTrade } = await import("./settlement");
 
@@ -175,7 +176,7 @@ export function TradePanel({
     if ("error" in outcome) return stop(confirmed, outcome.error);
 
     setTrade((sent) => sent && { ...sent, settled: outcome });
-    setSettled({ ...outcome, intent });
+    setSettled(outcome);
   }
 
   async function createAccount() {
@@ -287,7 +288,12 @@ export function TradePanel({
             </Suspense>
           </section>
         </div>
-        {isReceiptOpen && trade && <Receipt trade={trade} />}
+        {isReceiptOpen && trade && (
+          <Receipt
+            trade={trade}
+            remaining={trade.settled && balances?.[trade.intent.outcome]}
+          />
+        )}
       </div>
       <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
         {action}
