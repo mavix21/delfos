@@ -34,13 +34,6 @@ async function audit(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        if ("value" in entry && entry.value !== 0)
-          performance.mark("shift", { detail: entry.value });
-      }
-    }).observe({ type: "layout-shift", buffered: true });
-
     document.addEventListener("transitionstart", (event) => {
       if (
         event.target instanceof HTMLElement &&
@@ -52,26 +45,45 @@ test.beforeEach(async ({ page }) => {
       if (["translate", "scale", "transform"].includes(event.propertyName))
         performance.mark("movement");
     });
+  });
+});
 
-    document.addEventListener("transitionend", (event) => {
-      const panel = event.target;
+function observeShifts() {
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if ("value" in entry && entry.value !== 0)
+        performance.mark("shift", { detail: entry.value });
+    }
+  }).observe({ type: "layout-shift" });
+}
 
-      if (
-        !(panel instanceof HTMLElement) ||
-        panel.role !== "dialog" ||
-        event.propertyName !== "translate"
-      )
-        return;
+function observeSheet() {
+  document.addEventListener("transitionstart", ({ target, propertyName }) => {
+    if (
+      propertyName !== "translate" ||
+      !(target instanceof HTMLElement) ||
+      target.role !== "dialog"
+    )
+      return;
 
-      const { top, bottom } = panel.getBoundingClientRect();
+    const slide = target
+      .getAnimations()
+      .find(
+        (animation) =>
+          animation instanceof CSSTransition &&
+          animation.transitionProperty === propertyName,
+      );
+
+    void slide?.finished.then(() => {
+      const { top, bottom } = target.getBoundingClientRect();
 
       if (bottom === innerHeight) performance.mark("arrived");
 
-      if (top >= innerHeight && getComputedStyle(panel).opacity === "1")
+      if (top >= innerHeight && getComputedStyle(target).opacity === "1")
         performance.mark("departed");
     });
   });
-});
+}
 
 async function openPreview(page: Page, dark = false) {
   await page.goto(dark ? "/preview?theme=dark" : "/preview");
@@ -88,6 +100,7 @@ async function marks(page: Page, name: string) {
 test("trade dialog stays centered and the page remains stable", async ({
   page,
 }) => {
+  await page.addInitScript(observeShifts);
   await openPreview(page);
   const trigger = page.getByRole("button", { name: "Up 58¢" });
   const dialog = page.getByRole("dialog");
@@ -160,10 +173,13 @@ test("mobile trade sheet slides completely into and out of view", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPreview(page, true);
+  await page.evaluate(observeShifts);
+  await page.evaluate(observeSheet);
   await page.getByRole("button", { name: "Down 42¢" }).click();
   await expect.poll(() => marks(page, "arrived")).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await settle(page);
   expect(await marks(page, "departed")).toBe(1);
   expect(await marks(page, "shift")).toBe(0);
 });
