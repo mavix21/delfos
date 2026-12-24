@@ -1,7 +1,14 @@
 import { Button } from "@delfos/ui/components/button";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { CircleHelp, Fingerprint } from "lucide-react";
-import { type ReactElement, useEffect, useState } from "react";
+import {
+  type Dispatch,
+  type ReactElement,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { m } from "../paraglide/messages.js";
 import { Cash } from "./cash";
@@ -15,6 +22,7 @@ import {
   setupFailure,
   type Setup,
 } from "./passkey";
+import type { Pick } from "./pick";
 import { signIn } from "./sign-in";
 
 const feedback = {
@@ -62,18 +70,21 @@ function AboutPasskeys({ trigger }: { trigger: ReactElement }) {
 
 export default function Onboarding({
   pick,
+  setup,
+  setSetup,
   isRemembered,
   view,
   unread,
   onChange,
 }: {
-  pick: string;
+  pick: Pick;
+  setup: Setup | undefined;
+  setSetup: Dispatch<SetStateAction<Setup | undefined>>;
   isRemembered: boolean;
   view: AccountView | undefined;
   unread: string | undefined;
   onChange: () => void;
 }) {
-  const [setup, setSetup] = useState<Setup>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -91,7 +102,7 @@ export default function Onboarding({
     return () => {
       current = false;
     };
-  }, [onChange]);
+  }, [onChange, setSetup]);
 
   useEffect(() => {
     const wait = setup && checkAgainAfter.get(setup);
@@ -117,7 +128,7 @@ export default function Onboarding({
       current = false;
       window.clearTimeout(timer);
     };
-  }, [setup, onChange]);
+  }, [setup, onChange, setSetup]);
 
   async function proceed(work: Promise<Setup>) {
     setBusy(true);
@@ -125,6 +136,12 @@ export default function Onboarding({
     setBusy(false);
     onChange();
   }
+
+  const challenge = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    challenge.current?.scrollIntoView({ block: "nearest" });
+  }, [setup]);
 
   if (isRemembered) {
     const credit =
@@ -160,7 +177,7 @@ export default function Onboarding({
             </Button>
           }
         />
-        <div className="flex gap-2">
+        <div ref={challenge} className="flex scroll-mb-32 gap-2">
           <Button
             tone="outline"
             disabled={busy}

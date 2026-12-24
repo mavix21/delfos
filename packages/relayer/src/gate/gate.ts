@@ -2,14 +2,15 @@ import type { Ledger } from "@delfos/account/ledger";
 import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
 import { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { Submission } from "@delfos/account/submission";
-import { TradeIntent, TradeOrder } from "@delfos/account/trade";
 import { Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
 import {
+  QuoteBody,
   RegistrationRequest,
   SignInRequest,
   SponsorshipAnswer,
+  TradeBody,
 } from "../answer.ts";
 import { answerFailure, busy, unavailable } from "../answering.ts";
 import { databaseLayer } from "../database.ts";
@@ -17,7 +18,7 @@ import { RequestRejected } from "../errors.ts";
 import { Journal } from "../journal.ts";
 import { Onboarding } from "../onboarding.ts";
 import { openQuote } from "../quote-record.ts";
-import { Relayer, RequestId, type SponsorshipRequest } from "../relayer.ts";
+import { Relayer, type SponsorshipRequest } from "../relayer.ts";
 import { RequestSeal } from "../request-seal.ts";
 import { sharedCapacity } from "../shared-capacity.ts";
 import { SponsorQueue } from "../sponsor-queue.ts";
@@ -74,18 +75,6 @@ const Route = Schema.Literals([
 ]);
 
 const { Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
-
-const QuoteBody = Schema.Struct({
-  requestId: RequestId,
-  account: ContractId,
-  order: TradeOrder,
-});
-
-const TradeBody = Schema.Struct({
-  record: Schema.String,
-  intent: TradeIntent,
-  authorization: Schema.String,
-});
 
 const maybeSent = Pending.make({});
 

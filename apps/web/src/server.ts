@@ -42,13 +42,6 @@ export default {
       return new Response(null, { status: 404 });
     }
 
-    if (pathname === "/api/trader") {
-      return new Response(null, {
-        status: 204,
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-
     if (pathname.startsWith(SPONSORSHIP_PATH)) {
       const answered = Effect.runPromise(gate.fetch(request, env));
 

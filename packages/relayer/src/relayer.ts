@@ -15,8 +15,8 @@ import {
   Option,
   type Redacted,
   Schema,
-  SchemaTransformation,
 } from "effect";
+import { RequestId } from "./answer.ts";
 import type { SqlClient } from "effect/sql/SqlClient";
 import { Networks } from "@stellar/stellar-sdk";
 
@@ -45,10 +45,6 @@ export interface RelayerConfig {
   readonly envelopeKey: Redacted.Redacted;
   readonly dailyFeeBudget: bigint;
 }
-
-export const RequestId = Schema.String.check(Schema.isUUID()).pipe(
-  Schema.decode(SchemaTransformation.toLowerCase()),
-);
 
 export interface SponsorshipRequest {
   readonly requestId: string;

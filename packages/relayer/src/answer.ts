@@ -4,8 +4,8 @@ import {
   SignIn,
 } from "@delfos/account/credential";
 import { AccountRelease, ContractId } from "@delfos/account/release";
-import { TradeIntent } from "@delfos/account/trade";
-import { Schema } from "effect";
+import { TradeIntent, TradeOrder } from "@delfos/account/trade";
+import { Schema, SchemaTransformation } from "effect";
 
 const RegistrationId = Schema.String.check(Schema.isUUID());
 
@@ -29,6 +29,22 @@ export const SignInRequest = Schema.Union([
   Schema.TaggedStruct("Begin", {}),
   Schema.TaggedStruct("Assert", SignIn.fields),
 ]).pipe(Schema.toTaggedUnion("_tag"));
+
+export const RequestId = Schema.String.check(Schema.isUUID()).pipe(
+  Schema.decode(SchemaTransformation.toLowerCase()),
+);
+
+export const QuoteBody = Schema.Struct({
+  requestId: RequestId,
+  account: ContractId,
+  order: TradeOrder,
+});
+
+export const TradeBody = Schema.Struct({
+  record: Schema.String,
+  intent: TradeIntent,
+  authorization: Schema.String,
+});
 
 export const Rejection = Schema.Literals([
   "registration",

@@ -1,19 +1,30 @@
 import { assert, it } from "@effect/vitest";
 import { Address, xdr } from "@stellar/stellar-sdk";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { fakeFetch } from "./fake-rpc.ts";
 import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
 import { currentRound, holdings } from "./round.ts";
-import { i128, market, NOW, struct, testTrader, u64 } from "./test/trades.ts";
-import { TradeIntent } from "./trade.ts";
+import {
+  browserTrader,
+  i128,
+  market,
+  NOW,
+  quotedTrade,
+  struct,
+  testTrader,
+  u64,
+} from "./test/trades.ts";
+import { landedTrade, TradeIntent } from "./trade.ts";
 
-const { world, evidence } = testTrader({
+const owner = {
   credentialId: Uint8Array.of(1),
   publicKey: new Uint8Array(65).fill(4),
-});
+};
+
+const { world, evidence } = testTrader(owner);
 
 const fixing = (timestamp: bigint) =>
   struct([
@@ -134,5 +145,20 @@ it.effect.each([
       yield* holdings(unsettled.market, evidence.account, unsettled),
       left,
     );
+  }).pipe(Effect.provide(Ledger.testnet)),
+);
+
+it.effect("counts a landed transaction only for the trade it carries", () =>
+  Effect.gen(function* () {
+    const { land, rpc } = browserTrader(owner);
+    const { intent } = quotedTrade("buy").quoted;
+    const hash = land(intent, "SUCCESS");
+
+    vi.stubGlobal("fetch", rpc);
+
+    const other = { ...intent, amount: intent.amount + 1n };
+
+    assert.isTrue(Option.isSome(yield* landedTrade(hash, intent)));
+    assert.isTrue(Option.isNone(yield* landedTrade(hash, other)));
   }).pipe(Effect.provide(Ledger.testnet)),
 );

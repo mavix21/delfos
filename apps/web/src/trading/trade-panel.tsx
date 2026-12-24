@@ -1,52 +1,27 @@
 import { CENT, dollarAmount, parseDollars } from "@delfos/account/dollars";
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
-import { CurrencyField } from "@delfos/ui/components/fields";
-import { InlineTabs } from "@delfos/ui/components/tabs";
-import { Segments } from "@delfos/ui/components/segments";
-import { ArrowDownRight, ArrowUpRight, Fingerprint } from "lucide-react";
-import { Schema, Option } from "effect";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Fingerprint } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
 import { dollars, outcomeLabels } from "./amounts";
-import type { Failure, Offer } from "./offer";
+import { type Failure, failures } from "./failures";
+import type { Offer } from "./offer";
+import type { Setup } from "./passkey";
+import { type Pick, takePick } from "./pick";
+import { PickForm } from "./pick-form";
+import { Terms } from "./terms";
+import { Receipt, type ReceiptTrade } from "./receipt";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
-const SavedPick = Schema.fromJsonString(
-  Schema.Struct({
-    outcome: Schema.Literals(["Yes", "No"]),
-    input: Schema.String,
-  }),
-);
-
-const messages = {
-  LedgerUnavailable: m.network_error,
-  ReleaseRejected: m.release_error,
-  AccountRejected: m.owner_error,
-  CreationRejected: m.owner_error,
-  CreationNotFound: m.account_error,
-  SchemaError: m.account_error,
-  market: m.market_error,
-  quote: m.price_error,
-  connection: m.account_error,
-  authorization: m.authorization_error,
-  refused: m.price_refused,
-  superseded: m.changed_error,
-  cancelled: m.cancelled_error,
-  signing: m.sign_error,
-  cash: m.no_cash,
-  holding: m.no_holding,
-  closed: m.closed_round,
-} satisfies Record<Failure, () => string>;
+const requoted = new Map<Failure, Failure>([
+  ["quote", "late"],
+  ["late", "late"],
+  ["moved", "moved"],
+]);
 
 type PanelProps = {
   market: TradeOrder["market"] | null;
@@ -57,70 +32,18 @@ type PanelProps = {
   roundAction: ReactNode;
 };
 
+type Priced = { account: TradeOrder["market"] | null; offer: Offer };
+
 function enteredDollars(value: string) {
   const amount = parseDollars(value.replace(/([.,]\d{2})0+$/, "$1"));
 
   return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
-function TradeCard({
-  children,
-  actions,
-}: {
-  children: ReactNode;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-8 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
-      <div className="grid grid-cols-1 gap-6 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
-        {children}
-      </div>
-      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
-        {actions}
-      </div>
-    </div>
-  );
-}
-
-function Summary({ offer, held }: { offer: Offer; held: bigint | undefined }) {
-  const { amount, action, minOut, outcome } = offer.intent;
-  const label = outcomeLabels[outcome]();
-  const buy = action === "buy";
-  const summary = useRef<HTMLDListElement>(null);
-
-  useEffect(() => {
-    summary.current?.scrollIntoView({ block: "start" });
-  }, []);
-
-  return (
-    <dl
-      ref={summary}
-      className="grid scroll-mt-10 gap-5 tabular-nums wrap-anywhere nav:gap-6"
-    >
-      <div className="flex justify-between gap-2">
-        <dt>{buy ? m.buy() : m.sell_position()}</dt>
-        <dd>{label}</dd>
-      </div>
-      <div className="flex justify-between gap-2">
-        <dt>{buy ? m.cost() : m.give_up()}</dt>
-        <dd>{dollars(amount)}</dd>
-      </div>
-      <div className="flex justify-between gap-2 text-caption text-secondary">
-        <dt>{m.included_fee()}</dt>
-        <dd>{dollars(offer.fee, "up")}</dd>
-      </div>
-      <div className="grid gap-2 border-t border-hairline pt-6">
-        <dt>{buy ? m.if_wins({ outcome: label }) : m.net_sale()}</dt>
-        <dd className="text-headline">{dollars(minOut)}</dd>
-      </div>
-      {!buy && held !== undefined && (
-        <div className="flex justify-between gap-2">
-          <dt>{m.remaining_win()}</dt>
-          <dd>{dollars(held - amount)}</dd>
-        </div>
-      )}
-    </dl>
-  );
+function confirmLabel({ intent: { action, outcome, amount, minOut } }: Offer) {
+  return action === "buy"
+    ? m.buy_for({ outcome: outcomeLabels[outcome](), amount: dollars(amount) })
+    : m.sell_for({ amount: dollars(minOut) });
 }
 
 export function TradePanel({
@@ -131,311 +54,243 @@ export function TradePanel({
   onClosed,
   roundAction,
 }: PanelProps) {
-  const [action, setAction] = useState<TradeOrder["action"]>("buy");
-  const [outcome, setOutcome] = useState<TradeOrder["outcome"]>("Yes");
-  const [input, setInput] = useState<string | null>("2");
+  const [pick, setPick] = useState<Pick>({
+    market: null,
+    action: "buy",
+    outcome: "Yes",
+    input: "2",
+  });
 
-  const { account, view, unread, refresh } = useAccount(market);
+  const [priced, setPriced] = useState<Priced>();
+  const [problem, setProblem] = useState<Failure>();
+  const [work, setWork] = useState<"pricing" | "signing">();
+  const [trade, setTrade] = useState<ReceiptTrade>();
+  const [isReceiptOpen, setReceiptOpen] = useState(false);
+  const [setup, setSetup] = useState<Setup>();
+  const { account, view, unread, refresh } = useAccount(market, trade);
+
+  const buy = pick.action === "buy";
   const balances = view?.market === market ? view.balances : undefined;
   const isReading = account === undefined || (account !== null && !balances);
-  const [problem, setProblem] = useState<{ error: Failure } | null>(null);
-  const [offer, setOffer] = useState<Offer>();
-  const [busy, setBusy] = useState(false);
-  const [signed, setSigned] = useState(false);
-  const buy = action === "buy";
-  const held = balances?.[outcome];
-
-  const full = input === null && held ? held : null;
+  const held = balances?.[pick.outcome] ?? 0n;
+  const full = !buy && pick.input === null && held > 0n ? held : null;
   const belowCent = full !== null && full < CENT;
 
-  const value = full
+  const shown = full
     ? dollarAmount(belowCent ? CENT : full, "down")
-    : (input ?? "");
+    : (pick.input ?? "");
 
-  const amount = full ?? enteredDollars(value);
-
-  const invalid = value !== "" && amount === null;
-  const feedback = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (problem) feedback.current?.scrollIntoView({ block: "nearest" });
-  }, [problem]);
+  const amount = full ?? enteredDollars(shown);
+  const invalid = shown !== "" && amount === null;
+  const offer = priced?.account === account ? priced?.offer : undefined;
+  const secondsLeft = offer ? offer.intent.expiresAt - now : 0n;
+  const isExpired = offer !== undefined && secondsLeft <= 0n;
 
   useEffect(() => {
-    const pick = Option.liftThrowable(() =>
-      sessionStorage.getItem("return-pick"),
-    )().pipe(Option.flatMap(Schema.decodeUnknownOption(SavedPick)));
+    const returning = takePick();
 
-    if (Option.isSome(pick)) {
-      sessionStorage.removeItem("return-pick");
-      setOutcome(pick.value.outcome);
-      setInput(pick.value.input);
-    }
+    if (returning) setPick(returning);
   }, []);
 
-  function edit() {
-    setOffer(undefined);
-    setSigned(false);
-    setProblem(null);
+  function change(next: Pick) {
+    setPick({ ...next, market: null });
+    setPriced(undefined);
+    setProblem(undefined);
   }
 
-  async function review() {
-    if (!market || amount === null || busy || closed || isReading) return;
-    edit();
-
-    if (balances && amount > (buy ? balances.cash : balances[outcome])) {
-      setProblem({ error: buy ? "cash" : "holding" });
-
-      return;
-    }
-
-    setBusy(true);
+  async function price(order: TradeOrder, note?: Failure) {
+    if (account === undefined) return;
+    setPriced(undefined);
+    setProblem(undefined);
+    setWork("pricing");
 
     try {
       const { requestOffer } = await import("./offer");
+      const result = await requestOffer(order, end, account);
 
-      const result = await requestOffer(
-        { market, action, outcome, amount },
-        end,
-        account,
-      );
-
-      if ("error" in result) {
-        if (result.error === "closed") onClosed();
-        else setProblem(result);
-      } else setOffer(result);
+      if (!("error" in result)) {
+        setPriced({ account, offer: result });
+        setProblem(note);
+      } else if (result.error === "closed") onClosed();
+      else setProblem(result.error);
     } catch {
-      setProblem({ error: "LedgerUnavailable" });
+      setProblem("LedgerUnavailable");
     } finally {
-      setBusy(false);
+      setWork(undefined);
     }
   }
 
-  async function sign() {
-    if (
-      !offer?.confirm ||
-      busy ||
-      signed ||
-      BigInt(Math.floor(Date.now() / 1000)) >= offer.intent.expiresAt
-    )
+  async function review() {
+    if (!market || amount === null || isReading) return;
+
+    if (balances && amount > (buy ? balances.cash : held)) {
+      setPriced(undefined);
+      setProblem(buy ? "cash" : "holding");
+
       return;
-    setBusy(true);
-
-    try {
-      const failure = await offer.confirm();
-
-      if (failure) {
-        setProblem({ error: failure });
-        setOffer(undefined);
-      } else setSigned(true);
-    } catch {
-      setOffer(undefined);
-      setProblem({ error: "signing" });
-    } finally {
-      setBusy(false);
     }
+
+    const { action, outcome } = pick;
+    setPick({ ...pick, market: null });
+    await price({ market, action, outcome, amount });
   }
 
-  if (offer) {
-    const { intent } = offer;
-    const expires = intent.expiresAt - now;
+  async function stop({ intent }: Offer, failure: Failure) {
+    setPriced(undefined);
+    setReceiptOpen(false);
+    setTrade(undefined);
+    const note = requoted.get(failure);
 
-    const actionLabel =
-      intent.action === "buy"
-        ? m.buy_for({
-            outcome: outcomeLabels[intent.outcome](),
-            amount: dollars(intent.amount),
-          })
-        : m.sell_for({ amount: dollars(intent.minOut) });
+    if (!note) {
+      setProblem(failure);
 
-    const expired = expires <= 0n;
-    const pending = !signed && !closed && !busy;
+      return;
+    }
 
-    return (
-      <TradeCard
-        actions={
-          <>
-            <Button
-              disabled={busy}
-              tone="outline"
-              className="min-h-14 grow"
-              onClick={edit}
-            >
-              {signed ? m.done() : m.edit_pick()}
-            </Button>
-            {!busy && closed && roundAction}
-            {pending && expired && (
-              <Button className="min-h-14 grow" onClick={() => void review()}>
-                {m.review_again()}
-              </Button>
-            )}
-            {pending && !expired && (
-              <Button
-                disabled={!offer.confirm}
-                className="min-h-14 grow wrap-anywhere disabled:opacity-50"
-                onClick={() => void sign()}
-              >
-                <Fingerprint className="max-compact:hidden" />
-                {actionLabel}
-              </Button>
-            )}
-          </>
-        }
-      >
-        <Summary offer={offer} held={held} />
-        <div
-          role="status"
-          className="text-caption text-secondary tabular-nums empty:hidden"
-        >
-          {busy
-            ? m.waiting_device()
-            : pending && !expired
-              ? m.expires({ time: expires + " s" })
-              : null}
-        </div>
-      </TradeCard>
+    const { action, outcome } = intent;
+    await price(
+      { market: intent.market, action, outcome, amount: intent.amount },
+      note,
     );
   }
 
-  return (
-    <TradeCard
-      actions={
-        roundAction ?? (
-          <Button
-            disabled={!market || closed || busy || amount === null || isReading}
-            className="min-h-14 flex-1 disabled:opacity-50"
-            onClick={() => void review()}
-          >
-            {busy
-              ? m.checking_price()
-              : market && isReading
-                ? m.reading_cash()
-                : m.get_price()}
-          </Button>
-        )
-      }
-    >
-      <InlineTabs
-        disabled={busy}
-        label={m.trade()}
-        value={action}
-        options={[
-          { value: "buy", label: m.buy() },
-          { value: "sell", label: m.sell_position() },
-        ]}
-        onChange={(next) => {
-          edit();
-          setAction(next);
-          setInput(next === "buy" ? "2" : null);
-        }}
-      >
-        <fieldset
-          inert={busy}
-          disabled={busy}
-          className="grid min-w-0 gap-6 pt-2 nav:gap-8"
-        >
-          <Segments
-            variant="choice"
-            label={m.outcome()}
-            value={outcome}
-            options={[
-              {
-                value: "Yes",
-                label: (
-                  <>
-                    <ArrowUpRight size={18} />
-                    {m.yes()}
-                  </>
-                ),
-              },
-              {
-                value: "No",
-                label: (
-                  <>
-                    <ArrowDownRight size={18} />
-                    {m.no()}
-                  </>
-                ),
-              },
-            ]}
-            onChange={(next) => {
-              edit();
-              setOutcome(next);
+  async function confirm(confirmed: Offer) {
+    if (!confirmed.confirm) return;
+    const { intent } = confirmed;
+    setProblem(undefined);
+    setWork("signing");
+    const signed = await confirmed.confirm();
+    setWork(undefined);
 
-              if (!buy) setInput(null);
-            }}
-          />
-          <CurrencyField
-            prefix={belowCent ? "<$" : "$"}
-            description={belowCent ? m.less_than_cent() : undefined}
-            label={buy ? m.cost() : m.give_up()}
-            value={value}
+    if ("error" in signed) return stop(confirmed, signed.error);
+
+    setTrade({ intent, remaining: held - intent.amount });
+    setReceiptOpen(true);
+    const { settleTrade } = await import("./settlement");
+
+    const settled = await settleTrade(signed, (hash) =>
+      setTrade((sent) =>
+        sent && sent.hash !== hash ? { ...sent, hash } : sent,
+      ),
+    );
+
+    if ("error" in settled) return stop(confirmed, settled.error);
+
+    setTrade((sent) => sent && { ...sent, ...settled });
+  }
+
+  async function createAccount() {
+    const { beginSetup, setupFailure } = await import("./passkey");
+    setSetup(await beginSetup({ ...pick, market }).catch(setupFailure));
+    setPriced(undefined);
+  }
+
+  function finish() {
+    setReceiptOpen(false);
+    setPriced(undefined);
+    setPick({ ...pick, input: buy ? pick.input : null });
+  }
+
+  const note = work
+    ? work === "pricing"
+      ? m.checking_price()
+      : m.waiting_device()
+    : closed
+      ? null
+      : invalid
+        ? m.invalid_amount()
+        : problem
+          ? failures[problem]()
+          : isExpired
+            ? m.price_expired()
+            : market && pick.market && pick.market !== market
+              ? m.new_round()
+              : !buy && !isReading && held === 0n
+                ? m.nothing_held()
+                : null;
+
+  const action = isReceiptOpen ? (
+    <Button
+      key="done"
+      className="min-h-14 grow disabled:opacity-50"
+      disabled={trade?.ledger === undefined}
+      onClick={finish}
+    >
+      {m.done()}
+    </Button>
+  ) : roundAction && !work ? (
+    roundAction
+  ) : offer && !isExpired ? (
+    <Button
+      key="confirm"
+      tone="orange"
+      className="min-h-14 grow wrap-anywhere"
+      pendingAnnouncement={m.waiting_device()}
+      onClick={() => (offer.confirm ? confirm(offer) : createAccount())}
+    >
+      {offer.confirm && <Fingerprint className="max-compact:hidden" />}
+      {confirmLabel(offer)}
+    </Button>
+  ) : (
+    <Button
+      key="price"
+      className="min-h-14 grow disabled:opacity-50"
+      disabled={!market || closed || amount === null || isReading}
+      pendingAnnouncement={m.checking_price()}
+      onClick={review}
+    >
+      {market && isReading
+        ? m.reading_cash()
+        : isExpired
+          ? m.review_again()
+          : m.get_price()}
+    </Button>
+  );
+
+  return (
+    <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
+      <div className="grid grid-cols-1 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
+        <div
+          inert={isReceiptOpen}
+          className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
+        >
+          <PickForm
+            pick={pick}
+            shown={shown}
+            belowCent={belowCent}
             invalid={invalid}
-            onChange={(next) => {
-              edit();
-              setInput(next);
-            }}
+            disabled={work !== undefined}
+            hasHolding={held > 0n}
+            onChange={change}
           />
-          <div className="flex flex-wrap gap-2">
-            {["1", "2", "5", "10"].map((preset) => (
-              <Button
-                key={preset}
-                className="flex-1"
-                size="small"
-                tone={value === preset ? "contrast" : "outline"}
-                aria-pressed={value === preset}
-                onClick={() => {
-                  edit();
-                  setInput(preset);
-                }}
-              >
-                ${preset}
-              </Button>
-            ))}
-            {!buy && held !== undefined && held > 0n && (
-              <Button
-                tone={full ? "contrast" : "outline"}
-                aria-pressed={full !== null}
-                size="small"
-                onClick={() => {
-                  edit();
-                  setInput(null);
-                }}
-              >
-                {m.full()}
-              </Button>
+          <Terms pick={pick} offer={offer} held={held} isExpired={isExpired} />
+          <div className="flex min-h-9 justify-between gap-3 text-caption tabular-nums">
+            <p role="status">{note}</p>
+            {offer && !isExpired && !work && !closed && (
+              <span role="timer" className="shrink-0 text-secondary">
+                {m.price_good({ time: String(secondsLeft) })}
+              </span>
             )}
           </div>
-        </fieldset>
-        <div
-          role="status"
-          ref={feedback}
-          className={
-            busy ? "sr-only" : "text-caption empty:sr-only max-nav:scroll-mb-32"
-          }
-        >
-          {busy
-            ? m.checking_price()
-            : closed
-              ? null
-              : invalid
-                ? m.invalid_amount()
-                : problem
-                  ? messages[problem.error]()
-                  : null}
+          <section className="grid min-h-39 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
+            <Suspense fallback={null}>
+              <Onboarding
+                pick={{ ...pick, market }}
+                setup={setup}
+                setSetup={setSetup}
+                isRemembered={Boolean(account)}
+                view={view}
+                unread={unread ? failures[unread]() : undefined}
+                onChange={refresh}
+              />
+            </Suspense>
+          </section>
         </div>
-      </InlineTabs>
-      <section className="grid min-h-39 content-center wide:min-h-28 gap-1 border-t border-hairline pt-2 text-caption text-secondary">
-        <Suspense fallback={null}>
-          <Onboarding
-            pick={JSON.stringify({ outcome, input: value })}
-            isRemembered={Boolean(account)}
-            view={view}
-            unread={unread ? messages[unread]() : undefined}
-            onChange={refresh}
-          />
-        </Suspense>
-      </section>
-    </TradeCard>
+        {isReceiptOpen && trade && <Receipt trade={trade} />}
+      </div>
+      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
+        {action}
+      </div>
+    </div>
   );
 }

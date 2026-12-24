@@ -165,29 +165,34 @@ export function CurrencyField({
   value,
   onChange,
   invalid,
+  children,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   invalid: boolean;
+  children?: ReactNode;
   prefix?: string;
   description?: string | undefined;
 }) {
   return (
-    <FieldRoot className="grid min-w-0 gap-2 text-center">
-      <FieldLabel className="text-caption text-secondary">{label}</FieldLabel>
-      <div className="flex items-center justify-center rounded-md text-title font-semibold tabular-nums focus-within:outline-2 compact:text-amount">
-        <span aria-hidden="true">{prefix}</span>
-        <TextInput
-          className="min-w-6 max-w-5/6 field-sizing-content outline-none"
-          inputMode="decimal"
-          value={value}
-          placeholder="0"
-          aria-invalid={invalid}
-          aria-description={description}
-          onChange={(event) => onChange(event.currentTarget.value)}
-        />
-      </div>
-    </FieldRoot>
+    <div className="flex items-end justify-between gap-2">
+      <FieldRoot className="grid min-w-0 flex-1 gap-1">
+        <FieldLabel className="text-caption text-secondary">{label}</FieldLabel>
+        <div className="flex items-center rounded-md text-title font-semibold tabular-nums focus-within:outline-2 compact:text-amount">
+          <span aria-hidden="true">{prefix}</span>
+          <TextInput
+            className="w-full min-w-0 outline-none"
+            inputMode="decimal"
+            value={value}
+            placeholder="0"
+            aria-invalid={invalid}
+            aria-description={description}
+            onChange={(event) => onChange(event.currentTarget.value)}
+          />
+        </div>
+      </FieldRoot>
+      {children}
+    </div>
   );
 }

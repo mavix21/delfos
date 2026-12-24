@@ -7,7 +7,6 @@ import {
   nativeToScVal,
   Networks,
   Operation,
-  scValToNative,
   StrKey,
   TransactionBuilder,
   xdr,
@@ -20,7 +19,7 @@ import type { Passkey } from "../credential.ts";
 import { fakeFetch, type FakeRpc, type Invocation } from "../fake-rpc.ts";
 import fixture from "../fixtures/signed-trades.json" with { type: "json" };
 import { AccountRelease } from "../release.ts";
-import { TradeIntent, TradeOrder } from "../trade.ts";
+import { isOwnerTrade, tradeArgs, TradeIntent, TradeOrder } from "../trade.ts";
 
 const ACCOUNT_CODE =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -264,35 +263,61 @@ export function testTrader(owner: Passkey) {
 export function browserTrader(owner: Passkey) {
   const { evidence, world } = testTrader(owner);
   const chain = world();
-  let saleAmount: bigint | undefined;
-  const record = chain.record;
-  chain.record = (call) => {
-    const amount = call.args[2];
+  const held = { cash: 100_000_000n, Yes: 30_000_001n, No: 0n };
 
-    if (call.method === "sell" && amount)
-      saleAmount = Schema.decodeUnknownSync(Schema.BigInt)(
-        scValToNative(amount),
-      );
-
-    return record(call);
+  const showHoldings = () => {
+    chain.views.set("balance", i128(String(held.cash)));
+    chain.views.set(
+      "position",
+      struct([
+        ["no", u128(String(held.No))],
+        ["yes", u128(String(held.Yes))],
+      ]),
+    );
   };
 
-  chain.views.set("balance", i128("100000000"));
-  chain.views.set(
-    "position",
-    struct([
-      ["no", u128("0")],
-      ["yes", u128("30000001")],
-    ]),
-  );
+  const land = (intent: TradeIntent, status: "SUCCESS" | "FAILED") => {
+    const { market: contract, action, outcome, amount, minOut } = intent;
+
+    const transaction = new TransactionBuilder(new Account(sponsor, "1"), {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract,
+          function: action,
+          args: tradeArgs(evidence.account, intent),
+        }),
+      )
+      .setTimeout(0)
+      .build();
+
+    const hash = xdr.encodeBytes(transaction.hash(), "hex");
+
+    if (!chain.landed.has(hash) && status === "SUCCESS") {
+      held.cash += action === "buy" ? -amount : minOut;
+      held[outcome] += action === "buy" ? minOut : -amount;
+      showHoldings();
+    }
+
+    chain.landed.set(hash, { status, envelope: transaction.toXdr() });
+
+    return hash;
+  };
+
+  showHoldings();
 
   return {
     rpc: fakeFetch(chain),
-    saleAmount: () => saleAmount,
-    session: {
-      release,
-      evidence: Schema.encodeSync(CreationEvidence)(evidence),
-    },
+    land,
+    isAuthorized: (authorization: string, intent: TradeIntent) =>
+      isOwnerTrade(
+        xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
+        evidence.account,
+        intent,
+      ),
+    evidence,
     round: { market, end: NOW + 300n, opening: 9876100000000000000n },
   };
 }

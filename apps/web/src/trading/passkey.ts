@@ -7,6 +7,7 @@ import {
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
 
+import { keepPick, type Pick } from "./pick";
 import { forget, remember, rememberedAccount } from "./remembered";
 
 const pending = "pending-creation";
@@ -42,7 +43,9 @@ export type Setup =
   | "unrecognized"
   | "cancelled";
 
-export async function post(route: "registration" | "sign-in", body: string) {
+type PostRoute = "registration" | "sign-in" | "quote" | "trade";
+
+export async function post(route: PostRoute, body: string) {
   const options = {
     mode: "same-origin",
     redirect: "error",
@@ -136,13 +139,13 @@ export async function openSetup(): Promise<Setup> {
   return (await rememberedAccount()) ? "saved" : "guest";
 }
 
-export async function beginSetup(pick: string): Promise<Setup> {
+export async function beginSetup(pick: Pick): Promise<Setup> {
   if (Option.isSome(continuation())) return openSetup();
 
   const result = await register(Begin.make({}));
 
   if (Verification(result)) {
-    sessionStorage.setItem("return-pick", pick);
+    keepPick(pick);
     location.assign(result.url);
 
     return "guest";

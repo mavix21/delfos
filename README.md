@@ -51,6 +51,8 @@ The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its o
 
 On a browser that remembers no account, one passkey confirmation finds the original account. The Worker checks it against a single-use challenge, the confirmed registration and the live owner rule. Signing in only restores the view: it never creates, funds or trades. A remembered browser reads Cash and its position in the open round from the ledger, and any unsettled trade from the Worker, without a prompt.
 
+On `/`, a customer buys or cashes out in the open BTC round. The Worker seals a quote, the browser checks it against the live Market, and each trade takes its own confirmation and one passkey assertion over those exact terms. The browser resends that one signed trade until the ledger carries it, then shows the receipt. If the price lapses or the sponsor is busy, the order stays for a new decision. Positions from earlier rounds are not shown yet.
+
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
 ## Development
@@ -65,7 +67,7 @@ bun run dev
 
 `bun run setup` installs dependencies, starts and migrates local Postgres, funds a testnet sponsor and treasury, and adds any missing keys to `apps/web/.dev.vars`. It keeps what is already there, so run it again whenever testnet resets. To use another database, set `DATABASE_URL` in that file and run `bun run db:migrate`. Setup binds local passkeys to `localhost` through `RELYING_PARTY_ID`, so open the app at `http://localhost`, not `127.0.0.1`. Only `bun run dev` accepts `localhost`; a deployed Worker needs `RELYING_PARTY_ID` set to a domain Delfos alone controls.
 
-On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB until you choose **This device**, then **Forget this device**. **Sign in with my passkey** brings the account back. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 60 test XLM a purchase and 600 a day.
+On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB until you choose **This device**, then **Forget this device**. **Sign in with my passkey** brings the account back. To trade, the house must have listed the current round with `bun run list:round`. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 60 test XLM a purchase and 600 a day.
 
 For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root.
 
