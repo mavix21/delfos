@@ -6,7 +6,7 @@ import { readBytes } from "../release-files.ts";
 import type { ContractId } from "../release-schema.ts";
 import {
   HouseChain,
-  type SignedListing,
+  type SignedTransaction,
   type TransactionStatus,
 } from "./chain.ts";
 import { approve } from "./envelope.ts";
@@ -161,14 +161,14 @@ const awaitOpening = Effect.fn("awaitOpening")(function* (
   start: number,
 ) {
   const chain = yield* HouseChain;
-  let opening = yield* chain.opening(release.resolver, start);
+  let opening = yield* chain.fixing(release.resolver, start);
 
   while (
-    opening === "missing" &&
+    opening === null &&
     (yield* chain.ledgerTime) < start + OPENING_WINDOW
   ) {
     yield* Effect.sleep(CAPTURE_POLL);
-    opening = yield* chain.opening(release.resolver, start);
+    opening = yield* chain.fixing(release.resolver, start);
   }
 
   return opening;
@@ -199,7 +199,7 @@ const confirm = Effect.fn("confirm")(function* (
 const broadcast = Effect.fn("broadcast")(function* (
   release: Release,
   round: Round,
-  listing: SignedListing,
+  listing: SignedTransaction,
 ) {
   const chain = yield* HouseChain;
 
@@ -239,9 +239,10 @@ const attempt = Effect.fn("attempt")(function* (
 
   const opening = yield* awaitOpening(release, round.start);
 
-  if (opening === "missing") return skipped("no_opening");
+  if (opening === null) return skipped("no_opening");
 
-  if (opening === "divergent") return skipped("divergent_opening");
+  if ([opening.redstone, opening.chainlink].includes("Divergent"))
+    return skipped("divergent_opening");
 
   if (
     (yield* chain.balance(release.usdc, release.provider)) <
@@ -251,10 +252,15 @@ const attempt = Effect.fn("attempt")(function* (
   }
 
   const envelope = yield* chain.prepare({
-    factory: release.factory,
+    contract: release.factory,
     signer,
-    start: round.start,
-    amount: round.listing.amount,
+    call: [
+      "list_round",
+      "--start",
+      String(round.start),
+      "--amount",
+      String(round.listing.amount),
+    ],
   });
 
   const signed = yield* chain.sign(
@@ -298,6 +304,21 @@ const resume = Effect.fn("resume")(function* (
   return yield* attempt(release, round, signer);
 });
 
+export const listBtcRound = Effect.fn("listBtcRound")(function* (
+  release: Release,
+  start: number,
+  signer: string,
+) {
+  yield* verifyRelease(release);
+
+  const round = roundOf(release, start);
+  const previous = yield* (yield* Attempts).read(start);
+
+  return previous === null
+    ? yield* attempt(release, round, signer)
+    : yield* resume(release, round, signer, previous);
+});
+
 export const listRound = Effect.fn("listRound")(function* (
   request: ListingRequest,
 ) {
@@ -305,12 +326,5 @@ export const listRound = Effect.fn("listRound")(function* (
 
   const release = yield* readRelease(request.release);
 
-  yield* verifyRelease(release);
-
-  const round = roundOf(release, request.start);
-  const previous = yield* (yield* Attempts).read(round.start);
-
-  return previous === null
-    ? yield* attempt(release, round, request.signer)
-    : yield* resume(release, round, request.signer, previous);
+  return yield* listBtcRound(release, request.start, request.signer);
 });
