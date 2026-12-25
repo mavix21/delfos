@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 
+import { TestnetRpc } from "../btc/rpc.ts";
 import {
   type Finality,
   HouseChain,
@@ -13,7 +14,7 @@ import {
   STARTS_PER_SEARCH,
   type ListedMarket,
 } from "../house/discovery.ts";
-import { ROUND_LENGTH, type Release } from "../house/terms.ts";
+import { OPENING_WINDOW, ROUND_LENGTH, type Release } from "../house/terms.ts";
 import { send } from "./errand.ts";
 import { Report, Reports, retryable } from "./reports.ts";
 
@@ -55,6 +56,15 @@ const captureOrMiss = Effect.fn("captureOrMiss")(function* (
     return yield* publish(
       Report.Captured({ at, ...recorded, transaction: null }),
     );
+  }
+
+  const isTooLateToOpen = now >= at + OPENING_WINDOW;
+
+  if (
+    isTooLateToOpen &&
+    (yield* chain.marketAt(release.factory, at - ROUND_LENGTH)) === null
+  ) {
+    return;
   }
 
   if (now >= at + CAPTURE_GRACE) {
@@ -180,7 +190,11 @@ export const roundKeeper = (release: Release, payer: string) => {
   const claims = new Set<Claim>();
   const unreturned = new Set<ListedMarket>();
   let newestAwaited: number | null = null;
-  let searchedThrough: number | null = null;
+
+  let searched: { readonly from: number; readonly through: number } | null =
+    null;
+
+  let oldest: number | null = null;
 
   const awaitGridTimes = (now: number) => {
     const newest = now - (now % ROUND_LENGTH);
@@ -198,19 +212,28 @@ export const roundKeeper = (release: Release, payer: string) => {
   };
 
   const findEndedRounds = Effect.gen(function* () {
-    const chain = yield* HouseChain;
-    const now = yield* chain.ledgerTime;
+    const { closeTime: now } = yield* (yield* TestnetRpc).latestLedger;
     const newestEnded = now - (now % ROUND_LENGTH) - ROUND_LENGTH;
 
-    searchedThrough ??=
-      (yield* firstPossibleStart(release.factory)) - ROUND_LENGTH;
+    const searching = searched ?? {
+      from: newestEnded + ROUND_LENGTH,
+      through: newestEnded,
+    };
 
-    const from = searchedThrough + ROUND_LENGTH;
+    oldest ??= yield* firstPossibleStart(release.factory);
 
-    const through = Math.min(
-      newestEnded,
-      searchedThrough + STARTS_PER_SEARCH * ROUND_LENGTH,
-    );
+    const isBehind = searching.through < newestEnded;
+
+    const from = isBehind
+      ? searching.through + ROUND_LENGTH
+      : Math.max(oldest, searching.from - STARTS_PER_SEARCH * ROUND_LENGTH);
+
+    const through = isBehind
+      ? Math.min(
+          newestEnded,
+          searching.through + STARTS_PER_SEARCH * ROUND_LENGTH,
+        )
+      : searching.from - ROUND_LENGTH;
 
     if (from > through) return true;
 
@@ -220,11 +243,14 @@ export const roundKeeper = (release: Release, payer: string) => {
       concurrency: CONCURRENT_READS,
     });
 
-    for (const round of pending) unresolved.add(round);
+    for (const round of pending.toReversed()) unresolved.add(round);
 
-    searchedThrough = through;
+    searched = {
+      from: Math.min(from, searching.from),
+      through: Math.max(through, searching.through),
+    };
 
-    return through === newestEnded;
+    return false;
   });
 
   const search = Effect.map(

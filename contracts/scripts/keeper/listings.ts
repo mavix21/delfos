@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { Effect, Ref } from "effect";
 
 import { HouseChain } from "../house/chain.ts";
@@ -22,6 +24,7 @@ export const listingKeeper = (
 ) => {
   const attempt = retryable();
   let decided: number | null = null;
+  let latest: ReturnType<typeof Report.Listing> | null = null;
 
   return Effect.gen(function* () {
     const chain = yield* HouseChain;
@@ -51,10 +54,16 @@ export const listingKeeper = (
       LISTING_LIMIT,
     );
 
-    if (outcome === null || !(lastChance || isDecided(outcome))) return;
+    if (outcome === null) return;
 
-    decided = start;
+    if (lastChance || isDecided(outcome)) decided = start;
 
-    yield* publish(Report.Listing({ start, outcome }));
+    const listing = Report.Listing({ start, outcome });
+
+    if (isDeepStrictEqual(listing, latest)) return;
+
+    latest = listing;
+
+    yield* publish(listing);
   });
 };
