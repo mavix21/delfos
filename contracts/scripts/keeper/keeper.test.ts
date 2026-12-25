@@ -48,6 +48,12 @@ const RELEASE: Release = {
 
 const ROUND = roundOf(RELEASE, START);
 
+const WINNER = RELEASE.factory;
+const LOSER = RELEASE.resolver;
+const CASHED_OUT = ROUND.market;
+const REFUSED = RELEASE.usdc;
+const LEFT_BEHIND = RELEASE.provider;
+
 const testnet = (now: number): Ledger => ({
   ...ledgerFor(RELEASE),
   now,
@@ -156,13 +162,14 @@ describe("round keeper", () => {
       Effect.gen(function* () {
         const ledger = testnet(START + 1_200);
 
-        ledger.poolReadSeconds = 5;
+        ledger.stateReadSeconds = 5;
         ledger.fixings = fixed(START);
 
         for (let start = START - 80 * 300; start < START; start += 300) {
           const round = roundOf(RELEASE, start);
 
           ledger.registry.set(start, round);
+          ledger.finality.set(round.market, "No");
           ledger.returnedPools.add(round.market);
         }
 
@@ -182,6 +189,67 @@ describe("round keeper", () => {
         assert.isBelow(
           ledger.fixings.get(START + 1_200)?.visibleFrom ?? Infinity,
           START + 1_240,
+        );
+      }),
+  );
+
+  it.effect(
+    "pays each payable winner once, even after the pool was returned, and still captures on time",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START + 595);
+        const earlier = roundOf(RELEASE, START - 300);
+        const yes = { yes: 3n, no: 0n };
+        const no = { yes: 0n, no: 5n };
+        const nothing = { yes: 0n, no: 0n };
+
+        ledger.fixings = fixed(START - 300, START, START + 300);
+        ledger.registry.set(earlier.start, earlier).set(START, ROUND);
+        ledger.finality.set(earlier.market, "No");
+        ledger.returnedPools.add(earlier.market);
+        ledger.submissionSeconds = 18;
+        ledger.refusedOwners.add(REFUSED);
+        ledger.positions.set(earlier.market, new Map([[LEFT_BEHIND, no]])).set(
+          ROUND.market,
+          new Map([
+            [REFUSED, yes],
+            [WINNER, yes],
+            [LOSER, no],
+            [CASHED_OUT, nothing],
+          ]),
+        );
+
+        const reports = yield* keep(ledger, 150);
+
+        assert.deepStrictEqual(
+          reports
+            .filter(Report.$is("WinnerPaid"))
+            .map(({ market, owner }) => ({ market, owner })),
+          [
+            { market: earlier.market, owner: LEFT_BEHIND },
+            { market: ROUND.market, owner: WINNER },
+          ],
+        );
+        assert.deepStrictEqual(
+          reports.filter(Report.$is("PayoutRefused")).map(({ owner }) => owner),
+          [REFUSED],
+        );
+        assert.isBelow(
+          ledger.fixings.get(START + 600)?.visibleFrom ?? Infinity,
+          START + 660,
+        );
+        assert.deepStrictEqual(
+          ledger.positions.get(earlier.market),
+          new Map([[LEFT_BEHIND, nothing]]),
+        );
+        assert.deepStrictEqual(
+          ledger.positions.get(ROUND.market),
+          new Map([
+            [REFUSED, yes],
+            [WINNER, nothing],
+            [LOSER, no],
+            [CASHED_OUT, nothing],
+          ]),
         );
       }),
   );

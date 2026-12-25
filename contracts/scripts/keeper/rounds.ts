@@ -1,9 +1,15 @@
 import { Effect } from "effect";
 
-import { HouseChain, SubmissionUnknown } from "../house/chain.ts";
+import {
+  type Finality,
+  HouseChain,
+  type Shares,
+  SubmissionUnknown,
+} from "../house/chain.ts";
 import {
   firstPossibleStart,
   listedMarkets,
+  positionOwners,
   STARTS_PER_SEARCH,
   type ListedMarket,
 } from "../house/discovery.ts";
@@ -12,7 +18,28 @@ import { send } from "./errand.ts";
 import { Report, Reports, retryable } from "./reports.ts";
 
 const CAPTURE_GRACE = 900;
-const POOL_READS = 8;
+const CONCURRENT_READS = 8;
+
+type Result = Exclude<Finality, "Open">;
+
+interface ResolvedMarket extends ListedMarket {
+  readonly result: Result;
+}
+
+interface Claim extends ResolvedMarket {
+  readonly owner: string;
+}
+
+const payout = ({ yes, no }: Shares, result: Result) =>
+  ({ Yes: yes, No: no, Void: (yes + no) / 2n })[result];
+
+const isOpenOrUnpaid = Effect.fn("isOpenOrUnpaid")(function* ({
+  market,
+}: ListedMarket) {
+  const { finality, supply } = yield* (yield* HouseChain).state(market);
+
+  return finality === "Open" || payout(supply, finality) > 0n;
+});
 
 const captureOrMiss = Effect.fn("captureOrMiss")(function* (
   release: Release,
@@ -54,7 +81,7 @@ const resolveRound = Effect.fn("resolveRound")(function* (
 ) {
   const chain = yield* HouseChain;
   const { publish } = yield* Reports;
-  let result = yield* chain.finality(market);
+  let { finality: result } = yield* chain.state(market);
   let transaction: string | null = null;
 
   if (result === "Open") {
@@ -63,13 +90,64 @@ const resolveRound = Effect.fn("resolveRound")(function* (
       call: ["resolve", "--market", market],
       args: [{ address: market }],
     });
-    result = yield* chain.finality(market);
+    ({ finality: result } = yield* chain.state(market));
 
     if (result === "Open") return yield* new SubmissionUnknown({ transaction });
   }
 
   yield* publish(Report.Resolved({ start, market, result, transaction }));
+
+  return { start, market, result };
 });
+
+const isOwed = Effect.fn("isOwed")(function* ({
+  market,
+  owner,
+  result,
+}: Claim) {
+  const chain = yield* HouseChain;
+
+  return payout(yield* chain.position(market, owner), result) > 0n;
+});
+
+const findClaims = Effect.fn("findClaims")(function* (round: ResolvedMarket) {
+  const owners = yield* positionOwners(round);
+
+  return yield* Effect.filter(
+    owners.map((owner): Claim => ({ ...round, owner })),
+    isOwed,
+    { concurrency: CONCURRENT_READS },
+  );
+});
+
+const payWinner = Effect.fn("payWinner")(
+  function* (payer: string, claim: Claim) {
+    const { start, market, owner } = claim;
+    let transaction: string | null = null;
+
+    if (yield* isOwed(claim)) {
+      transaction = yield* send(payer, {
+        contract: market,
+        call: ["redeem_for", "--owner", owner],
+        args: [{ address: owner }],
+      });
+
+      if (yield* isOwed(claim)) {
+        return yield* new SubmissionUnknown({ transaction });
+      }
+    }
+
+    yield* (yield* Reports).publish(
+      Report.WinnerPaid({ start, market, owner, transaction }),
+    );
+  },
+  (paying, _payer, { start, market, owner }) =>
+    Effect.catchTag(paying, "CallRefused", ({ message: problem }) =>
+      Effect.flatMap(Reports, ({ publish }) =>
+        publish(Report.PayoutRefused({ start, market, owner, problem })),
+      ),
+    ),
+);
 
 const returnPool = Effect.fn("returnPool")(function* (
   payer: string,
@@ -98,6 +176,8 @@ export const roundKeeper = (release: Release, payer: string) => {
   const attempt = retryable();
   const awaited = new Set<number>();
   const unresolved = new Set<ListedMarket>();
+  const unsearched = new Set<ResolvedMarket>();
+  const claims = new Set<Claim>();
   const unreturned = new Set<ListedMarket>();
   let newestAwaited: number | null = null;
   let searchedThrough: number | null = null;
@@ -136,11 +216,9 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     const listed = yield* listedMarkets(release.factory, from, through);
 
-    const pending = yield* Effect.filter(
-      listed,
-      ({ market }) => chain.isPoolFunded(market),
-      { concurrency: POOL_READS },
-    );
+    const pending = yield* Effect.filter(listed, isOpenOrUnpaid, {
+      concurrency: CONCURRENT_READS,
+    });
 
     for (const round of pending) unresolved.add(round);
 
@@ -154,7 +232,7 @@ export const roundKeeper = (release: Release, payer: string) => {
     (isCaughtUp) => isCaughtUp ?? true,
   );
 
-  const tend = Effect.gen(function* () {
+  const captureDue = Effect.gen(function* () {
     const chain = yield* HouseChain;
     const now = yield* attempt("read the ledger time", chain.ledgerTime);
 
@@ -170,39 +248,67 @@ export const roundKeeper = (release: Release, payer: string) => {
         ),
       );
     }
+  });
 
-    const ended = [...unresolved].find(isClosed);
+  const takeNext = Effect.fn("takeNext")(function* <
+    A,
+    E extends { readonly message: string },
+    R,
+  >(
+    queue: Set<A>,
+    task: (item: A) => string,
+    work: (item: A) => Effect.Effect<void, E, R>,
+    isReady: (item: A) => boolean = () => true,
+  ) {
+    const item = [...queue].find(isReady);
 
-    if (ended !== undefined) {
-      unresolved.delete(ended);
-      unresolved.add(ended);
+    if (item === undefined) return;
 
-      yield* attempt(
-        `resolve ${ended.start}`,
-        resolveRound(release, payer, ended).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              unresolved.delete(ended);
-              unreturned.add(ended);
-            }),
-          ),
-        ),
-      );
-    }
+    yield* captureDue;
 
-    const [resolved] = unreturned;
+    queue.delete(item);
+    queue.add(item);
 
-    if (resolved !== undefined) {
-      unreturned.delete(resolved);
-      unreturned.add(resolved);
+    yield* attempt(
+      task(item),
+      work(item).pipe(Effect.andThen(Effect.sync(() => queue.delete(item)))),
+    );
+  });
 
-      yield* attempt(
-        `return the pool of ${resolved.start}`,
-        returnPool(payer, resolved).pipe(
-          Effect.andThen(Effect.sync(() => unreturned.delete(resolved))),
-        ),
-      );
-    }
+  const tend = Effect.gen(function* () {
+    yield* captureDue;
+
+    yield* takeNext(
+      unresolved,
+      ({ start }) => `resolve ${start}`,
+      (ended) =>
+        Effect.map(resolveRound(release, payer, ended), (round) => {
+          unsearched.add(round);
+          unreturned.add(ended);
+        }),
+      isClosed,
+    );
+
+    yield* takeNext(
+      unsearched,
+      ({ start }) => `find the winners of ${start}`,
+      (round) =>
+        Effect.map(findClaims(round), (found) => {
+          for (const claim of found) claims.add(claim);
+        }),
+    );
+
+    yield* takeNext(
+      claims,
+      ({ owner, start }) => `pay ${owner} for ${start}`,
+      (claim) => payWinner(payer, claim),
+    );
+
+    yield* takeNext(
+      unreturned,
+      ({ start }) => `return the pool of ${start}`,
+      (round) => returnPool(payer, round),
+    );
   });
 
   return { tend, search };
