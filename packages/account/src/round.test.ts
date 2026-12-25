@@ -215,9 +215,9 @@ it.effect.each([
   ({ finality, held: [yes = "", no = ""], payouts = [], ended }) =>
     Effect.gen(function* () {
       chain.sequence = 50_000;
-      chain.views.set("state", struct([["finality", finality]]));
+      chain.views.set(`${market}.state`, struct([["finality", finality]]));
       chain.views.set(
-        "position",
+        `${market}.position`,
         struct([
           ["no", i128(no)],
           ["yes", i128(yes)],
