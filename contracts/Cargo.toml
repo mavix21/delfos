@@ -12,6 +12,9 @@ soroban-env-host = "=30.0.1"
 soroban-ledger-snapshot = "=30.0.0"
 soroban-sdk = "=30.0.0"
 
+[profile.test.package.curve25519-dalek]
+opt-level = 3
+
 [profile.test.package.soroban-env-host]
 opt-level = 1
 
