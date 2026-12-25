@@ -264,8 +264,6 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     if (item === undefined) return;
 
-    yield* captureDue;
-
     queue.delete(item);
     queue.add(item);
 
@@ -273,6 +271,8 @@ export const roundKeeper = (release: Release, payer: string) => {
       task(item),
       work(item).pipe(Effect.andThen(Effect.sync(() => queue.delete(item)))),
     );
+
+    yield* captureDue;
   });
 
   const tend = Effect.gen(function* () {

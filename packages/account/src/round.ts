@@ -194,13 +194,10 @@ const tradedRound = Effect.fn("tradedRound")(function* (
   market: typeof ContractId.Type,
   account: typeof ContractId.Type,
 ) {
+  yield* verifyMarket(reader, market);
+
   const owner = Address.fromString(account).toScVal();
-
-  const [position] = yield* Effect.all(
-    [read(market, "position", [owner], Position), verifyMarket(reader, market)],
-    { concurrency: "unbounded" },
-  );
-
+  const position = yield* read(market, "position", [owner], Position);
   const result = yield* marketResult(market);
 
   if (position.yes + position.no > 0n) {

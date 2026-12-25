@@ -11,12 +11,13 @@ const READ_AGAIN = 10_000;
 function useReadUntil<A>(
   read: () => Promise<A> | null,
   isFinal: (value: A) => boolean,
+  isBehind: (next: A, previous: A) => boolean,
 ) {
   const [latest, setLatest] = useState<{ read: typeof read; value: A }>();
 
   useEffect(() => {
     let current = true;
-    let isFound = false;
+    let previous: { value: A } | undefined;
     let timer: number | undefined;
 
     const readAgain = () => {
@@ -27,9 +28,9 @@ function useReadUntil<A>(
       void read()?.then((value) => {
         if (!current) return;
 
-        if (value === null && isFound) return readAgain();
+        if (previous && isBehind(value, previous.value)) return readAgain();
 
-        isFound = value !== null;
+        previous = { value };
         setLatest({ read, value });
 
         if (!isFinal(value)) readAgain();
@@ -41,12 +42,19 @@ function useReadUntil<A>(
       current = false;
       window.clearTimeout(timer);
     };
-  }, [read, isFinal]);
+  }, [read, isFinal, isBehind]);
 
   return latest?.read === read ? latest.value : undefined;
 }
 
 const isResolved = (result: TradedRound["result"]) => result !== null;
+
+const isUnresolved = (result: TradedRound["result"]) => result === null;
+
+const isAnotherRound = (
+  next: TradedRound | null,
+  previous: TradedRound | null,
+) => previous !== null && next?.market !== previous.market;
 
 const isOver = (round: TradedRound | null) =>
   round === null ||
@@ -59,7 +67,7 @@ export function useResult(closed: Contract | null) {
     [closed],
   );
 
-  return useReadUntil(read, isResolved);
+  return useReadUntil(read, isResolved, isUnresolved);
 }
 
 export function useLastRound(
@@ -77,5 +85,5 @@ export function useLastRound(
     [account, open, settled],
   );
 
-  return useReadUntil(read, isOver);
+  return useReadUntil(read, isOver, isAnotherRound);
 }
