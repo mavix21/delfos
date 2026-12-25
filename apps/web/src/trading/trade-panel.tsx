@@ -15,6 +15,8 @@ import { PickForm } from "./pick-form";
 import type { Settled } from "./settlement";
 import { Terms } from "./terms";
 import { Receipt, type ReceiptTrade } from "./receipt";
+import { lastRoundLabel, RoundResult } from "./round-result";
+import { useLastRound } from "./use-result";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -25,6 +27,7 @@ const requoted = new Map<Failure, Failure>([
 ]);
 
 type PanelProps = {
+  isRoundLoaded: boolean;
   market: TradeOrder["market"] | null;
   end: bigint;
   now: bigint;
@@ -42,6 +45,7 @@ function enteredDollars(value: string) {
 }
 
 export function TradePanel({
+  isRoundLoaded,
   market,
   end,
   now,
@@ -64,6 +68,24 @@ export function TradePanel({
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const [setup, setSetup] = useState<Setup>();
   const { account, view, unread, refresh } = useAccount(market, settled);
+
+  const lastRound = useLastRound(
+    isRoundLoaded ? account : null,
+    closed ? null : market,
+    settled,
+  );
+
+  const isCredited = Boolean(lastRound?.isPaid);
+
+  const ended =
+    closed &&
+    lastRound?.market === market &&
+    !work &&
+    (!isReceiptOpen || trade?.settled)
+      ? lastRound
+      : undefined;
+
+  const showsReceipt = isReceiptOpen && !ended;
 
   const buy = pick.action === "buy";
   const balances = view?.market === market ? view.balances : undefined;
@@ -99,6 +121,10 @@ export function TradePanel({
 
     if (returning) setPick(returning);
   }, []);
+
+  useEffect(() => {
+    if (isCredited) refresh();
+  }, [isCredited, refresh]);
 
   function change(next: Pick) {
     setPick({ ...next, market: null });
@@ -224,7 +250,7 @@ export function TradePanel({
                 ? m.nothing_held()
                 : null;
 
-  const action = isReceiptOpen ? (
+  const action = showsReceipt ? (
     <Button
       key="done"
       className="min-h-14 grow disabled:opacity-50"
@@ -270,7 +296,7 @@ export function TradePanel({
     <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
       <div className="grid grid-cols-1 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
         <div
-          inert={isReceiptOpen}
+          inert={showsReceipt || ended !== undefined}
           className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
         >
           <PickForm
@@ -284,7 +310,9 @@ export function TradePanel({
           />
           <Terms pick={pick} offer={offer} held={held} isExpired={isExpired} />
           <div className="flex min-h-9 justify-between gap-3 text-caption tabular-nums">
-            <p role="status">{note}</p>
+            <p role="status" data-testid="note">
+              {note ?? (lastRound && !offer ? lastRoundLabel(lastRound) : null)}
+            </p>
             {offer && !isExpired && !work && !closed && (
               <span role="timer" className="shrink-0 text-secondary">
                 {m.price_good({ time: String(secondsLeft) })}
@@ -305,9 +333,10 @@ export function TradePanel({
             </Suspense>
           </section>
         </div>
-        {isReceiptOpen && trade && (
+        {showsReceipt && trade && (
           <Receipt trade={trade} remaining={remaining} />
         )}
+        {ended && <RoundResult round={ended} />}
       </div>
       <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
         {action}

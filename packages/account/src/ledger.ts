@@ -73,6 +73,8 @@ const HistoryTransaction = Schema.Struct({
   envelope_xdr: Schema.String,
 });
 
+const EVENTS_PER_READ = 1_000;
+
 const FeeCharged = Schema.BigIntFromString;
 
 export interface LedgerTransaction {
@@ -81,6 +83,17 @@ export interface LedgerTransaction {
   readonly envelope: string;
   readonly charged: Option.Option<bigint>;
   readonly returned?: xdr.ScVal;
+}
+
+export interface EventFilter {
+  readonly topics: ReadonlyArray<xdr.ScVal>;
+  readonly contract?: string;
+}
+
+export interface LedgerEvent {
+  readonly contract: string;
+  readonly ledger: number;
+  readonly value: xdr.ScVal;
 }
 
 export interface PayerSequence {
@@ -141,6 +154,10 @@ export class Ledger extends Context.Service<
     historyTransaction(
       hash: string,
     ): Effect.Effect<Option.Option<LedgerTransaction>, LedgerUnavailable>;
+    events(
+      filter: EventFilter,
+      startLedger: number,
+    ): Effect.Effect<ReadonlyArray<LedgerEvent>, LedgerUnavailable>;
   }
 >()("@delfos/account/Ledger") {
   static readonly testnet = Layer.sync(Ledger, () => {
@@ -298,6 +315,28 @@ export class Ledger extends Context.Service<
                     }),
                   }),
           })),
+        ),
+      events: ({ topics, contract }, startLedger) =>
+        ask("getEvents", () =>
+          server.getEvents({
+            startLedger,
+            filters: [
+              {
+                type: "contract",
+                topics: [topics.map((topic) => topic.toXdr("base64"))],
+                ...(contract !== undefined && { contractIds: [contract] }),
+              },
+            ],
+            limit: EVENTS_PER_READ,
+          }),
+        ).pipe(
+          Effect.map(({ events }) =>
+            events.flatMap(({ contractId, ledger, value }) =>
+              contractId
+                ? [{ contract: contractId.contractId(), ledger, value }]
+                : [],
+            ),
+          ),
         ),
       historyTransaction: (hash) =>
         ask("Horizon transaction", () =>

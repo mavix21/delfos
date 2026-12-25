@@ -155,5 +155,19 @@
   "cash_added": "Agregado a tu dinero",
   "if_wins_too": "Si gana el {outcome}, aún recibes",
   "transaction": "Transacción",
-  "view_transaction": "Ver"
+  "view_transaction": "Ver",
+  "result": "Resultado",
+  "canceled": "Anulada",
+  "checking_result": "Verificando el resultado…",
+  "you_won": "Ganaste",
+  "not_won": "Esta vez no ganaste",
+  "money_back": "Ronda anulada. Esto vuelve a ti.",
+  "your_money": "Tu dinero",
+  "last_round_checking": "Tu última ronda: verificando el resultado…",
+  "last_round_won": "Tu última ronda: ganaste {amount}",
+  "last_round_winning": "Tu última ronda: ganaste {amount}. Ya va en camino.",
+  "last_round_lost": "Tu última ronda: no ganaste",
+  "last_round_returned": "Tu última ronda se anuló. Recuperaste {amount}.",
+  "last_round_returning": "Tu última ronda se anuló. {amount} va en camino.",
+  "checking": "Verificando…"
 }

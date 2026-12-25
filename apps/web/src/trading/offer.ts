@@ -81,7 +81,7 @@ function problem(
   };
 }
 
-const reached = (sequence: number) =>
+export const reached = (sequence: number) =>
   Effect.gen(function* () {
     const ledger = yield* Ledger;
 

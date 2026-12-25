@@ -235,6 +235,44 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
 
+test("a buyer sees the round end, the winnings arrive and the result after a reload", async ({
+  page,
+}) => {
+  const { finish, listNext, payWinner, submitted } = await openRound(page);
+  const payout = page.getByTestId("payout");
+  const cash = page.getByTestId("cash");
+
+  const checkAgain = (read: () => Promise<string | null>) =>
+    expect.poll(async () => {
+      await page.clock.runFor(10_000);
+
+      return read();
+    });
+
+  await page.getByRole("button", { name: /^Buy Yes$/ }).click();
+  await page.getByRole("button", { name: /Buy Yes for/ }).click();
+  await page.getByRole("link", { name: "View" }).waitFor();
+  await page.clock.setFixedTime(at(300));
+  await payout.waitFor();
+  await expect(payout).not.toContainText("$");
+
+  finish("Yes");
+  await checkAgain(() => payout.textContent()).toBe("$6.92");
+  await expect(cash).toHaveText("$8.00");
+
+  payWinner();
+  await checkAgain(() => cash.textContent()).toBe("$14.92");
+  await expect(payout).toHaveText("$6.92");
+
+  for (const next of [otherContract, null]) {
+    listNext(next);
+    await page.reload();
+    await expect(page.getByTestId("note")).toContainText("$6.92");
+  }
+
+  expect(submitted()).toHaveLength(1);
+});
+
 test("one resident passkey survives setup interruption without an assertion", async ({
   page,
 }) => {

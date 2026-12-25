@@ -87,6 +87,8 @@ export const u64 = (value: bigint) => nativeToScVal(value, { type: "u64" });
 export const i128 = (value: string) =>
   nativeToScVal(BigInt(value), { type: "i128" });
 
+const symbol = (name: string) => xdr.ScVal.scvSymbol(name);
+
 const vec = (...values: Array<xdr.ScVal>) => xdr.ScVal.scvVec(values);
 
 export const quoted = (
@@ -238,6 +240,7 @@ export function testTrader(owner: Passkey) {
     enforced: [],
     landed: new Map(),
     history: new Map(),
+    events: [],
     views: new Map<string, xdr.ScVal>([
       ["get_context_rules_count", xdr.ScVal.scvU32(1)],
       ["get_context_rule", rule],
@@ -282,6 +285,29 @@ export function browserTrader(owner: Passkey) {
     );
   };
 
+  const emit = (name: string, contract: string, value: xdr.ScVal) =>
+    chain.events.push({
+      contract,
+      ledger: chain.sequence,
+      topics: [symbol(name), Address.fromString(evidence.account).toScVal()],
+      value,
+    });
+
+  const finish = (result: "Yes" | "No" | "Void") =>
+    chain.views.set(
+      "state",
+      struct([["finality", vec(symbol("Final"), vec(symbol(result)))]]),
+    );
+
+  const payWinner = () => {
+    const paid = held.Yes;
+
+    held.cash += paid;
+    held.Yes = 0n;
+    showHoldings();
+    emit("redeemed", market, struct([["paid", i128(String(paid))]]));
+  };
+
   const land = ({ intent, authorization }: SignedTerms, bonus = 0n) => {
     const { market: contract, action, outcome, amount } = intent;
     const output = intent.minOut + bonus;
@@ -310,6 +336,9 @@ export function browserTrader(owner: Passkey) {
     held.cash += action === "buy" ? -amount : output;
     held[outcome] += action === "buy" ? output : -amount;
     showHoldings();
+
+    if (action === "buy") emit("bought", contract, xdr.ScVal.scvVoid());
+
     chain.landed.set(hash, {
       status: "SUCCESS",
       envelope: transaction.toXdr(),
@@ -322,10 +351,13 @@ export function browserTrader(owner: Passkey) {
   };
 
   showHoldings();
+  chain.views.set("state", struct([["finality", vec(symbol("Open"))]]));
 
   return {
     rpc: fakeFetch(chain),
     land,
+    finish,
+    payWinner,
     isAuthorized: (authorization: string, intent: TradeIntent) =>
       isOwnerTrade(
         xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),

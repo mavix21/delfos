@@ -1,17 +1,18 @@
 import { assert, it } from "@effect/vitest";
-import { Address, xdr } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { Effect, Option } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { fakeFetch } from "./fake-rpc.ts";
 import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
-import { currentRound, holdings } from "./round.ts";
+import { currentRound, holdings, lastTradedRound } from "./round.ts";
 import {
   browserTrader,
   i128,
   market,
   NOW,
+  otherContract,
   quotedTrade,
   struct,
   testTrader,
@@ -146,6 +147,96 @@ it.effect.each([
       left,
     );
   }).pipe(Effect.provide(Ledger.testnet)),
+);
+
+const symbol = (name: string) => nativeToScVal(name, { type: "symbol" });
+
+const finalAs = (result: string) =>
+  xdr.ScVal.scvVec([symbol("Final"), xdr.ScVal.scvVec([symbol(result)])]);
+
+const open = xdr.ScVal.scvVec([symbol("Open")]);
+
+const ownerEvent = (
+  name: string,
+  contract: string,
+  ledger: number,
+  value: xdr.ScVal,
+) => ({
+  contract,
+  ledger,
+  topics: [symbol(name), Address.fromString(evidence.account).toScVal()],
+  value,
+});
+
+const none = xdr.ScVal.scvVoid();
+
+it.effect.each([
+  {
+    name: "waits for the result",
+    finality: open,
+    held: ["98", "3"],
+    ended: { result: null, payout: 0n, isPaid: false },
+  },
+  {
+    name: "owes the winning shares",
+    finality: finalAs("Yes"),
+    held: ["98", "3"],
+    ended: { result: "Yes", payout: 98n, isPaid: false },
+  },
+  {
+    name: "paid the winner",
+    finality: finalAs("Yes"),
+    held: ["0", "0"],
+    payouts: [
+      ownerEvent("redeemed", market, 36_000, struct([["paid", i128("98")]])),
+    ],
+    ended: { result: "Yes", payout: 98n, isPaid: true },
+  },
+  {
+    name: "was lost",
+    finality: finalAs("No"),
+    held: ["98", "0"],
+    ended: { result: "No", payout: 0n, isPaid: false },
+  },
+  {
+    name: "was void",
+    finality: finalAs("Void"),
+    held: ["98", "3"],
+    ended: { result: "Void", payout: 50n, isPaid: false },
+  },
+  {
+    name: "was cashed out before the end",
+    finality: finalAs("Yes"),
+    held: ["0", "0"],
+    ended: null,
+  },
+])(
+  "finds the last round of an account that $name",
+  ({ finality, held: [yes = "", no = ""], payouts = [], ended }) =>
+    Effect.gen(function* () {
+      chain.sequence = 50_000;
+      chain.views.set("state", struct([["finality", finality]]));
+      chain.views.set(
+        "position",
+        struct([
+          ["no", i128(no)],
+          ["yes", i128(yes)],
+        ]),
+      );
+      chain.events.push(
+        ownerEvent("bought", market, 25_000, none),
+        ownerEvent("bought", otherContract, 49_000, none),
+        ...payouts,
+      );
+
+      assert.deepStrictEqual(
+        yield* lastTradedRound(evidence.account, null),
+        ended && { market: ContractId.make(market), ...ended },
+      );
+      assert.isNull(
+        yield* lastTradedRound(evidence.account, ContractId.make(market)),
+      );
+    }).pipe(Effect.provide(Ledger.testnet)),
 );
 
 const LANDED = 39_215_580n;

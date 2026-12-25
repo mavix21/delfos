@@ -52,6 +52,7 @@ export function fakeLedger(testnet: FakeTestnet) {
           latestCloseTime: 0n,
           oldestCloseTime: 0n,
         })),
+      events: () => Effect.die("The creation path reads no events"),
       historyTransaction: (hash) =>
         Effect.sync(() => Option.fromNullishOr(testnet.history.get(hash))),
     }),
