@@ -38,6 +38,12 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
         working-directory: contracts
+      - name: Cache compiled Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: contracts
+          cache-bin: "false"
+          key: ${{ hashFiles('contracts/rust-toolchain.toml') }}
       - name: Install Stellar CLI 30.0.1
         env:
           STELLAR_CLI_ARCHIVE: stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
