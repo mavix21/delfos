@@ -71,6 +71,16 @@ const Resolution = Schema.Literals(["Yes", "No", "Void"]);
 
 export type Finality = "Open" | typeof Resolution.Type;
 
+export interface Shares {
+  readonly yes: bigint;
+  readonly no: bigint;
+}
+
+export interface MarketState {
+  readonly finality: Finality;
+  readonly supply: Shares;
+}
+
 export type TransactionStatus = "success" | "failed" | "missing";
 
 export interface SignedTransaction {
@@ -109,7 +119,11 @@ export class HouseChain extends Context.Service<
       resolver: ContractId,
       at: number,
     ): Effect.Effect<Fixing | null, ChainUnavailable>;
-    finality(market: ContractId): Effect.Effect<Finality, ChainUnavailable>;
+    state(market: ContractId): Effect.Effect<MarketState, ChainUnavailable>;
+    position(
+      market: ContractId,
+      owner: string,
+    ): Effect.Effect<Shares, ChainUnavailable>;
     isPoolFunded(market: ContractId): Effect.Effect<boolean, ChainUnavailable>;
     balance(
       usdc: ContractId,
@@ -297,12 +311,15 @@ export class HouseChain extends Context.Service<
                     },
               ),
             ),
-          finality: (market) =>
+          state: (market) =>
             invoke(market, StateJson, ["state"]).pipe(
-              Effect.map(({ finality }) =>
-                finality === "Open" ? finality : finality.Final,
-              ),
+              Effect.map(({ finality, ...supply }) => ({
+                finality: finality === "Open" ? finality : finality.Final,
+                supply,
+              })),
             ),
+          position: (market, owner) =>
+            invoke(market, SharesJson, ["position", "--owner", owner]),
           isPoolFunded: (market) =>
             invoke(market, PoolJson, ["pool"]).pipe(
               Effect.map(Schema.is(FundedPool)),
@@ -463,7 +480,13 @@ const FixingJson = Schema.Struct({ redstone: CheckJson, chainlink: CheckJson });
 const checkOf = (check: typeof CheckJson.Type): Check =>
   "Read" in check ? check.Read[0] : "Unavailable";
 
+const SharesJson = Schema.Struct({
+  yes: Schema.BigIntFromString,
+  no: Schema.BigIntFromString,
+});
+
 const StateJson = Schema.Struct({
+  ...SharesJson.fields,
   finality: Schema.Union([
     Schema.Literal("Open"),
     Schema.Struct({ Final: Resolution }),

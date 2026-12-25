@@ -24,6 +24,18 @@ export type Report = Data.TaggedEnum<{
     readonly market: ContractId;
     readonly transaction: string | null;
   };
+  WinnerPaid: {
+    readonly start: number;
+    readonly market: ContractId;
+    readonly owner: string;
+    readonly transaction: string | null;
+  };
+  PayoutRefused: {
+    readonly start: number;
+    readonly market: ContractId;
+    readonly owner: string;
+    readonly problem: string;
+  };
   Listing: { readonly start: number; readonly outcome: ListingOutcome };
   ListingPaused: { readonly start: number; readonly problem: string };
   Watched: ReleaseHealth;

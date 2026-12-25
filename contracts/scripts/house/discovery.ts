@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { TestnetRpc } from "../btc/rpc.ts";
 import { ContractId } from "../release-schema.ts";
@@ -9,6 +9,15 @@ import {
 } from "./identity.ts";
 import { ReleaseDrift } from "./listing.ts";
 import { ROUND_LENGTH } from "./terms.ts";
+
+const PositionOpened = Schema.Tuple([
+  Schema.Struct({ symbol: Schema.Literals(["bought", "split"]) }),
+  Schema.Struct({
+    address: Schema.String.check(Schema.isPattern(/^[CG][A-Z2-7]{55}$/)),
+  }),
+]);
+
+const isPositionOpened = Schema.is(PositionOpened);
 
 export const STARTS_PER_SEARCH = 50;
 const SLOWEST_LEDGER_SECONDS = 6;
@@ -62,4 +71,18 @@ export const listedMarkets = Effect.fn("listedMarkets")(function* (
   return candidates.flatMap(({ start, market, key }): Array<ListedMarket> =>
     deployed.has(key) ? [{ start, market }] : [],
   );
+});
+
+export const positionOwners = Effect.fn("positionOwners")(function* ({
+  start,
+  market,
+}: ListedMarket) {
+  const rpc = yield* TestnetRpc;
+  const events = yield* rpc.eventsSince(market, start);
+
+  const owners = events.flatMap(({ topicJson }) =>
+    isPositionOpened(topicJson) ? [topicJson[1].address] : [],
+  );
+
+  return [...new Set(owners)];
 });

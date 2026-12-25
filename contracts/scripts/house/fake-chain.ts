@@ -13,6 +13,7 @@ import {
   type Finality,
   type Fixing,
   type ResolverConfig,
+  type Shares,
   type TransactionStatus,
 } from "./chain.ts";
 import { decodeEnvelope } from "./envelope.ts";
@@ -25,7 +26,10 @@ export interface Ledger {
   fixings: Map<number, Fixing & { readonly visibleFrom: number }>;
   finality: Map<string, Finality>;
   returnedPools: Set<string>;
-  poolReadSeconds: number;
+  positions: Map<string, Map<string, Shares>>;
+  refusedOwners: Set<string>;
+  stateReadSeconds: number;
+  submissionSeconds: number;
   code: Map<string, string | null>;
   factoryConfig: FactoryConfig;
   resolverConfig: ResolverConfig;
@@ -39,7 +43,10 @@ export interface Ledger {
   codec: (json: string) => Effect.Effect<string, ChainUnavailable>;
 }
 
+const NOTHING: Shares = { yes: 0n, no: 0n };
+
 const PRIMARY_UNAVAILABLE = 205;
+const TRUSTLINE_MISSING = 13;
 const CAPTURE_GRACE = 900;
 const LEDGER = 5_000_000;
 const LEDGERS_SINCE_RELEASE = 5_000;
@@ -52,7 +59,10 @@ export const ledgerFor = (release: Release): Ledger => ({
   fixings: new Map(),
   finality: new Map(),
   returnedPools: new Set(),
-  poolReadSeconds: 0,
+  positions: new Map(),
+  refusedOwners: new Set(),
+  stateReadSeconds: 0,
+  submissionSeconds: 0,
   code: new Map([
     [release.factory, release.factory_wasm],
     [release.resolver, release.resolver_wasm],
@@ -181,7 +191,7 @@ const simulatedListing = (release: Release, round: Round, ledger: Ledger) => {
 const permissionlessArgs = (name: string, argument = "") => {
   if (name === "fix") return [{ u64: argument }];
 
-  return name === "resolve" ? [{ address: argument }] : [];
+  return argument === "" ? [] : [{ address: argument }];
 };
 
 const Sent = Schema.fromJsonString(
@@ -250,6 +260,12 @@ export const fakeTestnetRpc = (release: Release, ledger: Ledger) =>
             ),
           };
         }),
+      eventsSince: (market) =>
+        Effect.sync(() =>
+          [...(ledger.positions.get(market)?.keys() ?? [])].map((owner) => ({
+            topicJson: [{ symbol: "bought" }, { address: owner }],
+          })),
+        ),
     }),
   );
 
@@ -261,6 +277,13 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
     name: string,
     argument: string,
   ) {
+    if (name === "redeem_for" && ledger.refusedOwners.has(argument)) {
+      return yield* new CallRefused({
+        operation: `simulate ${name}`,
+        code: TRUSTLINE_MISSING,
+      });
+    }
+
     const now = yield* ledgerNow(ledger);
     const listed = roundAt(argument);
     const at = listed === undefined ? Number(argument) : listed.listing.cutoff;
@@ -312,6 +335,12 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
       ledger.returnedPools.add(call.contract_address);
       ledger.balance += BTC_SEED;
     }
+
+    if (call.function_name === "redeem_for") {
+      ledger.positions
+        .get(call.contract_address)
+        ?.set(argument["address"] ?? "", NOTHING);
+    }
   });
 
   return Layer.succeed(
@@ -339,12 +368,27 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
             ? null
             : { redstone: recorded.redstone, chainlink: recorded.chainlink };
         }),
-      finality: (market) =>
-        Effect.sync(() => ledger.finality.get(market) ?? "Open"),
+      state: (market) =>
+        Effect.sync(() => {
+          const supply = { ...NOTHING };
+
+          if (!ledger.returnedPools.has(market)) {
+            supply.yes += BTC_SEED;
+            supply.no += BTC_SEED;
+          }
+
+          for (const { yes, no } of ledger.positions.get(market)?.values() ??
+            []) {
+            supply.yes += yes;
+            supply.no += no;
+          }
+
+          return { finality: ledger.finality.get(market) ?? "Open", supply };
+        }).pipe(Effect.delay(`${ledger.stateReadSeconds} seconds`)),
+      position: (market, owner) =>
+        Effect.sync(() => ledger.positions.get(market)?.get(owner) ?? NOTHING),
       isPoolFunded: (market) =>
-        Effect.sync(() => !ledger.returnedPools.has(market)).pipe(
-          Effect.delay(`${ledger.poolReadSeconds} seconds`),
-        ),
+        Effect.sync(() => !ledger.returnedPools.has(market)),
       balance: () => Effect.sync(() => ledger.balance),
       prepare: ({ contract, signer, call: [name, , argument = ""] }) =>
         Effect.gen(function* () {
@@ -387,6 +431,7 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
         }),
       submit: ({ transaction, xdr }) =>
         Effect.gen(function* () {
+          yield* Effect.sleep(`${ledger.submissionSeconds} seconds`);
           yield* apply(xdr).pipe(Effect.orDie);
 
           ledger.transactions.set(transaction, "success");

@@ -454,6 +454,7 @@ export const fakeTestnet = (root: string, testnet: Testnet) => {
             }),
           }),
         ),
+      eventsSince: () => Effect.die("A release reads no events"),
     }),
   );
 
