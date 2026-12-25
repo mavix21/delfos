@@ -2,7 +2,14 @@ import { CENT, dollarAmount, parseDollars } from "@delfos/account/dollars";
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
 import { Fingerprint } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
@@ -67,6 +74,7 @@ export function TradePanel({
   const [settled, setSettled] = useState<Settled>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const [setup, setSetup] = useState<Setup>();
+  const summary = useRef<HTMLDivElement>(null);
   const { account, view, unread, refresh } = useAccount(market, settled);
 
   const lastRound = useLastRound(
@@ -125,6 +133,10 @@ export function TradePanel({
   useEffect(() => {
     if (isCredited) refresh();
   }, [isCredited, refresh]);
+
+  useEffect(() => {
+    if (offer || problem) summary.current?.scrollIntoView({ block: "nearest" });
+  }, [offer, problem]);
 
   function change(next: Pick) {
     setPick({ ...next, market: null });
@@ -250,6 +262,12 @@ export function TradePanel({
                 ? m.nothing_held()
                 : null;
 
+  const idle = lastRound
+    ? lastRoundLabel(lastRound)
+    : market && !closed
+      ? m.price_hint()
+      : m.round_hint();
+
   const action = showsReceipt ? (
     <Button
       key="done"
@@ -308,16 +326,28 @@ export function TradePanel({
             hasHolding={held > 0n}
             onChange={change}
           />
-          <Terms pick={pick} offer={offer} held={held} isExpired={isExpired} />
-          <div className="flex min-h-9 justify-between gap-3 text-caption tabular-nums">
-            <p role="status" data-testid="note">
-              {note ?? (lastRound && !offer ? lastRoundLabel(lastRound) : null)}
-            </p>
-            {offer && !isExpired && !work && !closed && (
-              <span role="timer" className="shrink-0 text-secondary">
-                {m.price_good({ time: String(secondsLeft) })}
-              </span>
-            )}
+          <div
+            ref={summary}
+            data-testid="summary"
+            className="flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
+          >
+            {offer && <Terms offer={offer} held={held} isExpired={isExpired} />}
+            <div
+              className={`flex min-h-9 grow gap-3 ${offer ? "justify-between" : "items-center justify-center text-center"}`}
+            >
+              <p
+                role="status"
+                data-testid="note"
+                className={note ? "" : "text-secondary"}
+              >
+                {note ?? (offer ? null : idle)}
+              </p>
+              {offer && !isExpired && !work && !closed && (
+                <span role="timer" className="shrink-0 text-secondary">
+                  {m.price_good({ time: String(secondsLeft) })}
+                </span>
+              )}
+            </div>
           </div>
           <section className="grid min-h-39 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
             <Suspense fallback={null}>

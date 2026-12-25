@@ -12,7 +12,16 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { Context, Data, Effect, Layer, Match, Option, Schema } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  Fiber,
+  Layer,
+  Match,
+  Option,
+  Schema,
+} from "effect";
 
 import { verifyCreation } from "./creation.ts";
 import { CreationClaim } from "./credential.ts";
@@ -346,22 +355,30 @@ const verifyTrade = Effect.fn("verifyTrade")(function* (
   { creation, intent }: RequestOf<"Trade">,
   { account }: SponsoredOperation,
 ) {
+  const ledger = yield* Ledger;
+
+  const checkingMarket = yield* Effect.forkChild(
+    verifyMarket(release, intent.market),
+  );
+
+  const recording = yield* Effect.forkChild(
+    ledger.record(
+      release.sponsor,
+      intent.market,
+      intent.action,
+      tradeArgs(account, intent),
+    ),
+  );
+
   yield* verifyOwner(release, creation);
 
-  const cutoff = yield* verifyMarket(release, intent.market);
+  const cutoff = yield* Fiber.join(checkingMarket);
 
   if (intent.expiresAt > cutoff) {
     return yield* new SubmissionRejected({ reason: "quote" });
   }
 
-  const ledger = yield* Ledger;
-
-  const recorded = yield* ledger.record(
-    release.sponsor,
-    intent.market,
-    intent.action,
-    tradeArgs(account, intent),
-  );
+  const recorded = yield* Fiber.join(recording);
 
   if (Option.isNone(recorded)) {
     return yield* new SubmissionRejected({ reason: "simulation" });

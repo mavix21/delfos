@@ -8,7 +8,15 @@ import {
   type TradeOrder,
 } from "@delfos/account/trade";
 import { QuoteBody, SponsorshipAnswer } from "@delfos/relayer/answer";
-import { type Cause, Data, Effect, Match, Schedule, Schema } from "effect";
+import {
+  type Cause,
+  Data,
+  Effect,
+  Exit,
+  Match,
+  Schedule,
+  Schema,
+} from "effect";
 
 import type { Failure, Problem } from "./failures";
 import { post } from "./passkey";
@@ -61,7 +69,7 @@ const lookUp = Effect.fn("lookUp")(function* (
 const declined = (answer: SponsorshipAnswer) =>
   Match.value(answer).pipe(
     Match.tag("Refused", () => new TradeRejected({ reason: "refused" })),
-    Match.tag("Busy", () => new SponsorDeclined({ reason: "busy" })),
+    Match.tag("Busy", () => new SponsorDeclined({ reason: "unpriced" })),
     Match.tag("Rejected", () => new SponsorDeclined({ reason: "connection" })),
     Match.orElse(() => new SponsorDeclined({ reason: "paused" })),
   );
@@ -148,6 +156,29 @@ const connect = Effect.fn("connect")(function* (account: Account) {
   return yield* connectTrader(release, { ...creation, account }, origin);
 });
 
+const openConnection = (account: Account) =>
+  connect(account).pipe(
+    Effect.provide(Ledger.testnet),
+    Effect.timeout("30 seconds"),
+    Effect.runPromiseExit,
+  );
+
+const connections = new Map<Account, ReturnType<typeof openConnection>>();
+
+export function connectAhead(account: Account) {
+  const known = connections.get(account);
+
+  if (known) return known;
+
+  const connection = openConnection(account);
+  connections.set(account, connection);
+  void connection.then((opened) => {
+    if (Exit.isFailure(opened)) connections.delete(account);
+  });
+
+  return connection;
+}
+
 const quote = Effect.fn("quote")(function* (
   order: TradeOrder,
   account: Account,
@@ -175,8 +206,14 @@ const prepare = Effect.fn("prepare")(function* (
     return { intent, fee };
   }
 
-  const trader = yield* connect(account);
-  const quoted = yield* quote(order, account);
+  const { trader, quoted } = yield* Effect.all(
+    {
+      trader: Effect.flatten(Effect.promise(() => connectAhead(account))),
+      quoted: quote(order, account),
+    },
+    { concurrency: "unbounded" },
+  );
+
   const { intent, fee, cutoff, confirm } = yield* trader.prepare(order, quoted);
 
   if (cutoff !== end) return yield* new TradeRejected({ reason: "market" });

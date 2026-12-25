@@ -68,7 +68,7 @@ export type SponsorshipOutcome = Data.TaggedEnum<{
 
 export const SponsorshipOutcome = Data.taggedEnum<SponsorshipOutcome>();
 
-export type Capacity = "Open" | "Busy" | "Uncertain" | "Exhausted" | "Paused";
+export type Capacity = "Open" | "Uncertain" | "Exhausted" | "Paused";
 
 const busy = SponsorshipOutcome.Busy({ retryAfterSeconds: RETRY_SECONDS });
 
@@ -347,15 +347,11 @@ export class Relayer extends Context.Service<Relayer>()(
         const now = yield* Clock.currentTimeMillis;
 
         if (yield* journal.isOverdue(payer, BigInt(Math.floor(now / 1_000)))) {
-          const recovered = yield* withClaim(payer, Effect.succeedNone, () =>
-            Effect.asSome(recoverPayer(payer)),
+          const recovered = yield* withClaim(payer, Effect.succeed([]), () =>
+            recoverPayer(payer),
           );
 
-          if (Option.isNone(recovered)) return "Busy" satisfies Capacity;
-
-          if (recovered.value.some(isHeld)) {
-            return "Uncertain" satisfies Capacity;
-          }
+          if (recovered.some(isHeld)) return "Uncertain" satisfies Capacity;
         }
 
         if (!(yield* journal.hasHeadroom(yield* today, fee))) {

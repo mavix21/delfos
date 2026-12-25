@@ -6,7 +6,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Fiber, Option, Schema } from "effect";
 import {
   createWebAuthnSigner,
   signersEqual,
@@ -86,7 +86,12 @@ export const verifyCreation = Effect.fn("verifyCreation")(function* (
 ) {
   const claim = yield* Schema.decodeEffect(CreationClaim)(submitted);
 
-  yield* verifyRelease(release);
+  const expected = deriveAccount(release, claim);
+  const checkingRelease = yield* Effect.forkChild(verifyRelease(release));
+
+  const checkingRule = yield* Effect.forkChild(
+    verifyOwnerRule(release, expected),
+  );
 
   const ledger = yield* Ledger;
   const { found: recent } = yield* ledger.rpcTransaction(claim.transactionHash);
@@ -95,16 +100,16 @@ export const verifyCreation = Effect.fn("verifyCreation")(function* (
     ? recent
     : yield* ledger.historyTransaction(claim.transactionHash);
 
+  yield* Fiber.join(checkingRelease);
+
   if (Option.isNone(found)) {
     return yield* new CreationNotFound({
       transactionHash: claim.transactionHash,
     });
   }
 
-  const expected = deriveAccount(release, claim);
-
   yield* verifyTransaction(release, claim, expected, found.value);
-  yield* verifyOwnerRule(release, expected);
+  yield* Fiber.join(checkingRule);
 
   return CreationEvidence.make({
     ...claim,
@@ -183,11 +188,6 @@ export const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
   expected: ReturnType<typeof deriveAccount>,
 ) {
   const ledger = yield* Ledger;
-  const running = yield* ledger.executableHash(expected.account);
-
-  if (!Option.contains(running, release.accountWasmHash)) {
-    return yield* new AccountRejected({ reason: "code" });
-  }
 
   const { spec } = new Client({
     contractId: expected.account,
@@ -215,13 +215,23 @@ export const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
       }),
     );
 
-  yield* view("get_context_rules_count", [], Schema.Literal(1));
-
-  const rule = yield* view(
-    "get_context_rule",
-    [xdr.ScVal.scvU32(0)],
-    OriginalRule,
+  const readingRule = yield* Effect.forkChild(
+    Effect.all(
+      [
+        view("get_context_rule", [xdr.ScVal.scvU32(0)], OriginalRule),
+        view("get_context_rules_count", [], Schema.Literal(1)),
+      ],
+      { concurrency: "unbounded" },
+    ),
   );
+
+  const running = yield* ledger.executableHash(expected.account);
+
+  if (!Option.contains(running, release.accountWasmHash)) {
+    return yield* new AccountRejected({ reason: "code" });
+  }
+
+  const [rule] = yield* Fiber.join(readingRule);
 
   if (!signersEqual(rule.signers[0], expected.signer)) {
     return yield* new AccountRejected({ reason: "rule" });

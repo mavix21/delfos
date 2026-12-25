@@ -198,15 +198,19 @@ test("a guest sees a price and keeps the pick through account creation", async (
   const price = page.getByRole("button", { name: /^Buy (Yes|No)$/ });
   const no = page.getByRole("radio", { name: "No", exact: true });
   const proceeds = page.getByTestId("proceeds");
+  const summary = page.getByTestId("summary");
 
   await expect(price).toBeInViewport({ ratio: 1 });
   await no.click();
   await amount.fill("2.001");
   await expect(price).toBeDisabled();
   await amount.fill("2.500");
+  await expect(proceeds).toHaveCount(0);
+  const reserved = await summary.boundingBox();
   await price.click();
   await expect(proceeds).toHaveText("$3.92");
   await expect(proceeds).toBeInViewport({ ratio: 1 });
+  expect((await summary.boundingBox())?.height).toBe(reserved?.height);
   await page.getByRole("button", { name: /Buy No for/ }).click();
   await page.waitForURL("**/?returned");
   await expect(

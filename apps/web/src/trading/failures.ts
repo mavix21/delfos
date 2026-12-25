@@ -18,6 +18,7 @@ export const failures = {
   cancelled: m.cancelled_error,
   signing: m.sign_error,
   busy: m.busy_error,
+  unpriced: m.unpriced_error,
   paused: m.paused_error,
   late: m.late_error,
   moved: m.price_changed,

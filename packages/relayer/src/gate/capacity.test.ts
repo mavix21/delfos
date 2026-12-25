@@ -100,6 +100,41 @@ describe("sharing the sponsor between traders", () => {
     }),
   );
 
+  it.effect(
+    "sends a trade while the network takes 650 ms to answer",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const trader = yield* world.open().visit();
+        const signed = yield* trader.signed(1_001n);
+        world.slowNetwork(650);
+
+        const sent = yield* trader.submit(signed);
+
+        assert.deepStrictEqual(sent, Pending.make({ hash: world.lastHash }));
+      }),
+    15_000,
+  );
+
+  it.effect("quotes while another visit closes the last trade", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const trader = yield* world.open().visit();
+      yield* trader.submit(yield* trader.signed(1_001n));
+      world.land(world.lastSent);
+      yield* TestClock.adjust("60 seconds");
+
+      const closing = world.halt("getTransaction", "before");
+      const first = yield* Effect.forkChild(trader.quote());
+      yield* closing.reached;
+      const second = yield* trader.quote();
+      yield* closing.resume;
+
+      assert.strictEqual(second._tag, "Quoted");
+      assert.strictEqual((yield* Fiber.join(first))._tag, "Quoted");
+    }),
+  );
+
   it.effect("signs once when stalled work is replaced", () =>
     Effect.gen(function* () {
       yield* world.startClock;

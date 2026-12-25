@@ -1,5 +1,5 @@
 import { Networks, type xdr } from "@stellar/stellar-sdk";
-import { Clock, Effect, Option, Ref, Schema } from "effect";
+import { Clock, Effect, Fiber, Option, Ref, Schema } from "effect";
 import {
   MemoryStorage,
   type SmartAccountConfig,
@@ -95,6 +95,17 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
       return yield* new TradeRejected({ reason: "authorization" });
     }
 
+    const checkingExpiry = yield* Effect.forkChild(requireUnexpired(intent));
+
+    const recording = yield* Effect.forkChild(
+      ledger.record(
+        release.sponsor,
+        intent.market,
+        intent.action,
+        tradeArgs(owner.account, intent),
+      ),
+    );
+
     const { live } = yield* Effect.all(
       {
         release: verifyRelease(release),
@@ -115,14 +126,9 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
       return yield* new TradeRejected({ reason: "quote" });
     }
 
-    yield* requireUnexpired(intent);
+    yield* Fiber.join(checkingExpiry);
 
-    const recorded = yield* ledger.record(
-      release.sponsor,
-      intent.market,
-      intent.action,
-      tradeArgs(owner.account, intent),
-    );
+    const recorded = yield* Fiber.join(recording);
 
     if (Option.isNone(recorded)) {
       return yield* new TradeRejected({ reason: "refused" });
