@@ -143,7 +143,7 @@ export const offerTrade = Effect.fn("offerTrade")(function* (
   release: Pick<AccountRelease, "sponsor">,
   order: TradeOrder,
 ) {
-  const quoting = yield* Effect.forkChild(quoteTrade(release, order));
+  const quoting = yield* Effect.forkScoped(quoteTrade(release, order));
   const cutoff = yield* verifyMarket(release, order.market);
   const { intent, fee } = yield* Fiber.join(quoting);
 
@@ -157,7 +157,7 @@ export const offerTrade = Effect.fn("offerTrade")(function* (
   const expiresAt = deadline < cutoff ? deadline : cutoff;
 
   return { intent: { ...intent, expiresAt }, fee, cutoff };
-});
+}, Effect.scoped);
 
 export function tradeArgs(owner: string, intent: TradeIntent) {
   return [

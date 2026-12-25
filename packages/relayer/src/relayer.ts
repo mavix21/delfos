@@ -158,15 +158,28 @@ export class Relayer extends Context.Service<Relayer>()(
         );
       });
 
-      const recoverPayer = Effect.fn("recoverPayer")(function* (payer: string) {
+      const checkEnvelopes = Effect.fn("checkEnvelopes")(function* <E, R>(
+        payer: string,
+        check: (
+          outstanding: OutstandingEnvelope,
+        ) => Effect.Effect<SubmissionStatus, E, R>,
+      ) {
         return yield* Effect.forEach(
           yield* journal.outstanding(payer),
           (outstanding) =>
-            recoverEnvelope(outstanding).pipe(
+            check(outstanding).pipe(
               Effect.map((status) => ({ outstanding, status })),
             ),
         );
       });
+
+      const recoverPayer = (payer: string) =>
+        checkEnvelopes(payer, recoverEnvelope);
+
+      const observePayer = (payer: string) =>
+        checkEnvelopes(payer, (outstanding) =>
+          Effect.flatMap(unseal(outstanding), submission.reconcile),
+        );
 
       const advance = Effect.fn("advance")(function* <E>(
         claim: Claim,
@@ -347,7 +360,7 @@ export class Relayer extends Context.Service<Relayer>()(
         const now = yield* Clock.currentTimeMillis;
 
         if (yield* journal.isOverdue(payer, BigInt(Math.floor(now / 1_000)))) {
-          const recovered = yield* withClaim(payer, Effect.succeed([]), () =>
+          const recovered = yield* withClaim(payer, observePayer(payer), () =>
             recoverPayer(payer),
           );
 

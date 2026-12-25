@@ -87,20 +87,15 @@ export const verifyCreation = Effect.fn("verifyCreation")(function* (
   const claim = yield* Schema.decodeEffect(CreationClaim)(submitted);
 
   const expected = deriveAccount(release, claim);
-  const checkingRelease = yield* Effect.forkChild(verifyRelease(release));
+  const checkingRelease = yield* Effect.forkScoped(verifyRelease(release));
+  const finding = yield* Effect.forkScoped(findCreation(claim));
 
-  const checkingRule = yield* Effect.forkChild(
+  const checkingRule = yield* Effect.forkScoped(
     verifyOwnerRule(release, expected),
   );
 
-  const ledger = yield* Ledger;
-  const { found: recent } = yield* ledger.rpcTransaction(claim.transactionHash);
-
-  const found = Option.isSome(recent)
-    ? recent
-    : yield* ledger.historyTransaction(claim.transactionHash);
-
   yield* Fiber.join(checkingRelease);
+  const found = yield* Fiber.join(finding);
 
   if (Option.isNone(found)) {
     return yield* new CreationNotFound({
@@ -117,6 +112,17 @@ export const verifyCreation = Effect.fn("verifyCreation")(function* (
     accountWasmHash: release.accountWasmHash,
     constructorArgsHash: expected.constructorArgsHash,
   });
+}, Effect.scoped);
+
+const findCreation = Effect.fn("findCreation")(function* ({
+  transactionHash,
+}: CreationClaim) {
+  const ledger = yield* Ledger;
+  const { found } = yield* ledger.rpcTransaction(transactionHash);
+
+  return Option.isSome(found)
+    ? found
+    : yield* ledger.historyTransaction(transactionHash);
 });
 
 const verifyTransaction = Effect.fn("verifyTransaction")(function* (
@@ -215,7 +221,7 @@ export const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
       }),
     );
 
-  const readingRule = yield* Effect.forkChild(
+  const readingRule = yield* Effect.forkScoped(
     Effect.all(
       [
         view("get_context_rule", [xdr.ScVal.scvU32(0)], OriginalRule),
@@ -236,7 +242,7 @@ export const verifyOwnerRule = Effect.fn("verifyOwnerRule")(function* (
   if (!signersEqual(rule.signers[0], expected.signer)) {
     return yield* new AccountRejected({ reason: "rule" });
   }
-});
+}, Effect.scoped);
 
 function argsHash(args: ReadonlyArray<xdr.ScVal>) {
   return hex(hash(xdr.ScVal.scvVec([...args]).toXdr()));

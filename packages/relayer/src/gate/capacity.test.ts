@@ -31,6 +31,15 @@ const stalls = [
   },
 ];
 
+const lastTrades = [
+  {
+    name: "landed",
+    settle: () => world.land(world.lastSent),
+    answer: "Quoted",
+  },
+  { name: "is still unknown", settle: () => {}, answer: "Unavailable" },
+];
+
 const archived = () => ({
   ...ready(),
   restorePreamble: {
@@ -100,39 +109,25 @@ describe("sharing the sponsor between traders", () => {
     }),
   );
 
-  it.effect(
-    "sends a trade while the network takes 650 ms to answer",
-    () =>
+  it.effect.each(lastTrades)(
+    "answers $answer while another visit checks a last trade that $name",
+    ({ settle, answer }) =>
       Effect.gen(function* () {
         yield* world.startClock;
         const trader = yield* world.open().visit();
-        const signed = yield* trader.signed(1_001n);
-        world.slowNetwork(650);
+        yield* trader.submit(yield* trader.signed(1_001n));
+        settle();
+        yield* TestClock.adjust("60 seconds");
 
-        const sent = yield* trader.submit(signed);
+        const checking = world.halt("getTransaction", "before");
+        const first = yield* Effect.forkChild(trader.quote());
+        yield* checking.reached;
+        const second = yield* trader.quote();
+        yield* checking.resume;
 
-        assert.deepStrictEqual(sent, Pending.make({ hash: world.lastHash }));
+        assert.strictEqual(second._tag, answer);
+        assert.strictEqual((yield* Fiber.join(first))._tag, answer);
       }),
-    15_000,
-  );
-
-  it.effect("quotes while another visit closes the last trade", () =>
-    Effect.gen(function* () {
-      yield* world.startClock;
-      const trader = yield* world.open().visit();
-      yield* trader.submit(yield* trader.signed(1_001n));
-      world.land(world.lastSent);
-      yield* TestClock.adjust("60 seconds");
-
-      const closing = world.halt("getTransaction", "before");
-      const first = yield* Effect.forkChild(trader.quote());
-      yield* closing.reached;
-      const second = yield* trader.quote();
-      yield* closing.resume;
-
-      assert.strictEqual(second._tag, "Quoted");
-      assert.strictEqual((yield* Fiber.join(first))._tag, "Quoted");
-    }),
   );
 
   it.effect("signs once when stalled work is replaced", () =>

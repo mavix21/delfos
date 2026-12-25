@@ -262,11 +262,12 @@ export function TradePanel({
                 ? m.nothing_held()
                 : null;
 
-  const idle = lastRound
-    ? lastRoundLabel(lastRound)
-    : market && !closed
-      ? m.price_hint()
-      : m.round_hint();
+  const hint =
+    note || offer || lastRound || !isRoundLoaded
+      ? null
+      : market && !closed
+        ? m.price_hint()
+        : m.round_hint();
 
   const action = showsReceipt ? (
     <Button
@@ -335,13 +336,12 @@ export function TradePanel({
             <div
               className={`flex min-h-9 grow gap-3 ${offer ? "justify-between" : "items-center justify-center text-center"}`}
             >
-              <p
-                role="status"
-                data-testid="note"
-                className={note ? "" : "text-secondary"}
-              >
-                {note ?? (offer ? null : idle)}
-              </p>
+              <div className={note ? "" : "text-secondary"}>
+                <p role="status" data-testid="note">
+                  {note ?? (!offer && lastRound && lastRoundLabel(lastRound))}
+                </p>
+                {hint && <p>{hint}</p>}
+              </div>
               {offer && !isExpired && !work && !closed && (
                 <span role="timer" className="shrink-0 text-secondary">
                   {m.price_good({ time: String(secondsLeft) })}

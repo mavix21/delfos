@@ -95,9 +95,9 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
       return yield* new TradeRejected({ reason: "authorization" });
     }
 
-    const checkingExpiry = yield* Effect.forkChild(requireUnexpired(intent));
+    const checkingExpiry = yield* Effect.forkScoped(requireUnexpired(intent));
 
-    const recording = yield* Effect.forkChild(
+    const recording = yield* Effect.forkScoped(
       ledger.record(
         release.sponsor,
         intent.market,
@@ -176,7 +176,7 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
     });
 
     return { intent, fee, cutoff, confirm };
-  });
+  }, Effect.scoped);
 
   return { account: owner.account, prepare };
 });

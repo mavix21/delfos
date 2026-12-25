@@ -357,11 +357,11 @@ const verifyTrade = Effect.fn("verifyTrade")(function* (
 ) {
   const ledger = yield* Ledger;
 
-  const checkingMarket = yield* Effect.forkChild(
+  const checkingMarket = yield* Effect.forkScoped(
     verifyMarket(release, intent.market),
   );
 
-  const recording = yield* Effect.forkChild(
+  const recording = yield* Effect.forkScoped(
     ledger.record(
       release.sponsor,
       intent.market,
@@ -387,7 +387,7 @@ const verifyTrade = Effect.fn("verifyTrade")(function* (
   if (!isUnsignedOwnerTrade(recorded.value, account, intent)) {
     return yield* new SubmissionRejected({ reason: "authorization" });
   }
-});
+}, Effect.scoped);
 
 const verifyInventory = Effect.fn("verifyInventory")(function* ({
   treasury,

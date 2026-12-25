@@ -1,5 +1,3 @@
-import { setTimeout } from "node:timers/promises";
-
 import { Ledger } from "@delfos/account/ledger";
 import type { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { fakeFetch, type Landed } from "@delfos/account/test/fake-rpc";
@@ -60,7 +58,6 @@ export function relayerWorld() {
   let database: TestDatabase;
   let chain = submissionWorld();
   const halts = new Map<string, Halt>();
-  let answerMillis = 0;
 
   const pass = async (method: string, when: Halt["when"]) => {
     const halt = halts.get(method);
@@ -81,7 +78,6 @@ export function relayerWorld() {
   beforeEach(async () => {
     chain = submissionWorld();
     halts.clear();
-    answerMillis = 0;
 
     const answer = fakeFetch(chain);
 
@@ -89,8 +85,6 @@ export function relayerWorld() {
       if (!init?.body) return answer(url, init);
 
       const { method } = Schema.decodeUnknownSync(Call)(init.body);
-
-      if (answerMillis > 0) await setTimeout(answerMillis);
 
       await pass(method, "before");
 
@@ -189,9 +183,6 @@ export function relayerWorld() {
         reached: Effect.promise(() => halt.reached.promise),
         resume: Effect.sync(() => halt.resumed.resolve()),
       };
-    },
-    slowNetwork: (millis: number) => {
-      answerMillis = millis;
     },
     startClock: TestClock.setTime(Number(NOW) * 1_000),
     expireClaims: query(

@@ -217,7 +217,7 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
 
             if (yield* queue.isFull("trade")) return busy;
 
-            const offering = yield* Effect.forkChild(
+            const offering = yield* Effect.forkScoped(
               offerTrade(release, order).pipe(
                 Effect.provideService(Ledger, ledger),
               ),
@@ -239,6 +239,7 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               }),
             });
           },
+          Effect.scoped,
           Effect.catchTag("TradeRejected", () =>
             Effect.succeed(Refused.make({})),
           ),
