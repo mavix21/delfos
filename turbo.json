@@ -26,9 +26,11 @@
     },
     "@delfos/contracts#test": {
       "dependsOn": ["^build", "build"],
+      "passThroughEnv": ["CARGO_PROFILE_DEV_DEBUG"],
       "cache": false
     },
     "@delfos/contracts#typecheck": {
+      "passThroughEnv": ["CARGO_PROFILE_DEV_DEBUG"],
       "cache": false
     }
   }
