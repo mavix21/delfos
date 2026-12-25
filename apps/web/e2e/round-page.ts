@@ -102,6 +102,11 @@ export const holding = (...accounts: Array<string>) => ({
   ],
 });
 
+interface ListedRound {
+  readonly market: string | null;
+  readonly end: bigint;
+}
+
 export const at = (seconds: number) => new Date((Number(NOW) + seconds) * 1000);
 
 export async function openRound(page: Page, guest = false) {
@@ -117,10 +122,11 @@ export async function openRound(page: Page, guest = false) {
 
   const credentialId = crypto.getRandomValues(new Uint8Array(32));
 
-  const { evidence, isAuthorized, land, round, rpc } = browserTrader({
-    credentialId,
-    publicKey,
-  });
+  const { evidence, finish, isAuthorized, land, payWinner, round, rpc } =
+    browserTrader({
+      credentialId,
+      publicKey,
+    });
 
   if (!guest)
     await page.context().setStorageState(remembering(evidence.account));
@@ -155,6 +161,7 @@ export async function openRound(page: Page, guest = false) {
       userHandle: "AQID",
     },
   });
+  let listed: ListedRound = round;
   const submitted = new Map<string, TradeIntent>();
 
   const landing = (signed: SignedTerms) => Pending.make({ hash: land(signed) });
@@ -216,7 +223,7 @@ export async function openRound(page: Page, guest = false) {
     if (url.pathname.startsWith("/_serverFn/"))
       return route.fulfill({
         headers: { "x-tss-serialized": "true" },
-        json: toCrossJSON({ result: { round } }),
+        json: toCrossJSON({ result: { round: listed } }),
       });
 
     return route.fulfill({
@@ -247,7 +254,12 @@ export async function openRound(page: Page, guest = false) {
   return {
     attempts,
     answers,
+    finish,
     land,
+    listNext: (market: string | null) => {
+      listed = { ...round, market, end: round.end + 300n };
+    },
+    payWinner,
     device,
     authenticatorId,
     owner,

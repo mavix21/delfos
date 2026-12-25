@@ -155,5 +155,19 @@
   "cash_added": "Added to your Cash",
   "if_wins_too": "If {outcome} wins, you still get",
   "transaction": "Transaction",
-  "view_transaction": "View"
+  "view_transaction": "View",
+  "result": "Result",
+  "canceled": "Canceled",
+  "checking_result": "Checking the result…",
+  "you_won": "You won",
+  "not_won": "You didn’t win this time",
+  "money_back": "Round canceled. You get this back.",
+  "your_money": "Your money",
+  "last_round_checking": "Your last round: checking the result…",
+  "last_round_won": "Your last round: you won {amount}",
+  "last_round_winning": "Your last round: you won {amount}. It’s on the way.",
+  "last_round_lost": "Your last round: you didn’t win",
+  "last_round_returned": "Your last round was canceled. You got {amount} back.",
+  "last_round_returning": "Your last round was canceled. {amount} is on the way back.",
+  "checking": "Checking…"
 }

@@ -13,6 +13,11 @@ const LEDGER_HEADER_BYTES = 324;
 const LEDGER_CLOSE_META_BYTES = 412;
 const TRANSACTION_META_BYTES = 8;
 
+const EventFilter = Schema.Struct({
+  topics: Schema.Tuple([Schema.Array(Schema.String)]),
+  contractIds: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
 const Call = Schema.fromJsonString(
   Schema.Struct({
     method: Schema.String,
@@ -22,6 +27,8 @@ const Call = Schema.fromJsonString(
         transaction: Schema.optionalKey(Schema.String),
         authMode: Schema.optionalKey(Schema.String),
         hash: Schema.optionalKey(Schema.String),
+        startLedger: Schema.optionalKey(Schema.Int),
+        filters: Schema.optionalKey(Schema.Array(EventFilter)),
       }),
     ),
   }),
@@ -33,6 +40,13 @@ export interface Invocation {
   readonly contract: string;
   readonly method: string;
   readonly args: ReadonlyArray<xdr.ScVal>;
+}
+
+export interface FakeEvent {
+  readonly contract: string;
+  readonly ledger: number;
+  readonly topics: ReadonlyArray<xdr.ScVal>;
+  readonly value: xdr.ScVal;
 }
 
 export interface FakeRpc {
@@ -56,6 +70,7 @@ export interface FakeRpc {
   readonly enforced: Array<string>;
   readonly landed: Map<string, Landed>;
   readonly history: Map<string, Landed>;
+  readonly events: Array<FakeEvent>;
 }
 
 export interface Simulated {
@@ -139,6 +154,8 @@ function answer(
         latestLedger: chain.sequence,
         latestLedgerCloseTime: String(chain.closeTime),
       };
+    case "getEvents":
+      return { events: matchingEvents(chain, params) };
     case "getLedgerEntries":
       return {
         latestLedger: chain.sequence,
@@ -165,6 +182,38 @@ function answer(
         params?.authMode === "record",
       );
   }
+}
+
+const LEDGERS_PER_SCAN = 10_000;
+
+function matchingEvents(chain: FakeRpc, params: (typeof Call.Type)["params"]) {
+  const start = params?.startLedger ?? 0;
+
+  return chain.events.flatMap(({ contract, ledger, topics, value }, index) => {
+    const topic = topics.map((segment) => segment.toXdr("base64"));
+
+    const isMatching =
+      ledger >= start &&
+      ledger < start + LEDGERS_PER_SCAN &&
+      params?.filters?.some(
+        (filter) =>
+          filter.topics[0].join() === topic.join() &&
+          (filter.contractIds?.includes(contract) ?? true),
+      );
+
+    return isMatching
+      ? [
+          {
+            id: String(index),
+            type: "contract",
+            ledger,
+            contractId: contract,
+            topic,
+            value: value.toXdr("base64"),
+          },
+        ]
+      : [];
+  });
 }
 
 function transaction(chain: FakeRpc, hash: string) {

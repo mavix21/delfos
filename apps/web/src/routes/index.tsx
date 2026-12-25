@@ -8,7 +8,9 @@ import panorama from "../assets/panorama.png";
 import { m } from "../paraglide/messages.js";
 import { getLocale, setLocale } from "../paraglide/runtime.js";
 import { findRound } from "../trading/round";
+import { resultLabels } from "../trading/round-result";
 import { TradePanel } from "../trading/trade-panel";
+import { useResult } from "../trading/use-result";
 
 export const Route = createFileRoute("/")({
   component: Market,
@@ -92,6 +94,8 @@ function Market() {
   const [confirmedClosed, setConfirmedClosed] = useState(false);
   const closed = market !== null && (confirmedClosed || now >= end);
 
+  const result = useResult(closed ? market : null);
+
   function refresh() {
     setAttempt((count) => count + 1);
   }
@@ -133,11 +137,9 @@ function Market() {
       ? response.error === "TradeRejected"
         ? m.market_error()
         : m.network_error()
-      : closed
-        ? m.closed_round()
-        : round
-          ? m.unlisted()
-          : m.finding();
+      : round
+        ? m.unlisted()
+        : m.finding();
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-page flex-col px-4 font-body text-body text-primary antialiased nav:px-8 nav:pb-10">
@@ -158,7 +160,7 @@ function Market() {
           <h1 className="max-w-3/5 font-display text-title text-balance uppercase mobile:text-display wide:text-hero">
             {m.btc_question()}
           </h1>
-          {market && round && !closed ? (
+          {market && round ? (
             <div className="flex w-fit flex-wrap gap-x-8 gap-y-3 rounded-md bg-hero-surface pr-2 mobile:gap-x-12">
               <div className="grid gap-1.5">
                 <span className="text-caption">{m.starting_price()}</span>
@@ -170,10 +172,21 @@ function Market() {
                 </span>
               </div>
               <div className="grid gap-1.5">
-                <span className="text-caption">{m.time_left()}</span>
-                <span className="text-subtitle tabular-nums">
-                  {countdown(end - now)}
+                <span className="grid text-caption *:col-start-1 *:row-start-1">
+                  <span className={closed ? "invisible" : ""}>
+                    {m.time_left()}
+                  </span>
+                  {closed && <span>{m.result()}</span>}
                 </span>
+                {closed ? (
+                  <span role="status" className="text-subtitle">
+                    {result ? resultLabels[result]() : m.checking()}
+                  </span>
+                ) : (
+                  <span className="text-subtitle tabular-nums">
+                    {countdown(end - now)}
+                  </span>
+                )}
               </div>
             </div>
           ) : (
@@ -211,6 +224,7 @@ function Market() {
               </Button>
             ) : null
           }
+          isRoundLoaded={round !== null}
           market={market}
           closed={closed}
           onClosed={() => setConfirmedClosed(true)}
