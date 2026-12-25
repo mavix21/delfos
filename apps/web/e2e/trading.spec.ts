@@ -239,6 +239,35 @@ test("an expired offer needs a new decision and cutoff ends trading", async ({
   expect(await attempts()).toEqual({ prompts: 0, assertions: 0 });
 });
 
+test("a visitor with nothing at stake waits for the next round without a form or a click", async ({
+  page,
+}) => {
+  const { listNext } = await openRound(page, true);
+  const buy = page.getByRole("button", { name: /^Buy Yes$/ });
+  const outcome = page.getByRole("radio", { name: "Yes", exact: true });
+  const opensIn = page.getByRole("timer");
+
+  const checkAgain = (isReached: () => Promise<boolean>) =>
+    expect
+      .poll(async () => {
+        await page.clock.runFor(15_000);
+
+        return isReached();
+      })
+      .toBe(true);
+
+  await expect(buy).toBeEnabled();
+  listNext(null);
+  await page.clock.setFixedTime(at(400));
+  await checkAgain(() => opensIn.isVisible());
+  await expect(buy).toHaveCount(0);
+  await expect(outcome).toHaveCount(0);
+
+  listNext(otherContract);
+  await checkAgain(() => buy.isEnabled());
+  await expect(outcome).toBeVisible();
+});
+
 test("a buyer sees the round end, the winnings arrive and the result after a reload", async ({
   page,
 }) => {

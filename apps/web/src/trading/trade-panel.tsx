@@ -4,8 +4,8 @@ import { Button } from "@delfos/ui/components/button";
 import { Fingerprint } from "lucide-react";
 import {
   lazy,
-  type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -23,7 +23,9 @@ import type { Settled } from "./settlement";
 import { Terms } from "./terms";
 import { Receipt, type ReceiptTrade } from "./receipt";
 import { lastRoundLabel, RoundResult } from "./round-result";
+import { RoundWait } from "./round-wait";
 import { useLastRound } from "./use-result";
+import type { NextRound } from "./use-round";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -40,7 +42,9 @@ type PanelProps = {
   now: bigint;
   closed: boolean;
   onClosed: () => void;
-  roundAction: ReactNode;
+  next: NextRound | undefined;
+  hasLeft: boolean;
+  onLeave: () => void;
 };
 
 type Priced = { account: TradeOrder["market"] | null; offer: Offer };
@@ -58,7 +62,9 @@ export function TradePanel({
   now,
   closed,
   onClosed,
-  roundAction,
+  next,
+  hasLeft,
+  onLeave,
 }: PanelProps) {
   const [pick, setPick] = useState<Pick>({
     market: null,
@@ -85,20 +91,36 @@ export function TradePanel({
 
   const isCredited = Boolean(lastRound?.isPaid);
 
-  const ended =
-    closed &&
-    lastRound?.market === market &&
-    !work &&
-    (!isReceiptOpen || trade?.settled)
-      ? lastRound
-      : undefined;
-
-  const showsReceipt = isReceiptOpen && !ended;
-
   const buy = pick.action === "buy";
   const balances = view?.market === market ? view.balances : undefined;
   const isReading = account === undefined || (account !== null && !balances);
   const held = balances?.[pick.outcome] ?? 0n;
+
+  const isHolding =
+    balances !== undefined && (balances.Yes > 0n || balances.No > 0n);
+
+  const ownRound =
+    market && lastRound?.market === market
+      ? lastRound
+      : market && isHolding
+        ? { market, result: null, payout: 0n, isPaid: false }
+        : undefined;
+
+  const ended =
+    closed && !hasLeft && !work && (!isReceiptOpen || trade?.settled)
+      ? ownRound
+      : undefined;
+
+  const showsReceipt = isReceiptOpen && !ended;
+  const waitsFor = ended || showsReceipt || work ? undefined : next;
+
+  const isDone =
+    closed &&
+    !hasLeft &&
+    waitsFor !== undefined &&
+    (account === null ||
+      (balances !== undefined && !isHolding && !view?.unsettled));
+
   const full = !buy && pick.input === null && held > 0n ? held : null;
   const belowCent = full !== null && full < CENT;
 
@@ -138,8 +160,22 @@ export function TradePanel({
     if (offer || problem) summary.current?.scrollIntoView({ block: "nearest" });
   }, [offer, problem]);
 
-  function change(next: Pick) {
-    setPick({ ...next, market: null });
+  const leave = useCallback(() => {
+    setPick((left) =>
+      left.action === "buy" ? left : { ...left, action: "buy", input: "2" },
+    );
+    setPriced(undefined);
+    setProblem(undefined);
+    setReceiptOpen(false);
+    onLeave();
+  }, [onLeave]);
+
+  useEffect(() => {
+    if (isDone) leave();
+  }, [isDone, leave]);
+
+  function change(chosen: Pick) {
+    setPick({ ...chosen, market: null });
     setPriced(undefined);
     setProblem(undefined);
   }
@@ -248,26 +284,19 @@ export function TradePanel({
     ? work === "pricing"
       ? m.checking_price()
       : m.waiting_device()
-    : closed
-      ? null
-      : invalid
-        ? m.invalid_amount()
-        : problem
-          ? failures[problem]()
-          : isExpired
-            ? m.price_expired()
-            : market && pick.market && pick.market !== market
-              ? m.new_round()
-              : !buy && !isReading && held === 0n
-                ? m.nothing_held()
-                : null;
+    : invalid
+      ? m.invalid_amount()
+      : problem
+        ? failures[problem]()
+        : isExpired
+          ? m.price_expired()
+          : market && pick.market && pick.market !== market
+            ? m.new_round()
+            : !buy && !isReading && held === 0n
+              ? m.nothing_held()
+              : null;
 
-  const hint =
-    note || offer || lastRound || !isRoundLoaded
-      ? null
-      : market && !closed
-        ? m.price_hint()
-        : m.round_hint();
+  const hint = note || offer || lastRound || !market ? null : m.price_hint();
 
   const action = showsReceipt ? (
     <Button
@@ -278,8 +307,10 @@ export function TradePanel({
     >
       {m.done()}
     </Button>
-  ) : roundAction && !work ? (
-    roundAction
+  ) : ended ? (
+    <Button key="next" className="min-h-14 grow" onClick={leave}>
+      {m.next_round()}
+    </Button>
   ) : offer && !isExpired ? (
     <Button
       key="confirm"
@@ -295,9 +326,7 @@ export function TradePanel({
     <Button
       key="price"
       className="min-h-14 grow disabled:opacity-50"
-      disabled={
-        !market || closed || amount === null || isReading || work !== undefined
-      }
+      disabled={!market || amount === null || isReading || work !== undefined}
       pendingAnnouncement={m.checking_price()}
       onClick={review}
     >
@@ -318,36 +347,51 @@ export function TradePanel({
           inert={showsReceipt || ended !== undefined}
           className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
         >
-          <PickForm
-            pick={pick}
-            shown={shown}
-            belowCent={belowCent}
-            invalid={invalid}
-            disabled={work !== undefined}
-            hasHolding={held > 0n}
-            onChange={change}
-          />
-          <div
-            ref={summary}
-            data-testid="summary"
-            className="flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
-          >
-            {offer && <Terms offer={offer} held={held} isExpired={isExpired} />}
+          <div className="grid grid-cols-1">
             <div
-              className={`flex min-h-9 grow gap-3 ${offer ? "justify-between" : "items-center justify-center text-center"}`}
+              inert={waitsFor !== undefined}
+              className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
             >
-              <div className={note ? "" : "text-secondary"}>
-                <p role="status" data-testid="note">
-                  {note ?? (!offer && lastRound && lastRoundLabel(lastRound))}
-                </p>
-                {hint && <p>{hint}</p>}
+              <PickForm
+                pick={pick}
+                shown={shown}
+                belowCent={belowCent}
+                invalid={invalid}
+                disabled={work !== undefined}
+                hasHolding={held > 0n}
+                onChange={change}
+              />
+              <div
+                ref={summary}
+                data-testid="summary"
+                className="flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
+              >
+                {offer && (
+                  <Terms offer={offer} held={held} isExpired={isExpired} />
+                )}
+                <div
+                  className={`flex min-h-9 grow gap-3 ${offer ? "justify-between" : "items-center justify-center text-center"}`}
+                >
+                  <div className={note ? "" : "text-secondary"}>
+                    {!waitsFor && (
+                      <p role="status" data-testid="note">
+                        {note ??
+                          (!offer && lastRound && lastRoundLabel(lastRound))}
+                      </p>
+                    )}
+                    {hint && <p>{hint}</p>}
+                  </div>
+                  {offer && !isExpired && !work && (
+                    <span role="timer" className="shrink-0 text-secondary">
+                      {m.price_good({ time: String(secondsLeft) })}
+                    </span>
+                  )}
+                </div>
               </div>
-              {offer && !isExpired && !work && !closed && (
-                <span role="timer" className="shrink-0 text-secondary">
-                  {m.price_good({ time: String(secondsLeft) })}
-                </span>
-              )}
             </div>
+            {waitsFor && (
+              <RoundWait next={waitsFor} now={now} lastRound={lastRound} />
+            )}
           </div>
           <section className="grid min-h-39 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
             <Suspense fallback={null}>
@@ -368,7 +412,10 @@ export function TradePanel({
         )}
         {ended && <RoundResult round={ended} />}
       </div>
-      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
+      <div
+        inert={waitsFor !== undefined}
+        className="flex gap-3 inert:invisible max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet"
+      >
         {action}
       </div>
     </div>
