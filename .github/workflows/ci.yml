@@ -43,7 +43,7 @@ jobs:
         with:
           workspaces: contracts
           cache-bin: "false"
-          key: ${{ hashFiles('contracts/rust-toolchain.toml') }}
+          shared-key: contracts-${{ hashFiles('contracts/Cargo.toml') }}
       - name: Install Stellar CLI 30.0.1
         env:
           STELLAR_CLI_ARCHIVE: stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
