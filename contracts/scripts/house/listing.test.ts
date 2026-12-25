@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ReleaseDirectory } from "../release-files.ts";
@@ -26,6 +26,7 @@ import {
   BTC_SEED,
   FEE_CAP_STROOPS,
   HouseAccount,
+  OPENING_WINDOW,
   roundOf,
   type ListingRequest,
   type Release,
@@ -85,20 +86,20 @@ const house = (root: string, ledger: Ledger) =>
     Attempts.directory(join(root, REQUEST.journal)),
   );
 
+const advanceToNextPoll = TestClock.testClockWith((clock) =>
+  Effect.suspend(() => {
+    const [next] = clock.stateUnsafe().sleeps;
+
+    return next ? clock.setTime(next[0]) : Effect.yieldNow;
+  }),
+);
+
 const run = (root: string, ledger: Ledger, request: ListingRequest = REQUEST) =>
-  Effect.gen(function* () {
-    const fiber = yield* listRound(request).pipe(
-      Effect.provide(house(root, ledger)),
-      Effect.provideService(ReleaseDirectory, root),
-      Effect.forkChild,
-    );
-
-    const ticking = Effect.forever(
-      TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow)),
-    );
-
-    return yield* Effect.raceFirst(Fiber.join(fiber), ticking);
-  });
+  listRound(request).pipe(
+    Effect.provide(house(root, ledger)),
+    Effect.provideService(ReleaseDirectory, root),
+    Effect.raceFirst(Effect.forever(advanceToNextPoll)),
+  );
 
 const journal = (root: string, ledger: Ledger) =>
   Effect.gen(function* () {
@@ -162,9 +163,10 @@ describe("house listing", () => {
       outcome: "EnvelopeRejected",
     },
     {
-      name: "a divergent opening",
+      name: "a divergent opening just before the window closes",
       ledger: (ledger) => ({
         ...ledger,
+        now: START + OPENING_WINDOW - 1,
         fixings: new Map([
           [START, { ...AGREEING, redstone: "Divergent", visibleFrom: START }],
         ]),
