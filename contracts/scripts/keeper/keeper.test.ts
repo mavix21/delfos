@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Clock, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -69,24 +69,24 @@ const HEALTHY: ReleaseHealth = {
   renew: [],
 };
 
-const memory = () => {
-  const attempts = new Map<number, Attempt>();
-
-  return Layer.succeed(
+const memory = (attempts = new Map<number, Attempt>(), writeSeconds = 0) =>
+  Layer.succeed(
     Attempts,
     Attempts.of({
       read: (start) => Effect.sync(() => attempts.get(start) ?? null),
       record: (attempt) =>
-        Effect.sync(() => void attempts.set(attempt.start, attempt)),
+        Effect.sync(() => void attempts.set(attempt.start, attempt)).pipe(
+          Effect.delay(`${writeSeconds} seconds`),
+        ),
       forget: (start) => Effect.sync(() => void attempts.delete(start)),
     }),
   );
-};
 
 const keep = Effect.fn("keep")(function* (
   ledger: Ledger,
   seconds: number,
-  health = HEALTHY,
+  inspect: Effect.Effect<ReleaseHealth> = Effect.succeed(HEALTHY),
+  journal: Layer.Layer<Attempts> = memory(),
 ) {
   const reports: Array<Report> = [];
 
@@ -98,11 +98,8 @@ const keep = Effect.fn("keep")(function* (
       Layer.mergeAll(
         fakeHouseChain(RELEASE, ledger),
         fakeTestnetRpc(RELEASE, ledger),
-        memory(),
-        Layer.succeed(
-          ReleaseWatch,
-          ReleaseWatch.of({ inspect: Effect.succeed(health) }),
-        ),
+        journal,
+        Layer.succeed(ReleaseWatch, ReleaseWatch.of({ inspect })),
         Layer.succeed(
           Reports,
           Reports.of({
@@ -327,19 +324,34 @@ describe("round keeper", () => {
       }),
   );
 
-  it.effect(
-    "stops new listings while a feed is incompatible and keeps capturing",
-    () =>
+  it.effect.each([
+    { phase: "waiting for the opening", publicationDelay: 30, signed: false },
+    {
+      phase: "recording the signed listing",
+      publicationDelay: 0,
+      signed: true,
+    },
+  ])(
+    "keeps capturing but stops listing when a feed fails while $phase",
+    ({ publicationDelay, signed }) =>
       Effect.gen(function* () {
-        const ledger = testnet(START - 5);
+        const ledger = testnet(START - 285);
+        const attempts = new Map<number, Attempt>();
         const problem = "The live redstone feed does not match";
 
-        const reports = yield* keep(ledger, 120, {
-          ...HEALTHY,
-          feed_problem: problem,
-        });
+        ledger.publicationDelay = publicationDelay;
 
-        assert.strictEqual(ledger.registry.size, 0);
+        const reports = yield* keep(
+          ledger,
+          400,
+          Effect.map(Clock.currentTimeMillis, (elapsed) =>
+            elapsed < 300_000 ? HEALTHY : { ...HEALTHY, feed_problem: problem },
+          ),
+          memory(attempts, 20),
+        );
+
+        assert.strictEqual(attempts.has(START), signed);
+        assert.isFalse(ledger.registry.has(START));
         assert.isTrue(ledger.fixings.has(START));
         assert.deepInclude(
           reports,
