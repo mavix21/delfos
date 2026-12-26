@@ -76,7 +76,9 @@ bun run keep:rounds --release deployments/testnet-btc.json --journal listings.lo
 
 Both aliases are Stellar CLI keys. The house must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `Listing` says `unfunded` while the house is short, and the keeper tries again until the round can no longer open. The payer covers the fees of captures, resolutions and payouts and needs only test XLM. The keeper prints one JSON line per event: `Captured` with what each check said, `CaptureMissed`, `Listing`, `ListingPaused`, `Resolved`, `WinnerPaid`, `PayoutRefused`, `PoolReturned`, `Retrying`, and `Watched` with feed problems, upgraded feeds and storage to renew with `bun run release:testnet --mode renew`.
 
-For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root.
+`bun run rehearse` runs a customer's whole path against testnet, through the same Worker routes the app calls: one passkey, one credit, the return to a remembered and to a clean browser, both pauses, customers arriving together, shared storage renewal, and ten trades with a cancelled, a replayed and a refused one. It needs local Postgres and the internet, and nothing from `apps/web/.dev.vars`: it makes its own sponsor, treasury and database, and drops that database at the end. Trades need an open round, so keep the round keeper running. It prints one JSON line per check with its receipts and charges, says `open` for a check it could not make, and stops at the first failure.
+
+For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root. Once it is served, `bun run rehearse --host <signing hostname>` checks its headers, association files, alternate ports and DNS for anything that would share its passkeys.
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
 
@@ -85,6 +87,7 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | `bun run setup`        | Prepare this machine; safe to run again                                   |
 | `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`                                |
 | `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding; restock test money |
+| `bun run rehearse`     | Rehearse accounts, credits and trades on testnet with throwaway keys      |
 | `bun run dev`          | Start the local Workers preview                                           |
 | `bun run build`        | Build the UI package, Worker and contract Wasm                            |
 | `bun run test`         | Build, then run the package, contract and script tests                    |
