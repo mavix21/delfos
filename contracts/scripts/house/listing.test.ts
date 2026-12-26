@@ -62,8 +62,8 @@ const REQUEST: ListingRequest = {
   start: START,
 };
 
-const funded = (): Ledger => ({
-  ...ledgerFor(RELEASE),
+const funded = (release = RELEASE): Ledger => ({
+  ...ledgerFor(release),
   now: START + 5,
   fixings: new Map([[START, { ...AGREEING, visibleFrom: START }]]),
   balance: BTC_SEED,
@@ -80,9 +80,9 @@ const workspace = Effect.acquireRelease(
   (root) => Effect.promise(() => rm(root, { recursive: true, force: true })),
 );
 
-const house = (root: string, ledger: Ledger) =>
+const house = (root: string, ledger: Ledger, release = RELEASE) =>
   Layer.mergeAll(
-    fakeHouseChain(RELEASE, ledger),
+    fakeHouseChain(release, ledger),
     Attempts.directory(join(root, REQUEST.journal)),
   );
 
@@ -94,16 +94,21 @@ const advanceToNextPoll = TestClock.testClockWith((clock) =>
   }),
 );
 
-const run = (root: string, ledger: Ledger, request: ListingRequest = REQUEST) =>
+const run = (
+  root: string,
+  ledger: Ledger,
+  request: ListingRequest = REQUEST,
+  release = RELEASE,
+) =>
   listRound(request).pipe(
-    Effect.provide(house(root, ledger)),
+    Effect.provide(house(root, ledger, release)),
     Effect.provideService(ReleaseDirectory, root),
     Effect.raceFirst(Effect.forever(advanceToNextPoll)),
   );
 
 const journal = (root: string, ledger: Ledger) =>
   Effect.gen(function* () {
-    return yield* (yield* Attempts).read(START);
+    return yield* (yield* Attempts).read(START, RELEASE.factory);
   }).pipe(Effect.provide(house(root, ledger)));
 
 describe("house listing", () => {
@@ -236,6 +241,40 @@ describe("house listing", () => {
           ListingOutcome.Listed({ market: ROUND.market, transaction }),
         );
         assert.strictEqual(ledger.balance, 0n);
+      }),
+  );
+
+  it.effect(
+    "keeps simultaneous listings at different factories independent in one journal",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* workspace;
+        const original = funded();
+        const first = yield* run(root, original);
+
+        const replacement = {
+          ...RELEASE,
+          factory: ContractId.make(
+            "CAFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQWCYLBMFQX4KO",
+          ),
+          resolver: ContractId.make(
+            "CAGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAZTCD",
+          ),
+        };
+
+        const other = funded(replacement);
+        const request = { ...REQUEST, release: "other.json" };
+
+        yield* Effect.promise(() =>
+          writeFile(join(root, request.release), JSON.stringify(replacement)),
+        );
+
+        const second = yield* run(root, other, request, replacement);
+
+        assert(ListingOutcome.$is("Listed")(first));
+        assert(ListingOutcome.$is("Listed")(second));
+        assert.notStrictEqual(second.transaction, first.transaction);
+        assert.deepStrictEqual(yield* run(root, original), first);
       }),
   );
 
