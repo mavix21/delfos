@@ -218,6 +218,7 @@
   "match_timeout": "No decision by the deadline.",
   "match_window": "Time to challenge",
   "match_minutes": "{minutes} minutes",
+  "match_closed": "Trading closed.",
   "match_review": "Under review",
   "match_unavailable": "Couldn’t verify this match.",
   "back_markets": "Back to markets",

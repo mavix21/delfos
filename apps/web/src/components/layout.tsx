@@ -4,20 +4,22 @@ export function PageSection({
   title,
   toolbar,
   children,
+  heading: Heading = "h1",
   narrow = false,
 }: {
   title: string;
   toolbar?: ReactNode;
   children: ReactNode;
+  heading?: "h1" | "h2";
   narrow?: boolean;
 }) {
   return (
     <section className="px-4 py-6 mobile:px-8 mobile:py-8">
       <div className="mx-auto grid max-w-page grid-cols-1 gap-4 mobile:gap-6">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-3 mobile:gap-x-3">
-          <h1 className="mr-auto text-subtitle compact:text-headline mobile:text-title">
+          <Heading className="mr-auto text-subtitle compact:text-headline mobile:text-title">
             {title}
-          </h1>
+          </Heading>
           {toolbar}
         </div>
         {narrow ? <div className="max-w-dialog">{children}</div> : children}

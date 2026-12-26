@@ -35,10 +35,12 @@ export function useNavigation() {
     values: Partial<ReturnType<typeof preferences>>,
     replace = true,
   ) {
+    const hash = location.hash.slice(1);
     void navigate({
       to: pathname === "/preview" ? "/preview" : "/",
       search: (previous) => ({ ...previous, ...values }),
-      replace,
+      hash,
+      replace: replace || Boolean(hash),
       resetScroll: false,
     });
   }
