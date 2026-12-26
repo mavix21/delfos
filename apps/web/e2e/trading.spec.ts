@@ -8,7 +8,13 @@ import {
   SponsorshipAnswer,
 } from "@delfos/relayer/answer";
 import { Option, Schema } from "effect";
-import { otherContract, release } from "@delfos/account/test/trades";
+import plan from "../../../contracts/event-plan.json" with { type: "json" };
+import {
+  NOW,
+  market,
+  otherContract,
+  release,
+} from "@delfos/account/test/trades";
 import type { SignedTerms } from "@delfos/account/trade";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -176,11 +182,7 @@ for (const { name, answer, next } of setbacks) {
   });
 }
 
-test("a guest sees a price and keeps the pick through account creation", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  const { attempts } = await openRound(page, true);
+async function verifyGuest(page: Page) {
   const registrationId = crypto.randomUUID();
   await page.route(origin + "/api/sponsorship/registration", (route) => {
     const request = Schema.decodeUnknownSync(RegistrationRequest)(
@@ -200,6 +202,114 @@ test("a guest sees a price and keeps the pick through account creation", async (
           }),
     });
   });
+}
+
+async function openMatch(page: Page) {
+  const coverage = { firstLedger: 1, throughLedger: 2 };
+  const kickoff = String(NOW + 3600n);
+  const fixture = { id: 321, home: "Everton", away: "Sunderland", kickoff };
+
+  const row = {
+    market: otherContract,
+    fixture,
+    start: String(NOW),
+    cutoff: kickoff,
+    final: null,
+  };
+
+  await page.route(origin + "/api/index/rounds", (route) =>
+    route.fulfill({
+      json: {
+        ...coverage,
+        rounds: [
+          {
+            ...row,
+            market,
+            fixture: null,
+            cutoff: String(NOW),
+            start: String(NOW - 300n),
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(origin + "/api/index/football", (route) =>
+    route.fulfill({ json: { ...coverage, matches: [row] } }),
+  );
+  await page.route(origin + "/api/index/receipt/" + otherContract, (route) =>
+    route.fulfill({
+      json: {
+        ...coverage,
+        ...row,
+        listedBy: "a".repeat(64),
+        claim: ["Awaiting"],
+        finished: null,
+        rules: {
+          fixture,
+          question: "pl_home_win_v1",
+          provider: release.sponsor,
+          arbiter: plan.deployer,
+          resolver: plan.resolver,
+          bond: "100000000",
+          window: "3600",
+          deadline: String(NOW + 90000n),
+          fee_bps: 100,
+        },
+      },
+    }),
+  );
+
+  await page.getByRole("tab", { name: "Markets" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("searchbox").fill("Everton");
+  const match = page.getByRole("button", { name: /Everton/ });
+  await match.waitFor();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(
+    0,
+  );
+  await match.click();
+  await page.getByRole("heading", { name: /Everton/ }).waitFor();
+}
+
+test("verification returns a guest to the selected match and clears the token", async ({
+  page,
+}) => {
+  await openRound(page, true);
+  await verifyGuest(page);
+  await openMatch(page);
+  await page.getByRole("button", { name: "Try with test money" }).click();
+  await expect(
+    page.getByRole("button", { name: "Save a passkey" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Everton/ })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("switching from BTC hides the old position and Portfolio can reopen live", async ({
+  page,
+}) => {
+  await openRound(page);
+  const position = page.getByRole("term").filter({ hasText: "Your pick: Yes" });
+  await expect(position).toBeVisible();
+  await page.route(origin + "/api/sponsorship/unsettled*", (route) =>
+    route.abort(),
+  );
+  await openMatch(page);
+  await expect(position).toBeHidden();
+  await page.getByRole("tab", { name: "Portfolio" }).click();
+  await page.getByRole("button", { name: "Go to live round" }).click();
+  await expect(page.getByRole("tab", { name: "Live 5m" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("a guest sees a price and keeps the pick through account creation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const { attempts } = await openRound(page, true);
+  await verifyGuest(page);
   const amount = page.getByRole("textbox");
   const price = page.getByRole("button", { name: /^Buy (Yes|No)$/ });
   const no = page.getByRole("radio", { name: "No", exact: true });

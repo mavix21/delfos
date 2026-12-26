@@ -2,7 +2,13 @@ import { Effect, Schema } from "effect";
 
 import { STELLAR_CLI_VERSION, StellarCli } from "./stellar-cli.ts";
 
-const CONTRACTS = ["market", "resolver", "factory"];
+const CONTRACTS = [
+  "market",
+  "resolver",
+  "factory",
+  "event-resolver",
+  "event-factory",
+];
 
 export class StellarCliVersionError extends Schema.TaggedError<StellarCliVersionError>()(
   "StellarCliVersionError",

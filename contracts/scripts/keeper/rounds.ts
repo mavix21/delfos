@@ -122,7 +122,9 @@ const isOwed = Effect.fn("isOwed")(function* ({
   return payout(yield* chain.position(market, owner), result) > 0n;
 });
 
-const findClaims = Effect.fn("findClaims")(function* (round: ResolvedMarket) {
+export const findClaims = Effect.fn("findClaims")(function* (
+  round: ResolvedMarket,
+) {
   const owners = yield* positionOwners(round);
 
   return yield* Effect.filter(
@@ -132,7 +134,7 @@ const findClaims = Effect.fn("findClaims")(function* (round: ResolvedMarket) {
   );
 });
 
-const payWinner = Effect.fn("payWinner")(
+export const payWinner = Effect.fn("payWinner")(
   function* (payer: string, claim: Claim) {
     const { start, market, owner } = claim;
     let transaction: string | null = null;
@@ -161,7 +163,7 @@ const payWinner = Effect.fn("payWinner")(
     ),
 );
 
-const returnPool = Effect.fn("returnPool")(function* (
+export const returnPool = Effect.fn("returnPool")(function* (
   payer: string,
   { start, market }: ListedMarket,
 ) {

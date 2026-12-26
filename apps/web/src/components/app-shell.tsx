@@ -107,7 +107,7 @@ export function AppShell({
         <header className="px-4 mobile:px-8">
           <div className="mx-auto flex h-20 max-w-page items-center justify-between gap-1 nav:h-22 nav:gap-8 desktop:gap-24">
             <img
-              className="w-20 compact:w-32 dark:brightness-0 dark:invert nav:w-36"
+              className="w-20 min-w-0 compact:w-32 dark:brightness-0 dark:invert nav:w-36"
               src="/logo.svg"
               alt="Delfos"
               width="150"

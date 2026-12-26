@@ -187,6 +187,15 @@ export const marketAddress = (
   networkPassphrase: string,
   factory: string,
   start: bigint,
+) => derivedMarket(networkPassphrase, factory, roundSalt(start));
+
+export const fixtureMarket = (factory: string, id: number) =>
+  derivedMarket(TESTNET_PASSPHRASE, factory, sha256(scU32(id)));
+
+const derivedMarket = (
+  networkPassphrase: string,
+  factory: string,
+  salt: Uint8Array,
 ) =>
   encodeStrkey(
     CONTRACT_VERSION,
@@ -195,7 +204,7 @@ export const marketAddress = (
       sha256(new TextEncoder().encode(networkPassphrase)),
       u32(CONTRACT_ID_FROM_ADDRESS),
       scAddress(factory),
-      roundSalt(start),
+      salt,
     ),
   );
 

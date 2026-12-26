@@ -6,6 +6,8 @@ import { TabPanel } from "@delfos/ui/components/tabs";
 import { useNavigation } from "../components/navigation";
 import type { ReactNode } from "react";
 import { AppShell } from "../components/app-shell";
+import { MatchHero } from "../markets/football";
+import { indexes, useIndex } from "../markets/indexed";
 import { Markets } from "../markets/markets";
 import { Portfolio } from "../markets/portfolio";
 import { Probability, useChart } from "../markets/probability";
@@ -100,23 +102,43 @@ function Facts({
 function Market() {
   const { theme = "light" } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const { section, show } = useNavigation();
+  const { section, show, match, openTrade, browse } = useNavigation();
   const live = useRound();
   const { now, round, market, isClosed, next } = live;
-  const result = useResult(isClosed ? market : null);
+  const result = useResult(!match && isClosed ? market : null);
+  const details = useIndex(indexes.match, match ? "receipt/" + match : null);
+  const receipt = details.data?.market === match ? details.data : undefined;
+  const unavailable = match && (details.error || (details.data && !receipt));
 
   const { panel, choose, account, view, unread, through, isPending, outcome } =
-    useTrading(live);
+    useTrading(live, receipt);
 
   const chart = useChart(market, through);
-  const onLive = () => show("live");
+  const matchChart = useChart(receipt?.market ?? null, through);
+  const onLive = () => show(match ? "markets" : "live");
+
+  function back() {
+    if (choose("buy", "Yes")) browse();
+  }
+
+  function select(action: "buy" | "sell", outcome: "Yes" | "No", id?: string) {
+    if (choose(action, outcome)) openTrade(id, action === "sell");
+    else onLive();
+  }
 
   return (
     <AppShell
       section={
-        section === "markets" || section === "portfolio" ? section : "live"
+        section === "portfolio"
+          ? "portfolio"
+          : section === "markets" || match
+            ? "markets"
+            : "live"
       }
-      onSection={show}
+      onSection={(value) => {
+        if (match && value === "live") select("buy", "Yes");
+        else show(value);
+      }}
       theme={theme}
       changeTheme={(theme) =>
         void navigate({
@@ -127,75 +149,89 @@ function Market() {
       }
       balance={<Badge tone="warm">{m.test_money()}</Badge>}
     >
-      <TabPanel value="markets">
-        <Markets
-          live={live}
-          chart={chart}
-          onLive={onLive}
-          onBuy={(outcome) => {
-            if (choose("buy", outcome)) show("live", false);
-            else onLive();
-          }}
-        />
-      </TabPanel>
-      <TabPanel value="live" keepMounted>
+      {!match && (
+        <TabPanel value="markets">
+          <Markets
+            live={live}
+            chart={chart}
+            onLive={onLive}
+            onOpen={(id) => select("buy", "Yes", id)}
+            onBuy={(outcome) => select("buy", outcome)}
+          />
+        </TabPanel>
+      )}
+      <TabPanel value={match ? "markets" : "live"} keepMounted>
         <div className="px-4 mobile:px-8">
           <div
             id="round-panel"
             className="mx-auto flex max-w-page flex-col gap-4 nav:grid nav:grid-cols-12 nav:items-start nav:gap-8 nav:pb-10 wide:gap-10"
           >
-            <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 text-on-hero mobile:min-h-80 mobile:gap-8 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
-              <div className="flex h-11 items-center gap-2 text-caption">
-                <img src={bitcoin} width="28" height="28" alt="" />
-                <span className="mr-auto whitespace-nowrap">
-                  {m.five_minutes()}
-                </span>
-                {market && (
-                  <RoundDetails
-                    market={market}
-                    now={now}
-                    trigger={
-                      <Button
-                        tone="plain"
-                        size="text"
-                        className="text-caption underline"
-                      >
-                        {m.round_details()}
-                      </Button>
-                    }
+            {unavailable ? (
+              <div className="grid min-h-96 content-center justify-items-center gap-4 nav:col-span-12">
+                <p role="status">{m.match_unavailable()}</p>
+                <Button onClick={back}>{m.back_markets()}</Button>
+              </div>
+            ) : match ? (
+              <MatchHero
+                onBack={back}
+                receipt={receipt}
+                now={now}
+                snapshot={matchChart}
+              />
+            ) : (
+              <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 text-on-hero mobile:min-h-80 mobile:gap-8 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
+                <div className="flex h-11 items-center gap-2 text-caption">
+                  <img src={bitcoin} width="28" height="28" alt="" />
+                  <span className="mr-auto whitespace-nowrap">
+                    {m.five_minutes()}
+                  </span>
+                  {market && (
+                    <RoundDetails
+                      market={market}
+                      now={now}
+                      trigger={
+                        <Button
+                          tone="plain"
+                          size="text"
+                          className="text-caption underline"
+                        >
+                          {m.round_details()}
+                        </Button>
+                      }
+                    />
+                  )}
+                </div>
+                <div className="relative grid grid-cols-3">
+                  <img
+                    src={panorama}
+                    alt=""
+                    className="absolute inset-y-0 -right-4 h-full w-1/3 object-contain object-right mobile:-right-6"
+                    width="483"
+                    height="356"
                   />
-                )}
-              </div>
-              <div className="relative grid grid-cols-3">
-                <img
-                  src={panorama}
-                  alt=""
-                  className="absolute inset-y-0 -right-4 h-full w-1/3 object-contain object-right mobile:-right-6"
-                  width="483"
-                  height="356"
-                />
-                <h1 className="relative col-span-2 text-subtitle compact:text-headline text-balance mobile:text-display mobile:font-semibold desktop:text-hero">
-                  {m.btc_question()}
-                </h1>
-              </div>
-              <div className="grid gap-3">
-                {market || !next ? (
-                  <Probability snapshot={chart} now={now} />
-                ) : (
-                  <div className="h-24" />
-                )}
-                <dl className="flex min-h-12 gap-x-4 mobile:gap-x-12">
-                  <Facts
-                    round={round}
-                    now={now}
-                    isClosed={isClosed}
-                    next={next}
-                    result={outcome ?? result ?? chart.chart?.final?.result}
-                  />
-                </dl>
-              </div>
-            </section>
-            {panel}
+                  <h1 className="relative col-span-2 text-subtitle compact:text-headline text-balance mobile:text-display mobile:font-semibold desktop:text-hero">
+                    {m.btc_question()}
+                  </h1>
+                </div>
+                <div className="grid gap-3">
+                  {market || !next ? (
+                    <Probability snapshot={chart} now={now} />
+                  ) : (
+                    <div className="h-24" />
+                  )}
+                  <dl className="flex min-h-12 gap-x-4 mobile:gap-x-12">
+                    <Facts
+                      round={round}
+                      now={now}
+                      isClosed={isClosed}
+                      next={next}
+                      result={outcome ?? result ?? chart.chart?.final?.result}
+                    />
+                  </dl>
+                </div>
+              </section>
+            )}
+            {!unavailable && panel}
           </div>
         </div>
       </TabPanel>
@@ -206,17 +242,15 @@ function Market() {
           now={now}
           through={through}
           onLive={() => {
-            onLive();
+            if (match && !isPending && !view?.unsettled) select("buy", "Yes");
+            else onLive();
 
             if (account === null)
               requestAnimationFrame(() =>
                 document.getElementById("account")?.focus(),
               );
           }}
-          onSell={(outcome) => {
-            if (choose("sell", outcome)) show("live", true);
-            else onLive();
-          }}
+          onSell={(outcome, id) => select("sell", outcome, id)}
           isPending={isPending}
           unread={unread ? failures[unread]() : undefined}
         />

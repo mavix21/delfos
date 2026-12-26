@@ -27,7 +27,7 @@ export class EventMarketsUnsupported extends Schema.TaggedError<EventMarketsUnsu
   {},
 ) {
   override get message() {
-    return "Event markets wait for the event Resolver; only BTC rounds are listed";
+    return "Use bun run football list for event markets";
   }
 }
 

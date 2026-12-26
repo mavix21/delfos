@@ -57,7 +57,7 @@ export const decodeEnvelope = (json: string) =>
     ),
   );
 
-const call = (
+export const call = (
   contract: string,
   name: string,
   args: ReadonlyArray<Schema.Json>,

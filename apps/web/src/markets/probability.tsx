@@ -120,7 +120,7 @@ export function Probability({
         />
       </svg>
       <span className="text-right text-small text-print-silver">
-        {hours(chart.start, chart.cutoff)}
+        {!chart.fixture && hours(chart.start, chart.cutoff)}
       </span>
     </figure>
   );

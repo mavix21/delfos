@@ -14,6 +14,8 @@ import {
   useState,
 } from "react";
 
+import type { MatchReceipt } from "@delfos/indexer/responses";
+import { MatchResult } from "../markets/football";
 import { useNavigation } from "../components/navigation";
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
@@ -51,20 +53,24 @@ function enteredDollars(value: string) {
   return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
-export function useTrading({
-  round,
-  market,
-  now,
-  isClosed: closed,
-  close: onClosed,
-  next,
-  hasLeft,
-  leave: onLeave,
-}: ReturnType<typeof useRound>) {
-  const isRoundLoaded = round !== null;
-  const end = round?.end ?? 0n;
+export function useTrading(
+  live: ReturnType<typeof useRound>,
+  receipt?: typeof MatchReceipt.Type,
+) {
+  const { sell, setSell, match, show, openTrade } = useNavigation();
+  const [closedMatch, setClosedMatch] = useState<string>();
+  const { now, leave: onLeave } = live;
+  const market = match ? (receipt?.market ?? null) : live.market;
+  const end = match ? (receipt?.cutoff ?? 0n) : (live.round?.end ?? 0n);
+  const isRoundLoaded = match ? Boolean(receipt) : live.round !== null;
 
-  const { sell, setSell } = useNavigation();
+  const closed = match
+    ? Boolean(receipt && (now >= end || receipt.final || closedMatch === match))
+    : live.isClosed;
+
+  const onClosed = match ? () => setClosedMatch(match) : live.close;
+  const next = match ? undefined : live.next;
+  const hasLeft = live.hasLeft;
   const previousSell = useRef(sell);
 
   const [pick, setPick] = useState<Pick>({
@@ -86,7 +92,7 @@ export function useTrading({
   const summary = useRef<HTMLDivElement>(null);
 
   const lastRound = useLastRound(
-    isRoundLoaded ? account : null,
+    !match && isRoundLoaded ? account : null,
     closed ? null : market,
     settled,
   );
@@ -109,15 +115,18 @@ export function useTrading({
         : undefined;
 
   const ended =
-    closed && !hasLeft && !work && (!isReceiptOpen || trade?.settled)
+    !match && closed && !hasLeft && !work && (!isReceiptOpen || trade?.settled)
       ? ownRound
       : undefined;
 
-  const showsReceipt = isReceiptOpen && !ended;
+  const showsReceipt =
+    isReceiptOpen && !ended && trade?.intent.market === market;
+
+  const matchResult = closed && !showsReceipt && receipt;
   const waitsFor = ended || showsReceipt || work ? undefined : next;
   const isSeeking = !isRoundLoaded && !waitsFor;
   const canTrade = !isSeeking && !waitsFor;
-  const showsForm = canTrade && !ended && !showsReceipt;
+  const showsForm = canTrade && !ended && !showsReceipt && !matchResult;
 
   const isDone =
     closed &&
@@ -156,6 +165,9 @@ export function useTrading({
   const isExpired = offer !== undefined && secondsLeft <= 0n;
   const isPricing = work === "pricing";
 
+  const otherPending =
+    trade && !trade.settled && trade.intent.market !== market;
+
   const order =
     amount !== null && (offer || isPricing)
       ? { action: pick.action, outcome: pick.outcome, amount }
@@ -164,8 +176,27 @@ export function useTrading({
   useEffect(() => {
     const returning = takePick();
 
-    if (returning) setPick(returning);
+    if (returning) {
+      setPick(returning);
+
+      if (returning.match)
+        openTrade(returning.match, returning.action === "sell");
+    }
   }, []);
+
+  useEffect(() => {
+    if (match && live.isClosed && !hasLeft) onLeave();
+  }, [match, live.isClosed, hasLeft, onLeave]);
+
+  useEffect(() => {
+    if (!receipt?.final || !account) return;
+    refresh();
+
+    if (!isHolding) return;
+    const timer = window.setInterval(refresh, 10000);
+
+    return () => window.clearInterval(timer);
+  }, [receipt?.final?.transaction, account, isHolding, refresh]);
 
   useEffect(() => {
     if (isCredited) refresh();
@@ -253,7 +284,7 @@ export function useTrading({
   }
 
   async function review() {
-    if (!market || amount === null || isReading) return;
+    if (!market || amount === null || isReading || otherPending) return;
 
     if (balances && amount > (buy ? balances.cash : held)) {
       setPriced(undefined);
@@ -316,7 +347,7 @@ export function useTrading({
 
   async function createAccount() {
     const { beginSetup, setupFailure } = await import("./passkey");
-    setSetup(await beginSetup({ ...pick, market }).catch(setupFailure));
+    setSetup(await beginSetup({ ...pick, market, match }).catch(setupFailure));
     setPriced(undefined);
   }
 
@@ -344,7 +375,11 @@ export function useTrading({
 
   const idle = lastRound ? <LastRound round={lastRound} /> : null;
 
-  const action = !canTrade ? (
+  const action = matchResult ? (
+    <Button className="min-h-14 grow" onClick={() => show("portfolio")}>
+      {m.portfolio()}
+    </Button>
+  ) : !canTrade ? (
     <SkeletonBlock isStill={!isSeeking} className="h-14 grow rounded-full" />
   ) : showsReceipt ? (
     <Button
@@ -359,6 +394,8 @@ export function useTrading({
     <Button key="next" className="min-h-14 grow" onClick={leave}>
       {m.next_round()}
     </Button>
+  ) : otherPending ? (
+    <SkeletonBlock className="h-14 grow rounded-full" />
   ) : offer && !isExpired ? (
     <Button
       key="confirm"
@@ -446,6 +483,7 @@ export function useTrading({
             {showsReceipt && trade && (
               <Receipt key="receipt" trade={trade} remaining={remaining} />
             )}
+            {matchResult && <MatchResult receipt={matchResult} />}
             {ended && <RoundResult key="result" round={ended} />}
             {waitsFor && (
               <RoundWait
@@ -464,11 +502,11 @@ export function useTrading({
         >
           <Suspense fallback={<AccountSkeleton account={account} />}>
             <Onboarding
-              pick={{ ...pick, market }}
+              pick={{ ...pick, market, match }}
               setup={setup}
               setSetup={setSetup}
               account={account}
-              showHoldings={showsForm}
+              showHoldings={showsForm && balances !== undefined}
               view={view}
               unread={unread ? failures[unread]() : undefined}
               onChange={refresh}

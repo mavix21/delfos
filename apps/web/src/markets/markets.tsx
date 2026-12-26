@@ -19,6 +19,7 @@ import { m } from "../paraglide/messages.js";
 import { resultLabels } from "../trading/round-result";
 import { countdown, Dial } from "../trading/round-wait";
 import { seconds, type useRound } from "../trading/use-round";
+import { Football } from "./football";
 import { dollarPrice, moment } from "./format";
 import { indexes, useIndex } from "./indexed";
 import { Probability, type useChart } from "./probability";
@@ -83,9 +84,16 @@ function PastRound({
   );
 }
 
-function Recent({ now }: { now: bigint }) {
+function Recent({
+  now,
+  onOpen,
+}: {
+  now: bigint;
+  onOpen: (market: string) => void;
+}) {
   const [openedAt, setOpenedAt] = useState(seconds);
   const { data, error } = useIndex(indexes.rounds, "rounds");
+  const football = useIndex(indexes.football, "football");
 
   const {
     layout,
@@ -105,16 +113,24 @@ function Recent({ now }: { now: bigint }) {
 
   const hasNewRounds = data?.rounds.some((round) => round.cutoff > openedAt);
 
+  const searchTerm = query.trim().toLowerCase();
+
+  const matches = football.data?.matches.filter(
+    ({ fixture, final }) =>
+      (filter === "all" || final?.result === filter) &&
+      m.home_win(fixture).toLowerCase().includes(searchTerm),
+  );
+
   const rounds = data?.rounds.filter(
     ({ final, start, cutoff }) =>
       cutoff <= openedAt &&
       (filter === "all" || final?.result === filter) &&
       ("BTC " + m.btc_question() + " " + moment(start))
         .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+        .includes(searchTerm),
   );
 
-  return (
+  const recent = (
     <PageSection
       title={m.previous_rounds()}
       toolbar={
@@ -193,7 +209,8 @@ function Recent({ now }: { now: bigint }) {
       )}
       {rounds?.length === 0 &&
         !hasNewRounds &&
-        (data?.rounds.length ? (
+        (matches?.length === 0 || football.error) &&
+        (data?.rounds.length || football.data?.matches.length ? (
           <EmptyState message={m.empty()}>
             <Button tone="outline" onClick={reset}>
               {m.reset()}
@@ -204,6 +221,15 @@ function Recent({ now }: { now: bigint }) {
         ))}
     </PageSection>
   );
+
+  return (
+    <>
+      {recent}
+      {matches && matches.length > 0 && (
+        <Football now={now} list={list} matches={matches} onOpen={onOpen} />
+      )}
+    </>
+  );
 }
 
 export function Markets({
@@ -211,10 +237,12 @@ export function Markets({
   chart,
   onLive,
   onBuy,
+  onOpen,
 }: {
   chart: ReturnType<typeof useChart>;
   live: ReturnType<typeof useRound>;
   onLive: () => void;
+  onOpen: (market: string) => void;
   onBuy: (outcome: "Yes" | "No") => void;
 }) {
   const { round, now, isClosed, next, hasLeft } = live;
@@ -296,7 +324,7 @@ export function Markets({
           )
         }
       />
-      <Recent now={now} />
+      <Recent now={now} onOpen={onOpen} />
     </>
   );
 }

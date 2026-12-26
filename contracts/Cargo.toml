@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["factory", "market", "resolver"]
+members = [
+  "event-factory",
+  "event-resolver",
+  "event-terms",
+  "factory",
+  "market",
+  "resolver",
+]
 
 [workspace.dependencies]
 ed25519-dalek = "=2.2.0"

@@ -2,26 +2,30 @@ import { ContractId } from "@delfos/account/release";
 import { payout, reader } from "@delfos/account/round";
 import {
   BTC_FACTORY,
+  eventPlan,
   quoteTrade,
   type TradeOrder,
 } from "@delfos/account/trade";
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
-import { type EventId, type Owner } from "./events.ts";
+import { type EventId, Fixture, type Owner } from "./events.ts";
 import { Point, roundFields, stamp } from "./responses.ts";
 
 const pageSize = 50;
 
+const storedFixture = Schema.toCodecJson(Fixture);
+const storedMarket = { ...roundFields, fixture: Schema.NullOr(storedFixture) };
+
 const Round = Schema.Struct({
-  ...roundFields,
+  ...storedMarket,
   listing: Schema.JsonObject,
   listedBy: Schema.String,
 });
 
 const Entry = Schema.Struct({
   ...stamp,
-  ...roundFields,
+  ...storedMarket,
   kind: Schema.Literals(["split", "merge", "bought", "sold", "redeemed"]),
   details: Schema.JsonObject,
 });
@@ -30,10 +34,10 @@ const balance = Schema.BigIntFromString.check(
   Schema.isGreaterThanOrEqualToBigInt(0n),
 );
 
-const Position = Schema.Struct({ ...roundFields, yes: balance, no: balance });
+const Position = Schema.Struct({ ...storedMarket, yes: balance, no: balance });
 
 const columns = (sql: SqlClient) => sql`
-  r.market, r.start, r.cutoff,
+  r.market, r.start, r.cutoff, r.listing->'rules'->'fixture' as fixture,
   case when f.id is not null then
     f.details || jsonb_build_object('transaction', f.transaction_hash, 'ledger', f.ledger)
   end as final
@@ -48,7 +52,7 @@ export const recent = Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis;
 
   const rounds = yield* sql`
-    select ${columns(sql)} from btc_round r ${finalization(sql)}
+    select ${columns(sql)} from listed_market r ${finalization(sql)}
     where r.factory = ${BTC_FACTORY} and r.cutoff <= ${Math.floor(now / 1000)}
     order by r.start desc limit 12
   `.pipe(
@@ -60,6 +64,21 @@ export const recent = Effect.gen(function* () {
   return { rounds };
 });
 
+const Match = Schema.Struct({ ...roundFields, fixture: storedFixture });
+
+export const football = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+
+  const matches = yield* sql`
+    select ${columns(sql)} from listed_market r ${finalization(sql)}
+    where r.factory=${eventPlan.factory}
+    order by (f.id is null) desc, case when f.id is null then r.cutoff end, r.cutoff desc, r.market
+    limit 50
+  `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Match))));
+
+  return { matches };
+});
+
 export const round = Effect.fn("round")(function* (
   market: typeof ContractId.Type,
 ) {
@@ -67,8 +86,8 @@ export const round = Effect.fn("round")(function* (
 
   const [found] = yield* sql`
     select ${columns(sql)}, r.listing, r.transaction_hash as "listedBy"
-    from btc_round r ${finalization(sql)}
-    where r.factory = ${BTC_FACTORY} and r.market = ${market}
+    from listed_market r ${finalization(sql)}
+    where r.factory in (${BTC_FACTORY},${eventPlan.factory}) and r.market = ${market}
   `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Round))));
 
   if (!found) return null;
@@ -116,9 +135,9 @@ export const history = Effect.fn("history")(function* (
   const entries = yield* sql`
     select ${columns(sql)}, e.id, e.ledger, e.closed_at as "closedAt",
       e.transaction_hash as transaction, e.kind, e.details
-    from market_event e join btc_round r on r.market = e.market
+    from market_event e join listed_market r on r.market = e.market
     ${finalization(sql)}
-    where r.factory = ${BTC_FACTORY} and e.owner = ${owner}
+    where r.factory in (${BTC_FACTORY},${eventPlan.factory}) and e.owner = ${owner}
       ${before ? sql`and e.id < ${before}` : sql``}
     order by e.id desc limit ${pageSize + 1}
   `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Entry))));
@@ -139,9 +158,9 @@ export const positions = Effect.fn("positions")(function* (
     from (
       select market, sum(yes_delta) as yes, sum(no_delta) as no
       from market_event where owner = ${owner} group by market
-    ) p join btc_round r on r.market = p.market
+    ) p join listed_market r on r.market = p.market
     ${finalization(sql)}
-    where r.factory = ${BTC_FACTORY} and (p.yes <> 0 or p.no <> 0)
+    where r.factory in (${BTC_FACTORY},${eventPlan.factory}) and (p.yes <> 0 or p.no <> 0)
     order by r.start desc
   `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Position))));
 });

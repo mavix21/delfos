@@ -8,6 +8,7 @@
     "deploy:testnet": "bun scripts/deploy-testnet.ts",
     "release:testnet": "bun scripts/release-testnet.ts",
     "list:round": "bun scripts/list-round.ts",
+    "football": "bun scripts/football.ts",
     "keep:rounds": "bun scripts/keep-rounds.ts",
     "test": "cargo test --workspace --locked && vitest run",
     "typecheck": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && tsc --noEmit"

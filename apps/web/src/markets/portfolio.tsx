@@ -7,6 +7,7 @@ import { Card } from "@delfos/ui/components/surface";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import { useNavigation } from "../components/navigation";
 import { Activity } from "../components/activity";
 import { PageSection } from "../components/layout";
 import { symbols } from "../components/market";
@@ -24,7 +25,7 @@ type Position = (typeof Holdings.Type.positions)[number];
 
 type Owner = { owner: AccountView["account"]; now: bigint; through: number };
 
-type Exit = (outcome: "Yes" | "No") => void;
+type Exit = (outcome: "Yes" | "No", match?: string) => void;
 
 function activity(entry: Entry) {
   switch (entry.kind) {
@@ -70,6 +71,7 @@ function Timeline({ owner, through, now }: Owner) {
         data.entries.slice(0, limit).map((entry) => (
           <RoundDetails
             key={entry.id}
+            football={Boolean(entry.fixture)}
             market={entry.market}
             now={now}
             transaction={entry.transaction}
@@ -78,9 +80,18 @@ function Timeline({ owner, through, now }: Owner) {
                 <Activity
                   {...activity(entry)}
                   icon={
-                    <img src={symbols.bitcoin} alt="" width="36" height="36" />
+                    <img
+                      src={entry.fixture ? symbols.football : symbols.bitcoin}
+                      alt=""
+                      width="36"
+                      height="36"
+                    />
                   }
-                  subtitle={timestamp(Date.parse(entry.closedAt))}
+                  subtitle={
+                    entry.fixture
+                      ? m.match_name(entry.fixture)
+                      : timestamp(Date.parse(entry.closedAt))
+                  }
                 />
                 <ChevronRight size={18} className="shrink-0 text-secondary" />
               </Button>
@@ -130,6 +141,7 @@ function Holding({
   view: AccountView | undefined;
   onSell: Exit;
 }) {
+  const { match } = useNavigation();
   const { market, cutoff, final, cashOut, payout } = position;
   const outcomes = ["Yes", "No"] as const;
 
@@ -137,12 +149,20 @@ function Holding({
     <section className="grid gap-2 text-caption tabular-nums">
       <RoundDetails
         market={market}
+        football={Boolean(position.fixture)}
         now={now}
         trigger={
           <Button tone="plain" size="row">
-            <img src={symbols.bitcoin} width="32" height="32" alt="Bitcoin" />
+            <img
+              src={position.fixture ? symbols.football : symbols.bitcoin}
+              width="32"
+              height="32"
+              alt={position.fixture ? "" : "Bitcoin"}
+            />
             <span className="mr-auto text-button">
-              {moment(position.start)}
+              {position.fixture
+                ? m.home_win(position.fixture)
+                : moment(position.start)}
             </span>
             <ChevronRight size={18} className="shrink-0 text-secondary" />
           </Button>
@@ -163,9 +183,11 @@ function Holding({
             const quote = cashOut?.[outcome];
 
             const canSell =
-              view?.market === market &&
+              view &&
               !view.unsettled &&
-              view.balances[outcome] === amount;
+              (view.market === market
+                ? view.balances[outcome] === amount
+                : Boolean(position.fixture || match));
 
             return (
               <div key={outcome} className="grid gap-2">
@@ -181,9 +203,14 @@ function Holding({
                     <Button
                       size="block"
                       tone="neutral"
-                      onClick={() => onSell(outcome)}
+                      onClick={() =>
+                        onSell(outcome, position.fixture ? market : undefined)
+                      }
                     >
-                      {quote && quote.amount === amount && now < quote.expiresAt
+                      {view.market === market &&
+                      quote &&
+                      quote.amount === amount &&
+                      now < quote.expiresAt
                         ? m.sell_for({ amount: dollars(quote.usdcOut) })
                         : m.sell_position()}
                     </Button>

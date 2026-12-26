@@ -8,6 +8,7 @@ import { EventId, json, Owner } from "./events.ts";
 import { Coverage } from "./responses.ts";
 import {
   chart,
+  football,
   history,
   portfolio,
   positions,
@@ -19,6 +20,7 @@ import { receipt } from "./receipt.ts";
 export const INDEX_PATH = "/api/index/";
 
 const Route = Schema.Union([
+  Schema.Struct({ name: Schema.Literal("football"), id: Schema.Undefined }),
   Schema.Struct({ name: Schema.Literal("rounds"), id: Schema.Undefined }),
   Schema.Struct({ name: Schema.Literal("chart"), id: ContractId }),
   Schema.Struct({ name: Schema.Literal("receipt"), id: ContractId }),
@@ -53,6 +55,7 @@ const snapshot = Effect.fn("snapshot")(function* <A, E>(
 
 const route = Route.match({
   rounds: () => snapshot(recent),
+  football: () => snapshot(football),
   chart: ({ id }) => snapshot(chart(id)),
   history: ({ id, before }) => snapshot(history(id, before)),
   portfolio: ({ id }) =>
