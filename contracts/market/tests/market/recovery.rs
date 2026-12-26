@@ -1,7 +1,6 @@
 use market::{Finality, MarketError, Outcome, Pool, Reserves, Resolution};
 use soroban_sdk::testutils::Ledger as _;
 
-use crate::fixture::CUTOFF;
 use crate::world::{decoded, Failure, Order, World};
 
 fn advance(world: &World, ledgers: u32) {
@@ -27,28 +26,13 @@ fn an_archived_position_is_restored_and_redeemed_once() {
 
     assert_eq!(world.split(&alice, 40), Ok(()));
 
-    world.env.ledger().set_timestamp(CUTOFF);
-    world.unsigned();
-    world.client().resolve(&Resolution::Void);
+    world.resolve_void();
+    advance(&world, max_ttl(&world) + 1);
 
-    let max_ttl = world
-        .env
-        .as_contract(&world.market, || world.env.storage().max_ttl());
-
-    world.env.ledger().with_mut(|ledger| {
-        ledger.sequence_number += max_ttl + 1;
-    });
-
+    assert_eq!(world.redeem_for(&alice.address), Ok(40));
+    assert!(restored(&world));
     assert_eq!(
-        decoded(world.client().try_redeem_for(&alice.address)),
-        Ok(40)
-    );
-
-    let resources = world.env.cost_estimate().resources();
-
-    assert!(resources.disk_read_entries > 0);
-    assert_eq!(
-        decoded(world.client().try_redeem_for(&alice.address)),
+        world.redeem_for(&alice.address),
         Err(Failure::Market(MarketError::EmptyPosition))
     );
     assert_eq!(world.balance(&alice.address), 100);
@@ -62,9 +46,7 @@ fn an_archived_pool_is_restored_and_liquidated_once() {
     assert_eq!(world.buy(&alice, Order::new(Outcome::Yes, 10)), Ok(17));
 
     advance(&world, max_ttl(&world) + 1);
-    world.env.ledger().set_timestamp(CUTOFF);
-    world.unsigned();
-    world.client().resolve(&Resolution::Void);
+    world.resolve_void();
 
     assert_eq!(
         world.client().pool(),

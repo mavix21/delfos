@@ -2,7 +2,6 @@ use resolver::market::Resolution;
 use resolver::{Reason, ResolverError};
 use soroban_sdk::testutils::Ledger as _;
 
-use crate::doubles::Behavior;
 use crate::world::{refused, World, END, SEED, START};
 
 fn max_ttl(world: &World) -> u32 {
@@ -15,14 +14,6 @@ fn advance(world: &World, ledgers: u32) {
     world.env.ledger().with_mut(|ledger| {
         ledger.sequence_number += ledgers;
     });
-}
-
-fn silence_feeds(world: &World) {
-    world.feeds.reflector_behaves("base", Behavior::Panic);
-    world
-        .feeds
-        .redstone_behaves("read_price_data", Behavior::Panic);
-    world.feeds.chainlink_behaves(Behavior::Panic);
 }
 
 #[test]
@@ -43,7 +34,7 @@ fn an_archived_close_is_restored_delivered_once_and_keeps_its_evidence() {
     let terms = world.client().round(&market);
     let opening = world.client().fixing(&START);
 
-    silence_feeds(&world);
+    world.feeds.silence();
     advance(&world, max_ttl(&world) + 1);
     world.at(END + 86_400);
 
@@ -66,7 +57,7 @@ fn a_missing_close_voids_an_archived_round_without_creating_a_fixing() {
     let world = World::new();
     let market = world.listed_round(1, START);
 
-    silence_feeds(&world);
+    world.feeds.silence();
     advance(&world, max_ttl(&world) + 1);
     world.at(END + 900);
 

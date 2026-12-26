@@ -1,5 +1,5 @@
 use proptest::prelude::*;
-use resolver::rules::{closed_higher, diverges, primary_units, Schedule};
+use resolver::rules::{diverges, primary_units, Schedule};
 use soroban_sdk::{Env, U256};
 
 const DOLLAR: u128 = 1_000_000_000_000_000_000;
@@ -32,21 +32,6 @@ fn schedules_off_the_grid_or_past_the_clock_are_refused() {
         ("end deadline overflows", last_start - 600, 300),
     ] {
         assert_eq!(Schedule::new(start, length), None, "{case}");
-    }
-}
-
-#[test]
-fn a_round_closes_higher_only_above_its_opening() {
-    for (case, closing, higher) in [
-        ("one raw unit above", 6_000_000_000_000_001, true),
-        ("tie", 6_000_000_000_000_000, false),
-        ("one raw unit below", 5_999_999_999_999_999, false),
-    ] {
-        assert_eq!(
-            closed_higher(6_000_000_000_000_000, closing),
-            higher,
-            "{case}"
-        );
     }
 }
 

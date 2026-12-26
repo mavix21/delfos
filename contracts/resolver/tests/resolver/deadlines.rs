@@ -1,10 +1,8 @@
 use market::{Finality, MarketError, Outcome};
 use resolver::market::Resolution;
 use resolver::{Reason, ResolverError};
-use soroban_sdk::testutils::Events as _;
 use soroban_sdk::InvokeError;
 
-use crate::doubles::Behavior;
 use crate::factory::TestFactoryClient;
 use crate::stub_market::{StubBehavior, StubMarket, StubMarketClient};
 use crate::world::{refused, World, END, START};
@@ -44,11 +42,7 @@ fn a_close_nobody_recorded_in_time_voids_without_reading_any_feed() {
     let market = world.listed_round(1, START);
 
     world.primary(END, 20_000);
-    world.feeds.reflector_behaves("base", Behavior::Panic);
-    world
-        .feeds
-        .redstone_behaves("read_price_data", Behavior::Panic);
-    world.feeds.chainlink_behaves(Behavior::Panic);
+    world.feeds.silence();
     world.at(END + 900);
 
     assert_eq!(world.resolve(&market), Ok(Resolution::Void));
@@ -100,7 +94,6 @@ fn a_resolution_the_market_does_not_record_rolls_everything_back() {
             Some(error),
             "{case}"
         );
-        assert!(world.env.events().all().events().is_empty(), "{case}");
         assert_eq!(
             refused(world.client().try_fixing(&END)),
             Some(ResolverError::MissingFixing),

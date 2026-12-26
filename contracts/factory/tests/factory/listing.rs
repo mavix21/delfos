@@ -3,9 +3,10 @@ use market::{Pool, Reserves};
 use resolver::market::Resolution;
 use resolver::RoundTerms;
 use soroban_sdk::testutils::Events as _;
-use soroban_sdk::{Event as _, Symbol};
+use soroban_sdk::{BytesN, Event as _, Symbol};
 
 use crate::fixture::{register_market, CUTOFF, FEE_BPS};
+use crate::identity::RULES_HASH;
 use crate::world::{World, SEED, START};
 
 #[test]
@@ -27,7 +28,7 @@ fn one_signed_call_creates_binds_seeds_and_registers_the_round() {
         resolver: world.resolver.clone(),
         provider: provider.clone(),
         fee_bps: FEE_BPS,
-        rules_hash: world.rules_hash(START),
+        rules_hash: BytesN::from_array(&world.env, &RULES_HASH),
         amount: SEED,
     };
     let announced = Listed {

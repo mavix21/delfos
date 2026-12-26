@@ -3,11 +3,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _};
 
 use crate::fixture::{register_market, CUTOFF, FEE_BPS, NOW, USDC_ISSUER, USDC_SAC};
-use crate::world::{decoded, Failure, Order, World};
-
-fn refused(error: MarketError) -> Result<u128, Failure> {
-    Err(Failure::Market(error))
-}
+use crate::world::{decoded, refused, Failure, Order, World};
 
 fn pool(yes: u128, no: u128, fees: u128) -> Pool {
     Pool::Funded(Reserves { yes, no, fees })

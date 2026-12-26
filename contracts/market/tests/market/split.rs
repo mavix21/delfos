@@ -1,13 +1,9 @@
-use market::{MarketError, Position, Split, State, MAX_SUPPLY};
+use market::{MarketError, Position, Split, MAX_SUPPLY};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
 use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
 use crate::world::{decoded, Failure, World, LIQUIDITY};
-
-fn books(world: &World) -> (State, i128) {
-    (world.client().state(), world.balance(&world.market))
-}
 
 fn filled(yes: u128) -> Position {
     Position { yes, no: yes }
@@ -57,16 +53,6 @@ fn donations_earn_nothing_and_stay_outside_the_books() {
     assert_eq!(world.balance(&world.market), 150);
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Refused {
-    Negative,
-    MostNegative,
-    Zero,
-    BeyondSupply,
-    Largest,
-    InsufficientCash,
-}
-
 #[test]
 fn a_refused_split_changes_nothing() {
     let world = World::new();
@@ -74,25 +60,19 @@ fn a_refused_split_changes_nothing() {
 
     assert_eq!(world.split(&alice, 10), Ok(()));
 
-    let before = books(&world);
+    let before = world.books(&alice);
     let cases = [
-        (Refused::Negative, -1, invalid_amount()),
-        (Refused::MostNegative, i128::MIN, invalid_amount()),
-        (Refused::Zero, 0, invalid_amount()),
-        (Refused::BeyondSupply, supply() + 1, supply_limit()),
-        (Refused::Largest, i128::MAX, supply_limit()),
-        (Refused::InsufficientCash, 91, Failure::Contract(10)),
+        ("negative", -1, invalid_amount()),
+        ("most negative", i128::MIN, invalid_amount()),
+        ("zero", 0, invalid_amount()),
+        ("beyond supply", supply() + 1, supply_limit()),
+        ("largest", i128::MAX, supply_limit()),
+        ("insufficient cash", 91, Failure::Contract(10)),
     ];
 
     for (case, amount, failure) in cases {
-        assert_eq!(world.split(&alice, amount), Err(failure), "{case:?}");
-        assert_eq!(books(&world), before, "{case:?}");
-        assert_eq!(world.balance(&alice.address), 90, "{case:?}");
-        assert_eq!(
-            world.client().position(&alice.address),
-            filled(10),
-            "{case:?}"
-        );
+        assert_eq!(world.split(&alice, amount), Err(failure), "{case}");
+        assert_eq!(world.books(&alice), before, "{case}");
     }
 }
 

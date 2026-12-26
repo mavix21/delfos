@@ -2,28 +2,20 @@ use market::{MarketError, Position, Redeemed, Resolution, State};
 use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::{Address, Event as _, IntoVal};
 
-use crate::fixture::{CUTOFF, USDC_ISSUER, USDC_SAC};
+use crate::fixture::{USDC_ISSUER, USDC_SAC};
 use crate::signing::Signer;
 use crate::world::{decoded, Failure, World};
 
-fn voided(deposits: &[i128]) -> (World, std::vec::Vec<Signer>) {
+fn voided() -> (World, Signer, Signer) {
     let world = World::new();
-    let owners: std::vec::Vec<Signer> = (1..)
-        .zip(deposits)
-        .map(|(seed, deposit)| {
-            let owner = world.funded(seed, *deposit);
+    let alice = world.funded(1, 30);
+    let bob = world.funded(2, 70);
 
-            assert_eq!(world.split(&owner, *deposit), Ok(()));
+    assert_eq!(world.split(&alice, 30), Ok(()));
+    assert_eq!(world.split(&bob, 70), Ok(()));
+    world.resolve_void();
 
-            owner
-        })
-        .collect();
-
-    world.env.ledger().set_timestamp(CUTOFF);
-    world.unsigned();
-    world.client().resolve(&Resolution::Void);
-
-    (world, owners)
+    (world, alice, bob)
 }
 
 fn empty() -> Failure {
@@ -32,10 +24,7 @@ fn empty() -> Failure {
 
 #[test]
 fn both_routes_pay_the_owner_and_burn_the_whole_position() {
-    let (world, owners) = voided(&[30, 70]);
-    let [alice, bob] = owners.as_slice() else {
-        panic!("two owners")
-    };
+    let (world, alice, bob) = voided();
 
     world.env.ledger().set_timestamp(u64::MAX);
 
@@ -54,7 +43,7 @@ fn both_routes_pay_the_owner_and_burn_the_whole_position() {
         events,
         std::vec![expected.to_xdr(&world.env, &world.market)]
     );
-    assert_eq!(world.redeem(alice), Ok(30));
+    assert_eq!(world.redeem(&alice), Ok(30));
     assert_eq!(world.balance(&alice.address), 30);
     assert_eq!(world.balance(&bob.address), 70);
     assert_eq!(world.balance(&world.market), 100);
@@ -67,15 +56,12 @@ fn both_routes_pay_the_owner_and_burn_the_whole_position() {
 
 #[test]
 fn a_position_is_claimed_once_by_whichever_route_comes_first() {
-    let (world, owners) = voided(&[30, 70]);
-    let [alice, bob] = owners.as_slice() else {
-        panic!("two owners")
-    };
+    let (world, alice, bob) = voided();
 
-    assert_eq!(world.redeem(alice), Ok(30));
+    assert_eq!(world.redeem(&alice), Ok(30));
     assert_eq!(world.redeem_for(&alice.address), Err(empty()));
     assert_eq!(world.redeem_for(&bob.address), Ok(70));
-    assert_eq!(world.redeem(bob), Err(empty()));
+    assert_eq!(world.redeem(&bob), Err(empty()));
     assert_eq!(world.balance(&alice.address), 30);
     assert_eq!(world.balance(&bob.address), 70);
 }
@@ -96,9 +82,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
         Err(Failure::Market(MarketError::Unresolved))
     );
 
-    world.env.ledger().set_timestamp(CUTOFF);
-    world.unsigned();
-    world.client().resolve(&Resolution::Void);
+    world.resolve_void();
 
     let args = (alice.address.clone(),).into_val(&world.env);
 
@@ -130,10 +114,7 @@ fn redemption_waits_for_a_result_and_the_owner_route_for_the_owner() {
 
 #[test]
 fn a_blocked_payout_keeps_the_claim_until_it_can_be_paid() {
-    let (world, owners) = voided(&[30, 70]);
-    let [alice, bob] = owners.as_slice() else {
-        panic!("two owners")
-    };
+    let (world, alice, bob) = voided();
 
     world.set_authorized(&alice.address, false);
 
@@ -152,10 +133,7 @@ fn a_blocked_payout_keeps_the_claim_until_it_can_be_paid() {
 
 #[test]
 fn a_custody_shortfall_keeps_every_claim_until_topped_up() {
-    let (world, owners) = voided(&[30, 70]);
-    let [alice, _] = owners.as_slice() else {
-        panic!("two owners")
-    };
+    let (world, alice, _) = voided();
 
     world.claw_back(&world.market, 1);
 
