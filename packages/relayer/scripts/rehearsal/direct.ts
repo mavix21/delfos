@@ -4,7 +4,7 @@ import {
   Networks,
   rpc,
   TransactionBuilder,
-  type xdr,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { Effect, Schema } from "effect";
 
@@ -58,9 +58,9 @@ export const submitAs = Effect.fn("submitAs")(function* (
 
   transaction.sign(payer);
 
-  const { hash } = yield* ask("the submission", (server) =>
-    server.sendTransaction(transaction),
-  );
+  const hash = xdr.encodeBytes(transaction.hash(), "hex");
+
+  yield* ask("the submission", (server) => server.sendTransaction(transaction));
 
   const landed = yield* ask("the confirmation", (server) =>
     server.pollTransaction(hash, { attempts: 30 }),
