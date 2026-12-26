@@ -20,9 +20,9 @@ import {
   accountCreation,
   assemble,
   derived,
-  footprint,
+  archived,
   read,
-  ready,
+  restored,
   submission,
   submissionWorld,
   trade,
@@ -69,14 +69,8 @@ const approvable: ReadonlyArray<{
     name: "a restore",
     request: trade("buy"),
     arrange: () => {
-      chain.simulated = () => ({
-        ...ready(),
-        restorePreamble: {
-          transactionData: footprint(0, "2"),
-          minResourceFee: "5000",
-        },
-      });
-      chain.restored = () => ready(footprint(0, "2"));
+      chain.simulated = archived;
+      chain.restored = restored;
     },
   },
 ];

@@ -1,5 +1,4 @@
 import { trade, treasuryPayment } from "@delfos/account/test/submissions";
-import { NOW } from "@delfos/account/test/trades";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -116,7 +115,7 @@ describe("sharing one daily fee budget", () => {
 
       const refused = yield* pay;
 
-      yield* TestClock.setTime(Number(NOW) * 1_000);
+      yield* world.startClock;
       const refusedByLaggingWorker = yield* pay;
 
       yield* TestClock.adjust("1 day");

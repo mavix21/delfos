@@ -6,6 +6,7 @@ import { RelayerMisconfigured } from "../src/errors.ts";
 import { Capability, DAILY_FEE_CEILING, Journal } from "../src/journal.ts";
 import { sharedCapacity } from "../src/shared-capacity.ts";
 import { SponsorQueue } from "../src/sponsor-queue.ts";
+import { runCommand } from "./command.ts";
 import { restock } from "./restock.ts";
 
 const USAGE =
@@ -61,13 +62,4 @@ const shared = Layer.unwrap(
   ),
 );
 
-await Effect.runPromise(
-  operate.pipe(
-    Effect.provide(shared),
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
-  ),
-);
+await runCommand(operate.pipe(Effect.provide(shared)));

@@ -2,7 +2,7 @@ import type { Ledger } from "@delfos/account/ledger";
 import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
 import { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { Submission } from "@delfos/account/submission";
-import { Effect, Layer, Option, Schema, Semaphore } from "effect";
+import { Effect, Layer, Option, Schema, Semaphore, Struct } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
 import {
@@ -64,15 +64,7 @@ const ROUTE_METHODS = {
   unsettled: "GET",
 } as const;
 
-const Route = Schema.Literals([
-  "browser",
-  "quote",
-  "trade",
-  "registration",
-  "sign-in",
-  "owner",
-  "unsettled",
-]);
+const Route = Schema.Literals(Struct.keys(ROUTE_METHODS));
 
 const { Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
 

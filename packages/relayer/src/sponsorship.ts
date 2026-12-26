@@ -4,13 +4,12 @@ import {
   type SubmissionConfig,
   SubmissionRequest,
 } from "@delfos/account/sponsored-operation";
-import { ContractId } from "@delfos/account/release";
 import { Submission } from "@delfos/account/submission";
-import { offerTrade, type TradeOrder } from "@delfos/account/trade";
+import { offerTrade } from "@delfos/account/trade";
 import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
-import { type Credit, SponsorshipAnswer } from "./answer.ts";
+import { type Credit, type QuoteBody, SponsorshipAnswer } from "./answer.ts";
 import {
   answerFailure,
   answerOutcome,
@@ -47,12 +46,6 @@ const isFinal = SponsorshipAnswer.isAnyOf(["Settled", "Failed", "Expired"]);
 const { AccountCreation, TreasuryPayment } = SubmissionRequest.cases;
 
 type Hold = Effect.Effect<void, TicketLapsed | JournalUnavailable, SqlClient>;
-
-export interface QuoteRequest {
-  readonly requestId: string;
-  readonly account: typeof ContractId.Type;
-  readonly order: TradeOrder;
-}
 
 export class Sponsorship extends Context.Service<Sponsorship>()(
   "@delfos/relayer/Sponsorship",
@@ -204,7 +197,7 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
 
         quote: Effect.fn("quote")(
           function* (
-            { requestId, account, order }: QuoteRequest,
+            { requestId, account, order }: typeof QuoteBody.Type,
             whenAdmitted: Effect.Effect<void>,
           ) {
             const creation = yield* onboarding.creation(account);

@@ -100,6 +100,16 @@ export const ready = (data = footprint(0, "1")) => ({
   results: [{ auth: [], xdr: xdr.ScVal.scvVoid().toXdr("base64") }],
 });
 
+export const archived = () => ({
+  ...ready(),
+  restorePreamble: {
+    transactionData: footprint(0, "2"),
+    minResourceFee: String(RESOURCE_FEE),
+  },
+});
+
+export const restored = () => ready(footprint(0, "2"));
+
 export function submissionWorld() {
   const chain = world();
   chain.simulated = () => ready();

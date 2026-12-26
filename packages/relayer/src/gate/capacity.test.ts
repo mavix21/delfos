@@ -1,4 +1,10 @@
-import { derived, footprint, ready } from "@delfos/account/test/submissions";
+import {
+  archived,
+  derived,
+  footprint,
+  ready,
+  restored,
+} from "@delfos/account/test/submissions";
 import { market } from "@delfos/account/test/trades";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
@@ -39,14 +45,6 @@ const lastTrades = [
   },
   { name: "is still unknown", settle: () => {}, answer: "Unavailable" },
 ];
-
-const archived = () => ({
-  ...ready(),
-  restorePreamble: {
-    transactionData: footprint(0, "2"),
-    minResourceFee: "5000",
-  },
-});
 
 const simulations = [
   {
@@ -172,7 +170,7 @@ describe("sharing the sponsor between traders", () => {
       yield* world.expireTickets;
       yield* world.expireClaims;
       world.chain.simulated = archived;
-      world.chain.restored = () => ready(footprint(0, "2"));
+      world.chain.restored = restored;
       const retried = yield* Effect.forkChild(elsewhere.submit(signed));
 
       yield* world.passAfterAsleep(1, 1, 0);

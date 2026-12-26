@@ -135,7 +135,6 @@ const operations = [
   {
     name: "owner-signed buy",
     request: trade("buy"),
-    arrange: () => {},
     source: release.sponsor,
     validUntil: NOW + 29n,
     func: signedCall(fixture.trades.buy.authorization),
@@ -144,7 +143,6 @@ const operations = [
   {
     name: "owner-signed cash-out",
     request: trade("sell"),
-    arrange: () => {},
     source: release.sponsor,
     validUntil: NOW + 29n,
     func: signedCall(fixture.trades.sell.authorization),
@@ -153,7 +151,6 @@ const operations = [
   {
     name: "treasury payment",
     request: treasuryPayment,
-    arrange: () => {},
     source: treasury,
     validUntil: NOW + 30n,
     func: contractCall(testCredit),
@@ -487,13 +484,11 @@ const ceilings = [
   {
     name: "owner-signed trade",
     request: trade("sell"),
-    arrange: () => {},
     ceiling: 3_000_000,
   },
   {
     name: "treasury payment",
     request: treasuryPayment,
-    arrange: () => {},
     ceiling: 1_000_000,
   },
 ];
@@ -561,7 +556,7 @@ describe("transaction submission", () => {
     "rebuilds the $name and keeps the simulated footprint",
     ({ request, arrange, source, validUntil, func, auth }) =>
       Effect.gen(function* () {
-        arrange();
+        arrange?.();
 
         const assembled = yield* assemble(request);
 
@@ -618,7 +613,7 @@ describe("transaction submission", () => {
     "proposes a $name only up to $ceiling stroops",
     ({ request, arrange, ceiling }) =>
       Effect.gen(function* () {
-        arrange();
+        arrange?.();
         chain.simulated = () =>
           ready(footprint(0, "1", ceiling - INCLUSION_FEE));
 

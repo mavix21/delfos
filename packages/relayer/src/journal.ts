@@ -53,7 +53,6 @@ export type OutstandingEnvelope = typeof OutstandingEnvelope.Type;
 const BoundRequest = Schema.Struct({
   requestId: Schema.String,
   intentHash: Schema.String,
-  nonce: Schema.OptionFromNullOr(Schema.BigInt),
 });
 
 const FeeTotals = Schema.Struct({
@@ -132,7 +131,7 @@ export class Journal extends Context.Service<Journal>()(
         const bound = yield* rows(
           BoundRequest,
           sql`
-            select request_id as "requestId", intent_hash as "intentHash", nonce
+            select request_id as "requestId", intent_hash as "intentHash"
             from sponsored_request
             where network = ${network}
               and account = ${request.account}

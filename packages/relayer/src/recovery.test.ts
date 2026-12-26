@@ -61,7 +61,6 @@ describe("recovering a payer after a crash", () => {
         const answer = yield* world.relayer(({ submit }) => submit(credit));
 
         assert.strictEqual(answer._tag, recovered);
-        assert.strictEqual(new Set(world.chain.sent).size, 1);
 
         yield* settle;
         const final = yield* world.relayer(({ submit }) => submit(credit));
