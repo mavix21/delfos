@@ -10,6 +10,7 @@ import {
   type Ledger,
 } from "../house/fake-chain.ts";
 import { Attempts, type Attempt } from "../house/journal.ts";
+import { ListingOutcome } from "../house/listing.ts";
 import {
   BTC_SEED,
   HouseAccount,
@@ -226,8 +227,8 @@ describe("round keeper", () => {
             .filter(Report.$is("WinnerPaid"))
             .map(({ market, owner }) => ({ market, owner })),
           [
-            { market: earlier.market, owner: LEFT_BEHIND },
             { market: ROUND.market, owner: WINNER },
+            { market: earlier.market, owner: LEFT_BEHIND },
           ],
         );
         assert.deepStrictEqual(
@@ -255,6 +256,74 @@ describe("round keeper", () => {
   );
 
   it.effect(
+    "frees the seed of each newest ended round in time to list the next one, whatever backlog a restart finds",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START + 34);
+        const seeded = START - 4_200;
+
+        ledger.balance = BTC_SEED - 1n;
+        ledger.submissionSeconds = 10;
+
+        for (let start = START - 27_000; start < START - 12_000; start += 300) {
+          const round = roundOf(RELEASE, start);
+
+          ledger.registry.set(start, round);
+          ledger.finality.set(round.market, "Yes");
+          ledger.returnedPools.add(round.market);
+          ledger.positions.set(
+            round.market,
+            new Map([[WINNER, { yes: 3n, no: 0n }]]),
+          );
+        }
+
+        ledger.registry.set(seeded, roundOf(RELEASE, seeded));
+
+        const reports = yield* keep(ledger, 355);
+
+        assert.isTrue(ledger.registry.has(START));
+        assert.isTrue(ledger.registry.has(START + 300));
+        assert.deepInclude(
+          reports,
+          Report.Listing({
+            start: START,
+            outcome: ListingOutcome.Skipped({ reason: "unfunded" }),
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "still pays an older winner while the newest rounds cannot be resolved",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START + 34);
+        const older = roundOf(RELEASE, START - 5_100);
+
+        for (const start of [START - 4_200, START - 4_500]) {
+          const stuck = roundOf(RELEASE, start);
+
+          ledger.registry.set(start, stuck);
+          ledger.stuckMarkets.add(stuck.market);
+        }
+
+        ledger.registry.set(older.start, older);
+        ledger.finality.set(older.market, "Yes");
+        ledger.positions.set(
+          older.market,
+          new Map([[WINNER, { yes: 3n, no: 0n }]]),
+        );
+
+        const reports = yield* keep(ledger, 300);
+
+        assert.deepStrictEqual(
+          reports.filter(Report.$is("WinnerPaid")).map(({ market }) => market),
+          [older.market],
+        );
+      }),
+  );
+
+  it.effect(
     "stops new listings while a feed is incompatible and keeps capturing",
     () =>
       Effect.gen(function* () {
@@ -275,10 +344,12 @@ describe("round keeper", () => {
       }),
   );
 
-  it.effect("reports a grid time nobody captured before its window ends", () =>
+  it.effect("reports a close nobody captured before its window ends", () =>
     Effect.gen(function* () {
       const ledger = testnet(START - 5);
+      const ending = roundOf(RELEASE, START - 300);
 
+      ledger.registry.set(ending.start, ending);
       ledger.publicationDelay = Infinity;
 
       const reports = yield* keep(ledger, 910);

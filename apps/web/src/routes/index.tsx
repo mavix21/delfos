@@ -1,16 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@delfos/ui/components/button";
 import { Badge } from "@delfos/ui/components/surface";
-import { Languages, Moon, Sun, RefreshCw, Clock3 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { Languages, Moon, Sun } from "lucide-react";
+import type { ReactNode } from "react";
 import bitcoin from "../assets/bitcoin.svg";
 import panorama from "../assets/panorama.png";
 import { m } from "../paraglide/messages.js";
 import { getLocale, setLocale } from "../paraglide/runtime.js";
-import { findRound } from "../trading/round";
 import { resultLabels } from "../trading/round-result";
+import { countdown } from "../trading/round-wait";
 import { TradePanel } from "../trading/trade-panel";
 import { useResult } from "../trading/use-result";
+import { useRound } from "../trading/use-round";
+
+const UNKNOWN = "–";
 
 export const Route = createFileRoute("/")({
   component: Market,
@@ -69,77 +72,46 @@ function Header() {
   );
 }
 
-function seconds() {
-  return BigInt(Math.floor(Date.now() / 1000));
+const regionalLocale = () => (getLocale() === "es" ? "es-PE" : "en-US");
+
+function dollarPrice(opening: bigint) {
+  return new Intl.NumberFormat(regionalLocale(), {
+    style: "currency",
+    currency: "USD",
+  }).format(Number(opening) / 1e14);
 }
 
-function countdown(time: bigint) {
-  return [time / 60n, time % 60n]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
+function hours(start: bigint, end: bigint) {
+  return new Intl.DateTimeFormat(regionalLocale(), {
+    hour: "numeric",
+    minute: "2-digit",
+  }).formatRange(Number(start) * 1000, Number(end) * 1000);
+}
+
+function Fact({
+  label,
+  isWide = false,
+  children,
+}: {
+  label: string;
+  isWide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`grid gap-1.5 ${isWide ? "col-span-2" : ""}`}>
+      <dt className="text-caption">{label}</dt>
+      <dd className="text-subtitle whitespace-nowrap tabular-nums">
+        {children}
+      </dd>
+    </div>
+  );
 }
 
 function Market() {
-  const [now, setNow] = useState(0n);
+  const { now, round, market, isClosed, hasLeft, next, close, leave } =
+    useRound();
 
-  const [response, setResponse] =
-    useState<Awaited<ReturnType<typeof findRound>>>();
-
-  const [attempt, setAttempt] = useState(0);
-  const [roundKey, setRoundKey] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const round = response && "round" in response ? response.round : null;
-  const market = round?.market ?? null;
-  const end = round?.end ?? 0n;
-  const [confirmedClosed, setConfirmedClosed] = useState(false);
-  const closed = market !== null && (confirmedClosed || now >= end);
-
-  const result = useResult(closed ? market : null);
-
-  function refresh() {
-    setAttempt((count) => count + 1);
-  }
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(seconds()), 1000);
-
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    let current = true;
-    let timer: number | undefined;
-    setLoading(true);
-    void findRound()
-      .then((result) => {
-        if (!current) return;
-        setNow(seconds());
-        setResponse(result);
-
-        if ("round" in result && !result.round.market)
-          timer = window.setTimeout(refresh, 15000);
-      })
-      .catch(() => {
-        if (current) setResponse({ error: "LedgerUnavailable" });
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [attempt]);
-
-  const status =
-    response && "error" in response
-      ? response.error === "TradeRejected"
-        ? m.market_error()
-        : m.network_error()
-      : round
-        ? m.unlisted()
-        : m.finding();
+  const result = useResult(isClosed ? market : null);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-page flex-col px-4 font-body text-body text-primary antialiased nav:px-8 nav:pb-10">
@@ -160,75 +132,44 @@ function Market() {
           <h1 className="max-w-3/5 font-display text-title text-balance uppercase mobile:text-display wide:text-hero">
             {m.btc_question()}
           </h1>
-          {market && round ? (
-            <div className="flex w-fit flex-wrap gap-x-8 gap-y-3 rounded-md bg-hero-surface pr-2 mobile:gap-x-12">
-              <div className="grid gap-1.5">
-                <span className="text-caption">{m.starting_price()}</span>
-                <span className="text-subtitle">
-                  {new Intl.NumberFormat(
-                    getLocale() === "es" ? "es-PE" : "en-US",
-                    { style: "currency", currency: "USD" },
-                  ).format(Number(round.opening) / 1e14)}
-                </span>
-              </div>
-              <div className="grid gap-1.5">
-                <span className="grid text-caption *:col-start-1 *:row-start-1">
-                  <span className={closed ? "invisible" : ""}>
-                    {m.time_left()}
-                  </span>
-                  {closed && <span>{m.result()}</span>}
-                </span>
-                {closed ? (
-                  <span role="status" className="text-subtitle">
-                    {result ? resultLabels[result]() : m.checking()}
-                  </span>
+          <dl className="grid min-h-12 w-fit grid-cols-2 gap-x-4 rounded-md bg-hero-surface pr-2 mobile:gap-x-12">
+            {round?.market ? (
+              <>
+                <Fact label={m.starting_price()}>
+                  {dollarPrice(round.opening)}
+                </Fact>
+                {isClosed ? (
+                  <Fact label={m.result()}>
+                    <span role="status">
+                      {result ? resultLabels[result]() : m.checking()}
+                    </span>
+                  </Fact>
                 ) : (
-                  <span className="text-subtitle tabular-nums">
-                    {countdown(end - now)}
-                  </span>
+                  <Fact label={m.time_left()}>
+                    {countdown(round.end - now)}
+                  </Fact>
                 )}
-              </div>
-            </div>
-          ) : (
-            <div
-              role="status"
-              className="flex w-fit items-center gap-2 rounded-md bg-hero-surface/95 py-1 pr-2 text-button"
-            >
-              <Clock3 className="shrink-0" size={18} />
-              {status}
-            </div>
-          )}
+              </>
+            ) : (
+              <Fact label={m.next_round_label()} isWide>
+                {next && "start" in next
+                  ? hours(next.start, next.end)
+                  : next
+                    ? UNKNOWN
+                    : m.finding()}
+              </Fact>
+            )}
+          </dl>
         </section>
         <TradePanel
-          key={roundKey}
-          roundAction={
-            response && (!market || closed) ? (
-              <Button
-                className="min-h-14 grow"
-                disabled={loading}
-                onClick={() => {
-                  if (closed) {
-                    setConfirmedClosed(false);
-                    setResponse(undefined);
-                    setRoundKey((value) => value + 1);
-                  }
-
-                  refresh();
-                }}
-              >
-                <RefreshCw
-                  size={16}
-                  className={loading ? "motion-safe:animate-spin" : ""}
-                />
-                {closed ? m.next_round() : m.check_round()}
-              </Button>
-            ) : null
-          }
           isRoundLoaded={round !== null}
           market={market}
-          closed={closed}
-          onClosed={() => setConfirmedClosed(true)}
-          end={end}
+          closed={isClosed}
+          onClosed={close}
+          next={next}
+          hasLeft={hasLeft}
+          onLeave={leave}
+          end={round?.end ?? 0n}
           now={now}
         />
       </main>

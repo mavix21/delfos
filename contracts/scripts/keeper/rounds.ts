@@ -1,5 +1,6 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
+import { TestnetRpc } from "../btc/rpc.ts";
 import {
   type Finality,
   HouseChain,
@@ -13,12 +14,14 @@ import {
   STARTS_PER_SEARCH,
   type ListedMarket,
 } from "../house/discovery.ts";
-import { ROUND_LENGTH, type Release } from "../house/terms.ts";
+import { OPENING_WINDOW, ROUND_LENGTH, type Release } from "../house/terms.ts";
 import { send } from "./errand.ts";
 import { Report, Reports, retryable } from "./reports.ts";
 
 const CAPTURE_GRACE = 900;
 const CONCURRENT_READS = 8;
+const SHORTEST_REST = 30_000;
+const LONGEST_REST = 900_000;
 
 type Result = Exclude<Finality, "Open">;
 
@@ -55,6 +58,15 @@ const captureOrMiss = Effect.fn("captureOrMiss")(function* (
     return yield* publish(
       Report.Captured({ at, ...recorded, transaction: null }),
     );
+  }
+
+  const isTooLateToOpen = now >= at + OPENING_WINDOW;
+
+  if (
+    isTooLateToOpen &&
+    (yield* chain.marketAt(release.factory, at - ROUND_LENGTH)) === null
+  ) {
+    return;
   }
 
   if (now >= at + CAPTURE_GRACE) {
@@ -180,7 +192,11 @@ export const roundKeeper = (release: Release, payer: string) => {
   const claims = new Set<Claim>();
   const unreturned = new Set<ListedMarket>();
   let newestAwaited: number | null = null;
-  let searchedThrough: number | null = null;
+
+  let searched: { readonly from: number; readonly through: number } | null =
+    null;
+
+  let oldest: number | null = null;
 
   const awaitGridTimes = (now: number) => {
     const newest = now - (now % ROUND_LENGTH);
@@ -198,19 +214,28 @@ export const roundKeeper = (release: Release, payer: string) => {
   };
 
   const findEndedRounds = Effect.gen(function* () {
-    const chain = yield* HouseChain;
-    const now = yield* chain.ledgerTime;
+    const { closeTime: now } = yield* (yield* TestnetRpc).latestLedger;
     const newestEnded = now - (now % ROUND_LENGTH) - ROUND_LENGTH;
 
-    searchedThrough ??=
-      (yield* firstPossibleStart(release.factory)) - ROUND_LENGTH;
+    const searching = searched ?? {
+      from: newestEnded + ROUND_LENGTH,
+      through: newestEnded,
+    };
 
-    const from = searchedThrough + ROUND_LENGTH;
+    oldest ??= yield* firstPossibleStart(release.factory);
 
-    const through = Math.min(
-      newestEnded,
-      searchedThrough + STARTS_PER_SEARCH * ROUND_LENGTH,
-    );
+    const isBehind = searching.through < newestEnded;
+
+    const from = isBehind
+      ? searching.through + ROUND_LENGTH
+      : Math.max(oldest, searching.from - STARTS_PER_SEARCH * ROUND_LENGTH);
+
+    const through = isBehind
+      ? Math.min(
+          newestEnded,
+          searching.through + STARTS_PER_SEARCH * ROUND_LENGTH,
+        )
+      : searching.from - ROUND_LENGTH;
 
     if (from > through) return true;
 
@@ -222,9 +247,12 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     for (const round of pending) unresolved.add(round);
 
-    searchedThrough = through;
+    searched = {
+      from: Math.min(from, searching.from),
+      through: Math.max(through, searching.through),
+    };
 
-    return through === newestEnded;
+    return false;
   });
 
   const search = Effect.map(
@@ -250,8 +278,25 @@ export const roundKeeper = (release: Release, payer: string) => {
     }
   });
 
+  const rests = new WeakMap<
+    ListedMarket,
+    { readonly length: number; readonly until: number }
+  >();
+
+  const restAfterFailure = Effect.fn("restAfterFailure")(function* (
+    item: ListedMarket,
+  ) {
+    const previous = rests.get(item)?.length ?? SHORTEST_REST / 2;
+    const length = Math.min(previous * 2, LONGEST_REST);
+
+    rests.set(item, {
+      length,
+      until: (yield* Clock.currentTimeMillis) + length,
+    });
+  });
+
   const takeNext = Effect.fn("takeNext")(function* <
-    A,
+    A extends ListedMarket,
     E extends { readonly message: string },
     R,
   >(
@@ -260,17 +305,28 @@ export const roundKeeper = (release: Release, payer: string) => {
     work: (item: A) => Effect.Effect<void, E, R>,
     isReady: (item: A) => boolean = () => true,
   ) {
-    const item = [...queue].find(isReady);
+    const now = yield* Clock.currentTimeMillis;
+    const ready = [...queue].filter(isReady);
+
+    const [newestRested] = ready
+      .filter((item) => (rests.get(item)?.until ?? 0) <= now)
+      .toSorted((one, other) => other.start - one.start);
+
+    const item = newestRested ?? ready[0];
 
     if (item === undefined) return;
 
     queue.delete(item);
     queue.add(item);
 
-    yield* attempt(
-      task(item),
-      work(item).pipe(Effect.andThen(Effect.sync(() => queue.delete(item)))),
-    );
+    const isDone = yield* attempt(task(item), Effect.as(work(item), true));
+
+    if (isDone) {
+      queue.delete(item);
+      rests.delete(item);
+    } else {
+      yield* restAfterFailure(item);
+    }
 
     yield* captureDue;
   });
