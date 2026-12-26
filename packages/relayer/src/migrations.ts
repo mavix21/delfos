@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
+import { marketIndex } from "./market-index.ts";
+
 const submissionJournal = Effect.gen(function* () {
   const sql = yield* SqlClient;
 
@@ -186,4 +188,5 @@ export const migrations = {
   "0002_shared_capacity": sharedCapacity,
   "0003_onboarding": onboarding,
   "0004_sign_in": signIn,
+  "0005_market_index": marketIndex,
 };

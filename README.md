@@ -45,6 +45,15 @@ The TanStack Start app in `apps/web` previews markets, trading and Cash with sam
 
 The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run keep:rounds` in `contracts` keeps the rounds running: it captures every fixing a round needs, lists each round while the feeds match the release, resolves it after its end, pays every winner and returns its pool to the house. It reads its work from the ledger, so a restart picks up rounds that ended while it was away, newest first. It finds winners in the last seven days of testnet events; an owner it cannot find can still redeem alone. `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json). Event markets and event resolution are not built yet.
 
+The `@delfos/indexer` package follows the released BTC Factory, its Markets and the Resolver on testnet. Run `bun run index:rounds` with the same `DATABASE_URL` as the Worker after migrating Postgres. It starts at the oldest retained ledger and saves progress with each batch. A restart resumes there. If RPC has already discarded the next ledger it stops with `HistoryGap` instead of skipping trades.
+
+The Worker serves read-only JSON under `/api/index/`. Successful responses include the first and last indexed ledgers. Share and USDC amounts are decimal strings in stroops. Round times are Unix seconds. Feed readings retain their original units.
+
+- `GET chart/<market>` returns YES probability in basis points at the seed and after each trade.
+- `GET portfolio/<owner>` returns settled shares, a live sell quote per held outcome when available and the payout after resolution.
+- `GET history/<owner>` returns the latest 50 owner events. Pass the returned `before` as `?before=...` for older entries.
+- `GET receipt/<market>` returns the listing, result and fixing evidence from the Resolver. A round past cutoff stays pending until finalization.
+
 The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
 
 The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes, queues one funding job and pays it $10 in test money from the treasury. The job keeps one request, so a retry resumes the same payment. Later registrations also pay jobs whose customer left. Payments stop when the day’s 100 credits are paid, the treasury holds under $10 or funding is paused, and the account stays valid meanwhile. Treasury payments have no public route.
@@ -86,6 +95,7 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | ---------------------- | ------------------------------------------------------------------------- |
 | `bun run setup`        | Prepare this machine; safe to run again                                   |
 | `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`                                |
+| `bun run index:rounds` | Follow testnet rounds into Postgres                                       |
 | `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding; restock test money |
 | `bun run rehearse`     | Rehearse accounts, credits and trades on testnet with throwaway keys      |
 | `bun run dev`          | Start the local Workers preview                                           |

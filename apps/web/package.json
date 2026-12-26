@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@delfos/account": "workspace:*",
+    "@delfos/indexer": "workspace:*",
     "@delfos/relayer": "workspace:*",
     "@delfos/ui": "workspace:*",
     "@tanstack/react-router": "1.171.0",

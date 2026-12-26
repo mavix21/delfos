@@ -1,5 +1,6 @@
 import { Ledger } from "@delfos/account/ledger";
 import { AccountRelease, isRelyingPartyOrigin } from "@delfos/account/release";
+import { INDEX_PATH, indexResponse } from "@delfos/indexer/api";
 import { SPONSORSHIP_PATH, SponsorshipGate } from "@delfos/relayer/gate";
 import {
   challengePage,
@@ -40,6 +41,10 @@ export default {
       !isRelyingPartyOrigin({ relyingPartyId: rp.value }, origin)
     ) {
       return new Response(null, { status: 404 });
+    }
+
+    if (pathname.startsWith(INDEX_PATH)) {
+      return Effect.runPromise(indexResponse(request, env.DATABASE_URL));
     }
 
     if (pathname.startsWith(SPONSORSHIP_PATH)) {

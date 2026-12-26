@@ -28,7 +28,8 @@
     "build": "turbo build",
     "test": "turbo test",
     "dev": "turbo dev",
-    "e2e": "bun run --cwd apps/web e2e"
+    "e2e": "bun run --cwd apps/web e2e",
+    "index:rounds": "bun packages/indexer/src/run.ts"
   },
   "dependencies": {
     "effect": "catalog:"

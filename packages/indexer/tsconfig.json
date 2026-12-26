@@ -1,0 +1,14 @@
+{
+  "extends": "@delfos/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["bun"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": ["@effect/vitest", "effect/sql"]
+      }
+    ]
+  },
+  "include": ["src"]
+}
