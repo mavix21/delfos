@@ -1,8 +1,8 @@
 import { resolve4, resolve6 } from "node:dns/promises";
 
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 
-import { passed, requireThat } from "./report.ts";
+import { leftOpen, passed, requireThat } from "./report.ts";
 
 const ASSOCIATIONS = [
   "/.well-known/webauthn",
@@ -29,27 +29,85 @@ const PROTECTIONS = {
   ],
 };
 
+type Finding = "found" | "absent" | "unclear";
+
+const REFUSED = "ECONNREFUSED";
+
+const NO_RECORD = ["ENOTFOUND", "ENODATA"];
+
+const NOT_FOUND = [404, 410];
+
+class ProbeUnanswered extends Schema.TaggedError<ProbeUnanswered>()(
+  "ProbeUnanswered",
+  { probe: Schema.String, code: Schema.String },
+) {
+  override get message() {
+    return `${this.probe} gave no answer: ${this.code}`;
+  }
+}
+
+const Coded = Schema.Struct({ code: Schema.String });
+
+const codeOf = Schema.decodeUnknownOption(Coded);
+
+const attempt = <A>(probe: string, run: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) =>
+      new ProbeUnanswered({
+        probe,
+        code: Option.match(codeOf(cause), {
+          onNone: () => "unknown",
+          onSome: ({ code }) => code,
+        }),
+      }),
+  });
+
 const visit = (url: string) =>
-  Effect.tryPromise(() =>
+  attempt(url, () =>
     fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) }),
   );
 
-const answers = (url: string, isAnswer: (status: number) => boolean) =>
+const association = (url: string) =>
   visit(url).pipe(
-    Effect.map(({ status }) => isAnswer(status)),
-    Effect.orElseSucceed(() => false),
+    Effect.map(({ status }): Finding => {
+      if (status < 400) return "found";
+
+      return NOT_FOUND.includes(status) ? "absent" : "unclear";
+    }),
+    Effect.orElseSucceed((): Finding => "unclear"),
   );
 
-const isFound = (status: number) => status < 400;
+const service = (url: string, host: string) =>
+  visit(url).pipe(
+    Effect.map(({ status, headers }): Finding => {
+      if (headers.get("location")?.startsWith(`https://${host}/`)) {
+        return "absent";
+      }
 
-const isService = (status: number) =>
-  status < 300 || (status >= 400 && status < 500);
+      return status < 500 ? "found" : "unclear";
+    }),
+    Effect.catchTag("ProbeUnanswered", ({ code }) =>
+      Effect.succeed<Finding>(code === REFUSED ? "absent" : "unclear"),
+    ),
+  );
 
-const resolves = (name: string) =>
-  Effect.promise(() =>
-    Promise.any([resolve4(name), resolve6(name)]).then(
-      () => true,
-      () => false,
+const record = (name: string) =>
+  Effect.forEach([resolve4, resolve6], (resolve) =>
+    attempt(name, () => resolve(name)).pipe(
+      Effect.as<Finding>("found"),
+      Effect.catchTag("ProbeUnanswered", ({ code }) =>
+        Effect.succeed<Finding>(
+          NO_RECORD.includes(code) ? "absent" : "unclear",
+        ),
+      ),
+    ),
+  ).pipe(
+    Effect.map(
+      (findings): Finding =>
+        findings.find((finding) => finding === "found") ??
+        findings.find((finding) => finding === "unclear") ??
+        "absent",
     ),
   );
 
@@ -68,35 +126,54 @@ export const verifyIsolation = Effect.fn("verifyIsolation")(function* (
     );
   }
 
-  for (const path of ASSOCIATIONS) {
-    yield* requireThat(
-      "no related origin or app shares the passkeys",
-      !(yield* answers(`https://${host}${path}`, isFound)),
-      path,
-    );
-  }
-
-  for (const port of OTHER_PORTS) {
-    const url = port.replace("//:", `//${host}:`);
-
-    yield* requireThat(
-      "no other service answers on the signing host",
-      !(yield* answers(url, isService)),
-      url,
-    );
-  }
+  yield* passed("the signing page sends its protections", { host });
 
   const child = `${crypto.randomUUID()}.${host}`;
 
-  yield* requireThat(
+  yield* requireAbsent(
+    "no related origin or app shares the passkeys",
+    ASSOCIATIONS.map((path) => `https://${host}${path}`),
+    association,
+  );
+  yield* requireAbsent(
+    "no other service answers on the signing host",
+    OTHER_PORTS.map((port) => port.replace("//:", `//${host}:`)),
+    (url) => service(url, host),
+  );
+  yield* requireAbsent(
     "no wildcard record covers a child host",
-    !(yield* resolves(child)),
-    child,
+    [child],
+    record,
+  );
+  yield* leftOpen(
+    "exclusive control of the signing host",
+    "confirm in the DNS zone that no child host exists and that only Delfos controls this one",
+  );
+});
+
+const requireAbsent = Effect.fn("requireAbsent")(function* (
+  check: string,
+  targets: ReadonlyArray<string>,
+  probe: (target: string) => Effect.Effect<Finding>,
+) {
+  const probes = yield* Effect.forEach(
+    targets,
+    (target) => Effect.map(probe(target), (finding) => ({ target, finding })),
+    { concurrency: "unbounded" },
   );
 
-  yield* passed("the signing host stands alone", {
-    host,
-    remaining:
-      "Confirm in the DNS zone that no named child host exists and that only Delfos controls this one",
-  });
+  const named = (finding: Finding) =>
+    probes
+      .filter((probed) => probed.finding === finding)
+      .map(({ target }) => target)
+      .join(", ");
+
+  const found = named("found");
+  const unclear = named("unclear");
+
+  yield* requireThat(check, found === "", found);
+
+  yield* unclear
+    ? leftOpen(check, `no clear answer from ${unclear}`)
+    : passed(check, { targets });
 });

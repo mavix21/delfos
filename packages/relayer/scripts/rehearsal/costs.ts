@@ -1,18 +1,17 @@
 import { FEE_CEILINGS } from "@delfos/account/sponsored-operation";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { DAILY_FEE_CEILING } from "../../src/journal.ts";
 import { sharedCapacity } from "../../src/shared-capacity.ts";
 import { horizon } from "../testnet-accounts.ts";
+import { TEN_TRADES_CEILING } from "./capacity.ts";
 import type { Customer } from "./customer.ts";
 import { ask } from "./direct.ts";
 import { chargedTransactions } from "./journal.ts";
-import { leftOpen, passed, requireThat, xlm } from "./report.ts";
+import { leftOpen, measured, passed, requireThat, xlm } from "./report.ts";
 import type { Stage } from "./stage.ts";
 
 const FIRST_CUSTOMER_CEILING = 9_000_000n;
-
-const TEN_TRADES_CEILING = 36_000_000n;
 
 const TRADES_COMPARED = 10;
 
@@ -21,7 +20,21 @@ const CEILINGS = {
   credit: FEE_CEILINGS.TreasuryPayment,
   buy: FEE_CEILINGS.Trade,
   sell: FEE_CEILINGS.Trade,
+  restore: FEE_CEILINGS.Restore,
 };
+
+const Amount = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0));
+
+const Purchase = Schema.Struct({ source_amount: Amount, amount: Amount });
+
+const Balances = Schema.Struct({
+  balances: Schema.Array(
+    Schema.Struct({
+      asset_code: Schema.optional(Schema.String),
+      balance: Amount,
+    }),
+  ),
+});
 
 type Charged = Effect.Success<ReturnType<typeof chargedTransactions>>[number];
 
@@ -50,25 +63,33 @@ export const reportCosts = Effect.fn("reportCosts")(function* (
     transactions.filter(({ account }) => account === customer.account),
   );
   yield* reportInventory(stage);
+  yield* reportReserves(stage);
 
-  yield* passed("sponsor headroom after the rehearsal", {
+  yield* measured("the shared capacity after the rehearsal", {
     ...(yield* sharedCapacity.pipe(Effect.provide(stage.shared))),
     dailyBudgetXlm: xlm(DAILY_FEE_CEILING),
   });
+  yield* leftOpen(
+    "shared setup and maintenance per active customer",
+    "it needs a real count of active customers",
+  );
+  yield* leftOpen(
+    "Worker, RPC and database usage",
+    "it needs the hosted Worker's own metrics",
+  );
 });
 
 const compareCustomer = Effect.fn("compareCustomer")(function* (
   transactions: ReadonlyArray<Charged>,
 ) {
-  const setup = transactions.filter(
+  const settled = transactions.filter(({ successful }) => successful);
+
+  const setup = settled.filter(
     ({ kind }) => kind === "creation" || kind === "credit",
   );
 
-  const trades = transactions
-    .filter(
-      ({ kind, successful }) =>
-        successful && (kind === "buy" || kind === "sell"),
-    )
+  const trades = settled
+    .filter(({ kind }) => kind === "buy" || kind === "sell")
     .slice(0, TRADES_COMPARED);
 
   const [first] = trades;
@@ -104,14 +125,41 @@ const reportInventory = Effect.fn("reportInventory")(function* ({
     horizon.payments().forAccount(treasury.publicKey()).limit(200).call(),
   );
 
-  const purchases = records.flatMap((record) =>
-    record.type === "path_payment_strict_receive"
-      ? [{ testXlm: record.source_amount, testUsdc: record.amount }]
-      : [],
+  const purchases = yield* Schema.decodeUnknownEffect(Schema.Array(Purchase))(
+    records.filter(({ type }) => type === "path_payment_strict_receive"),
   );
 
-  yield* passed("the exchange price of test money, apart from fees", {
-    purchases,
+  yield* measured("the exchange price of test money, apart from fees", {
+    purchases: purchases.map(({ source_amount, amount }) => ({
+      testXlm: source_amount,
+      testUsdc: amount,
+    })),
+  });
+});
+
+const reportReserves = Effect.fn("reportReserves")(function* ({
+  release,
+  treasury,
+}: Stage) {
+  const [sponsorHolds, treasuryHolds] = yield* Effect.forEach(
+    [release.sponsor, treasury.publicKey()],
+    (payer) =>
+      ask("the reserves", () => horizon.loadAccount(payer)).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Balances)),
+        Effect.map(({ balances }) =>
+          Object.fromEntries(
+            balances.map(({ asset_code = "XLM", balance }) => [
+              asset_code,
+              balance,
+            ]),
+          ),
+        ),
+      ),
+  );
+
+  yield* measured("what the sponsor and the treasury still hold", {
+    sponsor: sponsorHolds ?? {},
+    treasury: treasuryHolds ?? {},
   });
 });
 

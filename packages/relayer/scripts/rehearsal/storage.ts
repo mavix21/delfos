@@ -7,8 +7,25 @@ import { Operation, rpc, SorobanDataBuilder, xdr } from "@stellar/stellar-sdk";
 import { Effect, Schema } from "effect";
 
 import { ask, compose, submitAs } from "./direct.ts";
-import { leftOpen, passed, RehearsalFailed, xlm } from "./report.ts";
+import {
+  leftOpen,
+  passed,
+  RehearsalFailed,
+  requireThat,
+  xlm,
+} from "./report.ts";
 import type { Stage } from "./stage.ts";
+
+const CONFIRMATION_LEDGERS = 24;
+
+const Ledgers = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+const Lifetimes = Schema.Struct({
+  latestLedger: Ledgers,
+  entries: Schema.Array(Schema.Struct({ liveUntilLedgerSeq: Ledgers })),
+});
+
+const ArchivedEntries = Schema.Array(Ledgers);
 
 export const rehearseRenewal = Effect.fn("rehearseRenewal")(function* ({
   release,
@@ -30,6 +47,13 @@ export const rehearseRenewal = Effect.fn("rehearseRenewal")(function* ({
   );
 
   const after = yield* ledgersLeft(keys);
+
+  yield* requireThat(
+    "every shared entry reaches the longest lifetime",
+    after.length === keys.length &&
+      after.every((left) => left >= longest - CONFIRMATION_LEDGERS),
+    `${after.join(", ")} of ${longest} ledgers`,
+  );
 
   yield* passed("the shared account code and verifier are renewed", {
     ledgersLeftBefore: before,
@@ -66,9 +90,11 @@ export const rehearseArchivedReturn = Effect.fn("rehearseArchivedReturn")(
 
     const { hash, charged } = yield* submitAs(treasury, readOwnerRule(account));
 
+    const stillArchived = yield* archivedEntries(treasury.publicKey(), account);
+
+    yield* requireThat(check, stillArchived === 0, `${stillArchived} archived`);
     yield* passed(check, {
       account,
-      archivedAfter: yield* archivedEntries(treasury.publicKey(), account),
       hash,
       chargedXlm: xlm(charged),
     });
@@ -98,9 +124,13 @@ const archivedEntries = Effect.fn("archivedEntries")(function* (
 
   const { ext } = simulation.transactionData.build();
 
-  return ext.type === "resourceExt"
-    ? ext.resourceExt.archivedSorobanEntries.length
-    : 0;
+  if (ext.type !== "resourceExt") return 0;
+
+  const { length } = yield* Schema.decodeUnknownEffect(ArchivedEntries)(
+    ext.resourceExt.archivedSorobanEntries,
+  );
+
+  return length;
 });
 
 const ledgersLeft = Effect.fn("ledgersLeft")(function* (
@@ -109,11 +139,10 @@ const ledgersLeft = Effect.fn("ledgersLeft")(function* (
   const { entries, latestLedger } = yield* ask(
     "the shared lifetimes",
     (server) => server.getLedgerEntries(...keys),
-  );
+  ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Lifetimes)));
 
   return entries.map(
-    ({ liveUntilLedgerSeq = latestLedger }) =>
-      liveUntilLedgerSeq - latestLedger,
+    ({ liveUntilLedgerSeq }) => liveUntilLedgerSeq - latestLedger,
   );
 });
 
@@ -140,5 +169,7 @@ const longestLifetime = Effect.gen(function* () {
     });
   }
 
-  return setting.configSetting.stateArchivalSettings.maxEntryTtl;
+  return yield* Schema.decodeUnknownEffect(Ledgers)(
+    setting.configSetting.stateArchivalSettings.maxEntryTtl,
+  );
 });

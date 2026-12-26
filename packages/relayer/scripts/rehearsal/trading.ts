@@ -7,6 +7,7 @@ import { Operation } from "@stellar/stellar-sdk";
 import { Clock, Effect, Option, Ref, Schedule, Schema } from "effect";
 
 import { QuoteBody, SponsorshipAnswer } from "../../src/answer.ts";
+import { watchCapacity } from "./capacity.ts";
 import { type Customer, unexpected } from "./customer.ts";
 import { submitAs } from "./direct.ts";
 import { sentEnvelopes } from "./journal.ts";
@@ -31,7 +32,21 @@ const quoteBody = Schema.encodeSync(Schema.fromJsonString(QuoteBody));
 
 const { Failed, Quoted, Settled } = SponsorshipAnswer.guards;
 
-const isWaiting = SponsorshipAnswer.isAnyOf(["Pending"]);
+const isUnresolved = SponsorshipAnswer.isAnyOf(["Pending", "Busy"]);
+
+const isUnquoted = SponsorshipAnswer.isAnyOf(["Busy", "Refused"]);
+
+const wasNeverSent = SponsorshipAnswer.isAnyOf(["Expired", "Refused"]);
+
+const isStale = Schema.is(Schema.Literals(["quote", "refused"]));
+
+class QuoteLost extends Schema.TaggedError<QuoteLost>()("QuoteLost", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `No price held long enough to sign: ${this.reason}`;
+  }
+}
 
 type Market = TradeOrder["market"];
 
@@ -43,12 +58,7 @@ export const openRound = Effect.fn("openRound")(function* (seconds: bigint) {
 
   while (unlisted < UNLISTED_CHECKS) {
     const { closeTime } = yield* ledger.latest;
-
-    const round = yield* currentRound.pipe(
-      Effect.catchTag("TradeRejected", () =>
-        Effect.succeed({ end: closeTime, market: null }),
-      ),
-    );
+    const round = yield* currentRound;
 
     if (round.market && round.end - closeTime >= seconds) {
       return Option.some(round.market);
@@ -75,6 +85,8 @@ const openTrader = Effect.fn("openTrader")(function* (
     passkeys,
   );
 
+  const answers = yield* Ref.make<ReadonlyArray<string>>([]);
+
   const quote = (order: TradeOrder) =>
     customer.browser.post(
       "quote",
@@ -88,33 +100,61 @@ const openTrader = Effect.fn("openTrader")(function* (
   const review = Effect.fn("review")(function* (order: TradeOrder) {
     const quoted = yield* quote(order);
 
+    if (isUnquoted(quoted)) {
+      return yield* new QuoteLost({ reason: quoted._tag });
+    }
+
     if (!Quoted(quoted)) return yield* unexpected("a price", quoted);
 
-    const { confirm } = yield* prepare(order, quoted);
+    const { confirm } = yield* prepare(order, quoted).pipe(
+      Effect.catchTag("TradeRejected", (rejected) =>
+        Effect.fail(
+          isStale(rejected.reason)
+            ? new QuoteLost({ reason: rejected.reason })
+            : rejected,
+        ),
+      ),
+    );
 
     return { confirm, record: quoted.record };
   });
 
   const sign = Effect.fn("sign")(function* (order: TradeOrder) {
+    const promptsBefore = customer.assertions();
+
     const { confirm, record } = yield* review(order).pipe(
-      Effect.retry({ schedule: Schedule.spaced("2 seconds"), times: 5 }),
+      Effect.retry({
+        schedule: Schedule.spaced("2 seconds"),
+        times: 5,
+        while: ({ _tag }) => _tag === "QuoteLost",
+      }),
     );
 
     const { intent, authorization } = yield* confirm;
+    const prompts = customer.assertions() - promptsBefore;
+
+    yield* requireThat(
+      "one owner approval per trade",
+      prompts === 1,
+      `${prompts} approvals`,
+    );
 
     return JSON.stringify({ record, intent, authorization });
   });
 
   const submit = (body: string) =>
     customer.browser.post("trade", body).pipe(
+      Effect.tap(({ _tag }) =>
+        Ref.update(answers, (earlier) => [...earlier, _tag]),
+      ),
       Effect.repeat({
         schedule: Schedule.spaced("2 seconds"),
-        times: 20,
-        while: isWaiting,
+        times: 45,
+        while: isUnresolved,
       }),
     );
 
-  return { quote, sign, submit, account: customer.account };
+  return { quote, sign, submit, answers: Ref.get(answers) };
 });
 
 const settle = Effect.fn("settle")(function* (
@@ -138,7 +178,6 @@ export const rehearseTrades = Effect.fn("rehearseTrades")(function* (
   market: Market,
 ) {
   const trader = yield* openTrader(stage, customer);
-  const promptsBefore = customer.assertions();
 
   const cashOut = Effect.fn("cashOut")(function* (
     outcome: TradeOrder["outcome"],
@@ -172,13 +211,6 @@ export const rehearseTrades = Effect.fn("rehearseTrades")(function* (
 
   const { cash } = yield* holdings(market, customer.account, null);
   const last = yield* settle(trader, buy(market, "Yes", cash));
-  const prompts = customer.assertions() - promptsBefore;
-
-  yield* requireThat(
-    "one owner approval per trade",
-    prompts === 10,
-    `${prompts} approvals for 10 trades`,
-  );
 
   yield* passed("ten trades settle with one owner approval each", {
     market,
@@ -220,15 +252,13 @@ const rehearseCancellation = Effect.fn("rehearseCancellation")(function* (
     refusal.message,
   );
 
+  yield* passed(CANCELLED, { market });
+
   const quoted = yield* dismissed.quote(buy(market, "Yes", BEYOND_ANY_CASH));
 
-  if (!Quoted(quoted)) {
-    return yield* unexpected("a price for any trade size", quoted);
-  }
+  if (!Quoted(quoted)) return yield* unexpected("a $10,000 price", quoted);
 
-  yield* passed("a cancelled approval sends nothing and no size is refused", {
-    market,
-  });
+  yield* passed("a $10,000 buy gets a price", { market });
 });
 
 const rehearseReplay = Effect.fn("rehearseReplay")(function* (
@@ -296,38 +326,50 @@ export const rehearseTradingCrowd = Effect.fn("rehearseTradingCrowd")(
   function* (stage: Stage, crowd: ReadonlyArray<Customer>, market: Market) {
     const startedAt = yield* Clock.currentTimeMillis;
 
-    const trades = yield* Effect.forEach(
-      crowd,
-      Effect.fn("tradeTogether")(function* (customer, index) {
-        const trader = yield* openTrader(stage, customer);
-        const answers = yield* Ref.make<ReadonlyArray<string>>([]);
-        const order = buy(market, index % 2 === 0 ? "Yes" : "No", DOLLAR);
+    const { result: trades, peak } = yield* watchCapacity(
+      stage,
+      crowd.length,
+      Effect.forEach(
+        crowd,
+        Effect.fn("tradeTogether")(function* (customer, index) {
+          const trader = yield* openTrader(stage, customer);
+          const { cash } = yield* holdings(market, customer.account, null);
+          const order = buy(market, index % 2 === 0 ? "Yes" : "No", DOLLAR);
 
-        yield* trader.sign(order).pipe(
-          Effect.flatMap(trader.submit),
-          Effect.tap(({ _tag }) =>
-            Ref.update(answers, (earlier) => [...earlier, _tag]),
-          ),
-          Effect.repeat({ until: Settled, times: 10 }),
-          Effect.filterOrFail(Settled, (answer) =>
-            unexpected("a settled trade in a crowd", answer),
-          ),
-        );
+          const answer = yield* trader
+            .sign(order)
+            .pipe(
+              Effect.flatMap(trader.submit),
+              Effect.repeat({ while: wasNeverSent, times: 10 }),
+            );
 
-        const now = yield* Clock.currentTimeMillis;
+          if (!Settled(answer)) {
+            return yield* unexpected("a settled trade in a crowd", answer);
+          }
 
-        return {
-          answers: yield* Ref.get(answers),
-          seconds: Math.round((now - startedAt) / 1_000),
-        };
-      }),
-      { concurrency: "unbounded" },
+          const now = yield* Clock.currentTimeMillis;
+          const left = yield* holdings(market, customer.account, null);
+
+          yield* requireThat(
+            "one order spends once",
+            cash - left.cash === DOLLAR,
+            `${cash - left.cash} units spent`,
+          );
+
+          return {
+            answers: yield* trader.answers,
+            seconds: Math.round((now - startedAt) / 1_000),
+          };
+        }),
+        { concurrency: "unbounded" },
+      ),
     );
 
-    yield* passed("customers trading together all settle", {
+    yield* passed("customers trading together each settle one order", {
       market,
       answers: trades.map(({ answers }) => answers),
       secondsToReceipt: trades.map(({ seconds }) => seconds),
+      ...peak,
     });
   },
 );

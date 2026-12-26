@@ -41,12 +41,12 @@ export const rehearseReturn = Effect.fn("rehearseReturn")(function* (
   }
 
   yield* requireThat(
-    "a remembered browser reads without a prompt",
+    "a known account reads without a prompt",
     cash === TEST_CREDIT && customer.assertions() === 0,
     `${cash} in Cash after ${customer.assertions()} assertions`,
   );
 
-  yield* passed("a remembered browser reads Cash without a prompt", {
+  yield* passed("a known account reads its Cash without a prompt", {
     creation: transactionHash,
     assertions: customer.assertions(),
   });
@@ -61,6 +61,11 @@ export const rehearseReturn = Effect.fn("rehearseReturn")(function* (
     return yield* unexpected("a sign-in used only once", repeated);
   }
 
+  yield* requireThat(
+    "one assertion signs in",
+    customer.assertions() === 1,
+    `${customer.assertions()} assertions`,
+  );
   yield* requireOneCredit(stage, customer);
 
   yield* passed("a clean browser finds the same account with one assertion", {
@@ -78,6 +83,8 @@ const requireOneCredit = Effect.fn("requireOneCredit")(function* (
   const credits = envelopes.filter(
     (envelope) =>
       envelope.account === account &&
+      envelope.purpose === "Operation" &&
+      envelope.outcome === "Succeeded" &&
       envelope.payer === stage.treasury.publicKey(),
   );
 
