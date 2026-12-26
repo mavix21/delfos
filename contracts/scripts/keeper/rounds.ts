@@ -237,28 +237,37 @@ export const roundKeeper = (release: Release, payer: string) => {
         )
       : searching.from - ROUND_LENGTH;
 
-    if (from > through) return true;
+    if (from > through) return null;
 
     const listed = yield* listedMarkets(release.factory, from, through);
-
-    const pending = yield* Effect.filter(listed, isOpenOrUnpaid, {
-      concurrency: CONCURRENT_READS,
-    });
-
-    for (const round of pending) unresolved.add(round);
 
     searched = {
       from: Math.min(from, searching.from),
       through: Math.max(through, searching.through),
     };
 
-    return false;
+    return listed;
   });
 
-  const search = Effect.map(
-    attempt("find ended rounds", findEndedRounds),
-    (isCaughtUp) => isCaughtUp ?? true,
-  );
+  const search = Effect.gen(function* () {
+    const listed = yield* attempt("find ended rounds", findEndedRounds);
+
+    if (listed === null) return true;
+
+    yield* Effect.forEach(
+      listed.toReversed(),
+      (round) =>
+        Effect.map(
+          attempt(`resolve ${round.start}`, isOpenOrUnpaid(round)),
+          (pending) => {
+            if (pending !== false) unresolved.add(round);
+          },
+        ),
+      { concurrency: CONCURRENT_READS, discard: true },
+    );
+
+    return false;
+  });
 
   const captureDue = Effect.gen(function* () {
     const chain = yield* HouseChain;

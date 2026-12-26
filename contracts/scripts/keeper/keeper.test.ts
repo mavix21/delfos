@@ -163,7 +163,7 @@ describe("round keeper", () => {
       Effect.gen(function* () {
         const ledger = testnet(START + 1_200);
 
-        ledger.stateReadSeconds = 5;
+        ledger.stateReadSeconds = 8;
         ledger.fixings = fixed(START);
 
         for (let start = START - 80 * 300; start < START; start += 300) {
@@ -299,6 +299,10 @@ describe("round keeper", () => {
       Effect.gen(function* () {
         const ledger = testnet(START + 34);
         const older = roundOf(RELEASE, START - 5_100);
+        const unreadable = roundOf(RELEASE, START - 4_800);
+
+        ledger.registry.set(unreadable.start, unreadable);
+        ledger.unreadableMarkets.add(unreadable.market);
 
         for (const start of [START - 4_200, START - 4_500]) {
           const stuck = roundOf(RELEASE, start);
