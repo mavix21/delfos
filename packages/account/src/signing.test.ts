@@ -86,6 +86,15 @@ const refusals: ReadonlyArray<{
   readonly reason: TradeFault | "rule";
 }> = [
   {
+    name: "the event resolver runs replacement code",
+    arrange: () => {
+      footballMarket();
+      chain.executables.set(eventPlan.resolver, "cc".repeat(32));
+    },
+    tag: "TradeRejected",
+    reason: "market",
+  },
+  {
     name: "the event factory names a replacement resolver",
     arrange: () => {
       footballMarket();
@@ -327,22 +336,16 @@ describe("owner-signed trades", () => {
       }).pipe(Effect.provide(Ledger.testnet)),
   );
 
-  it.effect(
-    "an event listing needs its own registry and approved resolver code",
-    () =>
-      Effect.gen(function* () {
-        footballMarket();
-        const offer = yield* prepared();
-        const signed = yield* offer.confirm;
-        assert.strictEqual(
-          signed.authorization,
-          fixture.trades.buy.authorization,
-        );
-        chain.executables.set(eventPlan.resolver, "cc".repeat(32));
-        const refused = yield* Effect.flip(offerTrade(release, order));
-        assert.instanceOf(refused, TradeRejected);
-        assert.deepInclude(refused, { reason: "market" });
-      }).pipe(Effect.provide(Ledger.testnet)),
+  it.effect("signs a trade listed by the separate event factory", () =>
+    Effect.gen(function* () {
+      footballMarket();
+      const offer = yield* prepared();
+      const signed = yield* offer.confirm;
+      assert.strictEqual(
+        signed.authorization,
+        fixture.trades.buy.authorization,
+      );
+    }).pipe(Effect.provide(Ledger.testnet)),
   );
 
   it.effect.each(["buy", "sell"] as const)(

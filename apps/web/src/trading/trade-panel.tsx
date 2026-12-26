@@ -506,7 +506,7 @@ export function useTrading(
               setup={setup}
               setSetup={setSetup}
               account={account}
-              showHoldings={showsForm}
+              showHoldings={showsForm && balances !== undefined}
               view={view}
               unread={unread ? failures[unread]() : undefined}
               onChange={refresh}

@@ -6,7 +6,7 @@ import { TabPanel } from "@delfos/ui/components/tabs";
 import { useNavigation } from "../components/navigation";
 import type { ReactNode } from "react";
 import { AppShell } from "../components/app-shell";
-import { Football, MatchHero } from "../markets/football";
+import { MatchHero } from "../markets/football";
 import { indexes, useIndex } from "../markets/indexed";
 import { Markets } from "../markets/markets";
 import { Portfolio } from "../markets/portfolio";
@@ -155,9 +155,9 @@ function Market() {
             live={live}
             chart={chart}
             onLive={onLive}
+            onOpen={(id) => select("buy", "Yes", id)}
             onBuy={(outcome) => select("buy", outcome)}
           />
-          <Football now={now} onOpen={(id) => select("buy", "Yes", id)} />
         </TabPanel>
       )}
       <TabPanel value={match ? "markets" : "live"} keepMounted>
@@ -242,7 +242,8 @@ function Market() {
           now={now}
           through={through}
           onLive={() => {
-            onLive();
+            if (match && !isPending && !view?.unsettled) select("buy", "Yes");
+            else onLive();
 
             if (account === null)
               requestAnimationFrame(() =>

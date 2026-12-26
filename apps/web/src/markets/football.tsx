@@ -1,4 +1,7 @@
-import type { MatchReceipt } from "@delfos/indexer/responses";
+import type {
+  Football as Fixtures,
+  MatchReceipt,
+} from "@delfos/indexer/responses";
 import { Button } from "@delfos/ui/components/button";
 import { SkeletonBlock, Orbit, PolarStar } from "@delfos/ui/components/loading";
 import { Detail, Moment } from "@delfos/ui/components/stage";
@@ -8,7 +11,6 @@ import { Sheet } from "@delfos/ui/components/overlays";
 import { MarketGrid } from "../components/market-browser";
 import { PageSection } from "../components/layout";
 import { symbols } from "../components/market";
-import { useNavigation } from "../components/navigation";
 import { m } from "../paraglide/messages.js";
 import { dollars } from "../trading/amounts";
 import { transactionUrl } from "../trading/explorer";
@@ -21,64 +23,46 @@ type Receipt = typeof MatchReceipt.Type;
 
 export function Football({
   now,
+  matches,
+  list,
   onOpen,
 }: {
   now: bigint;
+  matches: typeof Fixtures.Type.matches;
+  list: boolean;
   onOpen: (market: string) => void;
 }) {
-  const { data, error } = useIndex(indexes.football, "football");
-  const { query, layout, result } = useNavigation();
   const [limit, setLimit] = useState(6);
-  const list = layout === "list";
-
-  const matches = data?.matches.filter(
-    ({ fixture, final }) =>
-      (result === "all" || final?.result === result) &&
-      m.home_win(fixture).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-
-  if (matches?.length === 0 || error) return null;
 
   return (
-    <PageSection title="Premier League">
+    <PageSection heading="h2" title="Premier League">
       <MarketGrid list={list}>
-        {matches
-          ? matches
-              .slice(0, limit)
-              .map(({ market, fixture, cutoff, final }) => (
-                <Button
-                  key={market}
-                  size="row"
-                  tone="plain"
-                  className={
-                    list
-                      ? "min-h-24 py-3"
-                      : "min-h-28 rounded-lg bg-surface p-4"
-                  }
-                  onClick={() => onOpen(market)}
-                >
-                  <img src={symbols.football} width="36" height="36" alt="" />
-                  <span className="grid grow gap-1 text-button wrap-anywhere">
-                    {m.home_win(fixture)}
-                    <span className="text-caption text-secondary">
-                      {final
-                        ? resultLabels[final.result]()
-                        : now >= cutoff
-                          ? m.pending_result()
-                          : moment(cutoff)}
-                    </span>
-                  </span>
-                  <ChevronRight size={18} className="shrink-0 text-secondary" />
-                </Button>
-              ))
-          : ["a", "b", "c"].map((key) => (
-              <SkeletonBlock
-                key={key}
-                className={list ? "h-24" : "h-28 rounded-lg"}
-              />
-            ))}
+        {matches.slice(0, limit).map(({ market, fixture, cutoff, final }) => (
+          <Button
+            key={market}
+            size="row"
+            tone="plain"
+            className={
+              list ? "min-h-24 py-3" : "min-h-28 rounded-lg bg-surface p-4"
+            }
+            onClick={() => onOpen(market)}
+          >
+            <img src={symbols.football} width="36" height="36" alt="" />
+            <span className="grid grow gap-1 text-button wrap-anywhere">
+              {m.home_win(fixture)}
+              <span className="text-caption text-secondary">
+                {final
+                  ? resultLabels[final.result]()
+                  : now >= cutoff
+                    ? m.pending_result()
+                    : moment(cutoff)}
+              </span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-secondary" />
+          </Button>
+        ))}
       </MarketGrid>
-      {matches && matches.length > limit && (
+      {matches.length > limit && (
         <Button
           tone="ghost"
           className="justify-self-center"
@@ -194,7 +178,7 @@ export function MatchHistory({
 }) {
   const { data, error } = useIndex(indexes.match, "receipt/" + market);
 
-  if (error) return <p>{m.match_unavailable()}</p>;
+  if (error) return <p className="min-h-96">{m.match_unavailable()}</p>;
 
   return data && data.market === market ? (
     <MatchEvidence receipt={data} transaction={transaction} />
@@ -222,7 +206,7 @@ export function MatchResult({ receipt }: { receipt: Receipt }) {
             : m.pending_result()}
       </p>
       <p className="text-caption text-secondary">
-        {final ? m.result() : m.closed_round()}
+        {final ? m.result() : m.match_closed()}
       </p>
     </Moment>
   );
@@ -242,7 +226,7 @@ export function MatchHero({
   const fixture = receipt?.rules.fixture;
 
   return (
-    <section className="grid min-h-96 content-between gap-6 rounded-xl bg-hero-surface p-4 text-on-hero mobile:min-h-112 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
+    <section className="grid min-h-96 grid-cols-1 content-between gap-6 rounded-xl bg-hero-surface p-4 text-on-hero mobile:min-h-112 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
       <div className="flex h-11 items-center gap-2 text-caption">
         <Button
           tone="plain"
@@ -262,9 +246,10 @@ export function MatchHero({
               <Button
                 tone="plain"
                 size="text"
+                aria-label={m.match_details()}
                 className="text-caption underline"
               >
-                {m.match_details()}
+                {m.details()}
               </Button>
             }
           >
@@ -272,10 +257,10 @@ export function MatchHero({
           </Sheet>
         )}
       </div>
-      <div className="grid min-h-32 content-center gap-3 mobile:min-h-48">
+      <div className="grid min-h-32 content-center gap-3 compact:min-h-40 mobile:min-h-48">
         {fixture ? (
           <>
-            <h1 className="text-headline text-balance wrap-anywhere mobile:text-display mobile:font-semibold">
+            <h1 className="text-subtitle text-balance wrap-anywhere compact:text-headline mobile:text-title mobile:font-semibold">
               {m.home_win(fixture)}
             </h1>
             <p className="text-caption">{m.draw_rule()}</p>

@@ -22,7 +22,7 @@ pub enum Error {
 
 #[contracttype]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResultKind {
+pub enum Resolution {
     Yes,
     No,
     Void,
@@ -40,7 +40,7 @@ pub enum Reason {
 #[derive(Clone)]
 pub struct Proposal {
     pub proposer: Address,
-    pub result: ResultKind,
+    pub result: Resolution,
     pub at: u64,
     pub until: u64,
 }
@@ -55,7 +55,7 @@ pub struct Dispute {
 #[contracttype]
 #[derive(Clone)]
 pub struct Decision {
-    pub result: ResultKind,
+    pub result: Resolution,
     pub reason: Reason,
     pub at: u64,
 }
@@ -88,7 +88,7 @@ pub struct Receipt {
 pub struct Finalized {
     #[topic]
     pub market: Address,
-    pub result: ResultKind,
+    pub result: Resolution,
     pub reason: Reason,
 }
 
@@ -136,7 +136,7 @@ fn decide(
     env: &Env,
     market: Address,
     mut receipt: Receipt,
-    result: ResultKind,
+    result: Resolution,
     reason: Reason,
 ) -> Result<(), Error> {
     let store = env.storage().persistent();
@@ -242,7 +242,7 @@ impl EventResolver {
         env: Env,
         market: Address,
         proposer: Address,
-        result: ResultKind,
+        result: Resolution,
     ) -> Result<(), Error> {
         let mut receipt = open(&env, &market)?;
         let at = env.ledger().timestamp();
@@ -288,7 +288,7 @@ impl EventResolver {
         Ok(())
     }
 
-    pub fn arbitrate(env: Env, market: Address, result: ResultKind) -> Result<(), Error> {
+    pub fn arbitrate(env: Env, market: Address, result: Resolution) -> Result<(), Error> {
         let receipt = open(&env, &market)?;
         if !matches!(receipt.claim, Claim::Disputed(..)) {
             return Err(Error::WrongPhase);
@@ -303,7 +303,7 @@ impl EventResolver {
     pub fn resolve(env: Env, market: Address) -> Result<(), Error> {
         let receipt = open(&env, &market)?;
         if env.ledger().timestamp() >= receipt.rules.deadline {
-            return decide(&env, market, receipt, ResultKind::Void, Reason::Deadline);
+            return decide(&env, market, receipt, Resolution::Void, Reason::Deadline);
         }
         let Claim::Proposed(proposal) = &receipt.claim else {
             return Err(Error::WrongPhase);

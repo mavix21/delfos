@@ -4,9 +4,9 @@ use crate::{
     world::{World, SEED},
 };
 use event_factory::EventFactoryClient;
-use event_resolver::{Error, EventResolverClient, Reason, ResultKind};
+use event_resolver::{Error, EventResolverClient, Reason, Resolution};
 use event_terms::{Fixture, BOND};
-use market::{Finality, Outcome, Resolution};
+use market::{Finality, Outcome};
 use soroban_sdk::{xdr::ToXdr, Address, IntoVal, String};
 
 const FINISH: u64 = CUTOFF + 7200;
@@ -46,8 +46,7 @@ fn resolver(world: &World) -> EventResolverClient<'_> {
     EventResolverClient::new(&world.env, &world.resolver)
 }
 
-fn finish(world: &World, market: &Address) {
-    world.at(FINISH);
+fn authorize_finish(world: &World, market: &Address) {
     let call = world.call(
         &world.resolver,
         "finish",
@@ -55,6 +54,11 @@ fn finish(world: &World, market: &Address) {
         vec![],
     );
     world.sign(&world.provider, call);
+}
+
+fn finish(world: &World, market: &Address) {
+    world.at(FINISH);
+    authorize_finish(world, market);
     resolver(world).finish(market);
 }
 
@@ -67,11 +71,11 @@ fn propose(world: &World, market: &Address) -> Signer {
         world.call(
             &world.resolver,
             "propose",
-            (market.clone(), author.address.clone(), ResultKind::Yes).into_val(&world.env),
+            (market.clone(), author.address.clone(), Resolution::Yes).into_val(&world.env),
             vec![transfer],
         ),
     );
-    resolver(world).propose(market, &author.address, &ResultKind::Yes);
+    resolver(world).propose(market, &author.address, &Resolution::Yes);
     author
 }
 
@@ -159,10 +163,14 @@ fn signed_listing_and_trade_pay_from_the_market_only_after_the_full_window() {
         &sale.expires_at,
     );
     assert_eq!(world.balance(&owner.address), cash);
+    world.at(CUTOFF + 5399);
+    authorize_finish(&world, &id);
+    assert_eq!(resolver.try_finish(&id), Err(Ok(Error::TooEarly)));
+    world.env.set_auths(&[]);
     world.at(FINISH);
     assert!(matches!(resolver.try_finish(&id), Err(Err(_))));
     assert_eq!(
-        resolver.try_propose(&id, &owner.address, &ResultKind::Yes),
+        resolver.try_propose(&id, &owner.address, &Resolution::Yes),
         Err(Ok(Error::TooEarly))
     );
     finish(&world, &id);
@@ -172,7 +180,7 @@ fn signed_listing_and_trade_pay_from_the_market_only_after_the_full_window() {
     world.at(FINISH + 3599);
     assert_eq!(resolver.try_resolve(&id), Err(Ok(Error::TooEarly)));
     assert_eq!(
-        resolver.try_arbitrate(&id, &ResultKind::No),
+        resolver.try_arbitrate(&id, &Resolution::No),
         Err(Ok(Error::WrongPhase))
     );
     world.at(FINISH + 3600);
@@ -181,7 +189,10 @@ fn signed_listing_and_trade_pay_from_the_market_only_after_the_full_window() {
         Err(Ok(Error::Closed))
     );
     resolver.resolve(&id);
-    assert_eq!(market.state().finality, Finality::Final(Resolution::Yes));
+    assert_eq!(
+        market.state().finality,
+        Finality::Final(market::Resolution::Yes)
+    );
     assert_eq!(market.redeem_for(&owner.address), min - sold);
     assert_eq!(resolver.claim(&id, &author.address), BOND);
     assert_eq!(
@@ -198,11 +209,15 @@ fn only_the_named_arbiter_can_overturn_a_disputed_proposal() {
     let resolver = resolver(&world);
     finish(&world, &id);
     let proposer = propose(&world, &id);
+    assert_eq!(
+        resolver.try_dispute(&id, &proposer.address),
+        Err(Ok(Error::WrongPhase))
+    );
     let challenger = challenge(&world, &id);
     world.at(FINISH + 3600);
     assert_eq!(resolver.try_resolve(&id), Err(Ok(Error::WrongPhase)));
     assert!(matches!(
-        resolver.try_arbitrate(&id, &ResultKind::No),
+        resolver.try_arbitrate(&id, &Resolution::No),
         Err(Err(_))
     ));
     world.sign(
@@ -210,14 +225,14 @@ fn only_the_named_arbiter_can_overturn_a_disputed_proposal() {
         world.call(
             &world.resolver,
             "arbitrate",
-            (id.clone(), ResultKind::No).into_val(&world.env),
+            (id.clone(), Resolution::No).into_val(&world.env),
             vec![],
         ),
     );
-    resolver.arbitrate(&id, &ResultKind::No);
+    resolver.arbitrate(&id, &Resolution::No);
     assert_eq!(
         world.market(&id).state().finality,
-        Finality::Final(Resolution::No)
+        Finality::Final(market::Resolution::No)
     );
     assert!(
         matches!(resolver.receipt(&id).finality,event_resolver::Finality::Final(decision) if decision.reason==Reason::Arbitrated)
@@ -239,7 +254,7 @@ fn missing_whistle_cannot_lock_the_pool() {
     assert_eq!(world.market(&id).redeem_pool(), SEED);
     assert_eq!(
         world.market(&id).state().finality,
-        Finality::Final(Resolution::Void)
+        Finality::Final(market::Resolution::Void)
     );
 }
 
@@ -253,13 +268,13 @@ fn the_deadline_ends_arbitration_and_returns_both_bonds() {
     let challenger = challenge(&world, &id);
     world.at(DEADLINE);
     assert_eq!(
-        resolver.try_arbitrate(&id, &ResultKind::Yes),
+        resolver.try_arbitrate(&id, &Resolution::Yes),
         Err(Ok(Error::Closed))
     );
     resolver.resolve(&id);
     assert_eq!(
         world.market(&id).state().finality,
-        Finality::Final(Resolution::Void)
+        Finality::Final(market::Resolution::Void)
     );
     assert_eq!(resolver.claim(&id, &proposer.address), BOND);
     assert_eq!(resolver.claim(&id, &challenger.address), BOND);
