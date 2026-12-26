@@ -70,7 +70,19 @@ export const verifyRelease = Effect.fn("verifyRelease")(function* (
   release: AccountRelease,
 ) {
   const ledger = yield* Ledger;
-  const network = yield* ledger.network;
+
+  const live = yield* Effect.all(
+    {
+      network: ledger.network,
+      hasSponsor: ledger.exists(accountKey(release.sponsor)),
+      hasAccountCode: ledger.exists(codeKey(release.accountWasmHash)),
+      verifierCode: ledger.executableHash(release.verifier.address),
+      hasVerifierCode: ledger.exists(codeKey(release.verifier.wasmHash)),
+    },
+    { concurrency: "unbounded" },
+  );
+
+  const { network, hasSponsor, hasAccountCode } = live;
 
   if (
     network.passphrase !== Networks.TESTNET ||
@@ -79,19 +91,17 @@ export const verifyRelease = Effect.fn("verifyRelease")(function* (
     return yield* new ReleaseRejected({ reason: "network" });
   }
 
-  if (!(yield* ledger.exists(accountKey(release.sponsor)))) {
+  if (!hasSponsor) {
     return yield* new ReleaseRejected({ reason: "sponsor" });
   }
 
-  if (!(yield* ledger.exists(codeKey(release.accountWasmHash)))) {
+  if (!hasAccountCode) {
     return yield* new ReleaseRejected({ reason: "account-code" });
   }
 
-  const running = yield* ledger.executableHash(release.verifier.address);
-
   if (
-    !Option.contains(running, release.verifier.wasmHash) ||
-    !(yield* ledger.exists(codeKey(release.verifier.wasmHash)))
+    !Option.contains(live.verifierCode, release.verifier.wasmHash) ||
+    !live.hasVerifierCode
   ) {
     return yield* new ReleaseRejected({ reason: "verifier" });
   }

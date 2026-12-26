@@ -7,7 +7,7 @@ import {
 import { ContractId } from "@delfos/account/release";
 import { Submission } from "@delfos/account/submission";
 import { offerTrade, type TradeOrder } from "@delfos/account/trade";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
 import { type Credit, SponsorshipAnswer } from "./answer.ts";
@@ -217,15 +217,17 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
 
             if (yield* queue.isFull("trade")) return busy;
 
-            const capacity = yield* relayer.sponsorCapacity(FEE_CEILINGS.Trade);
+            const offering = yield* Effect.forkScoped(
+              offerTrade(release, order).pipe(
+                Effect.provideService(Ledger, ledger),
+              ),
+            );
 
-            if (capacity === "Busy") return busy;
+            const capacity = yield* relayer.sponsorCapacity(FEE_CEILINGS.Trade);
 
             if (capacity !== "Open") return Unavailable.make({});
 
-            const { intent, fee } = yield* offerTrade(release, order).pipe(
-              Effect.provideService(Ledger, ledger),
-            );
+            const { intent, fee } = yield* Fiber.join(offering);
 
             return Quoted.make({
               intent,
@@ -237,6 +239,7 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               }),
             });
           },
+          Effect.scoped,
           Effect.catchTag("TradeRejected", () =>
             Effect.succeed(Refused.make({})),
           ),

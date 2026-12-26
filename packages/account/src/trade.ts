@@ -7,7 +7,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Fiber, Option, Schema } from "effect";
 
 import { TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
@@ -80,11 +80,16 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
 ) {
   const ledger = yield* Ledger;
 
-  const listed = yield* ledger.read(release.sponsor, BTC_FACTORY, "is_market", [
-    Address.fromString(market).toScVal(),
-  ]);
-
-  const running = yield* ledger.sharedCodeHash(market, BTC_FACTORY);
+  const { listed, running, config } = yield* Effect.all(
+    {
+      listed: ledger.read(release.sponsor, BTC_FACTORY, "is_market", [
+        Address.fromString(market).toScVal(),
+      ]),
+      running: ledger.sharedCodeHash(market, BTC_FACTORY),
+      config: ledger.read(release.sponsor, market, "config", []),
+    },
+    { concurrency: "unbounded" },
+  );
 
   if (
     !Option.exists(listed, (answer) => scValToNative(answer) === true) ||
@@ -92,8 +97,6 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
   ) {
     return yield* new TradeRejected({ reason: "market" });
   }
-
-  const config = yield* ledger.read(release.sponsor, market, "config", []);
 
   if (Option.isNone(config)) {
     return yield* new TradeRejected({ reason: "market" });
@@ -140,8 +143,9 @@ export const offerTrade = Effect.fn("offerTrade")(function* (
   release: Pick<AccountRelease, "sponsor">,
   order: TradeOrder,
 ) {
+  const quoting = yield* Effect.forkScoped(quoteTrade(release, order));
   const cutoff = yield* verifyMarket(release, order.market);
-  const { intent, fee } = yield* quoteTrade(release, order);
+  const { intent, fee } = yield* Fiber.join(quoting);
 
   if (intent.expiresAt > cutoff) {
     return yield* new TradeRejected({ reason: "quote" });
@@ -153,7 +157,7 @@ export const offerTrade = Effect.fn("offerTrade")(function* (
   const expiresAt = deadline < cutoff ? deadline : cutoff;
 
   return { intent: { ...intent, expiresAt }, fee, cutoff };
-});
+}, Effect.scoped);
 
 export function tradeArgs(owner: string, intent: TradeIntent) {
   return [

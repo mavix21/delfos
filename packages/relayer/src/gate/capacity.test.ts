@@ -31,6 +31,15 @@ const stalls = [
   },
 ];
 
+const lastTrades = [
+  {
+    name: "landed",
+    settle: () => world.land(world.lastSent),
+    answer: "Quoted",
+  },
+  { name: "is still unknown", settle: () => {}, answer: "Unavailable" },
+];
+
 const archived = () => ({
   ...ready(),
   restorePreamble: {
@@ -98,6 +107,27 @@ describe("sharing the sponsor between traders", () => {
       );
       assert.strictEqual(distinctSent(), 2);
     }),
+  );
+
+  it.effect.each(lastTrades)(
+    "answers $answer while another visit checks a last trade that $name",
+    ({ settle, answer }) =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const trader = yield* world.open().visit();
+        yield* trader.submit(yield* trader.signed(1_001n));
+        settle();
+        yield* TestClock.adjust("60 seconds");
+
+        const checking = world.halt("getTransaction", "before");
+        const first = yield* Effect.forkChild(trader.quote());
+        yield* checking.reached;
+        const second = yield* trader.quote();
+        yield* checking.resume;
+
+        assert.strictEqual(second._tag, answer);
+        assert.strictEqual((yield* Fiber.join(first))._tag, answer);
+      }),
   );
 
   it.effect("signs once when stalled work is replaced", () =>

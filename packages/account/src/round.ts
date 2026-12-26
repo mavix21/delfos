@@ -104,11 +104,16 @@ export const holdings = Effect.fn("holdings")(function* (
   unsettled: TradeIntent | null,
 ) {
   const owner = Address.fromString(account).toScVal();
-  const cash = yield* read(USDC_SAC, "balance", [owner], Dollars);
 
-  const position = market
-    ? yield* read(market, "position", [owner], Position)
-    : { yes: 0n, no: 0n };
+  const { cash, position } = yield* Effect.all(
+    {
+      cash: read(USDC_SAC, "balance", [owner], Dollars),
+      position: market
+        ? read(market, "position", [owner], Position)
+        : Effect.succeed({ yes: 0n, no: 0n }),
+    },
+    { concurrency: "unbounded" },
+  );
 
   const available = (
     held: bigint,

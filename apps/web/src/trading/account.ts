@@ -36,11 +36,12 @@ export function useAccount(
       if (!remembered) {
         setView(undefined);
         setUnread(null);
-
-        return;
       }
 
-      const { readAccount } = await import("./offer");
+      const { connectAhead, readAccount } = await import("./offer");
+
+      if (!current || !remembered) return;
+      void connectAhead(remembered);
       const result = await readAccount(market, remembered, settled);
 
       if (!current) return;
