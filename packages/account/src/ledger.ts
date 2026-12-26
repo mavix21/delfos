@@ -425,7 +425,7 @@ export function accountKey(address: string) {
   );
 }
 
-function instanceKey(contract: string) {
+export function instanceKey(contract: string) {
   return xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
       contract: Address.fromString(contract).toScAddress(),

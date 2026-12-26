@@ -107,7 +107,7 @@ export const verifyRelease = Effect.fn("verifyRelease")(function* (
   }
 });
 
-function codeKey(wasmHash: string) {
+export function codeKey(wasmHash: string) {
   return xdr.LedgerKey.contractCode(
     new xdr.LedgerKeyContractCode({ hash: xdr.decodeBytes(wasmHash, "hex") }),
   );

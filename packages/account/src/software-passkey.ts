@@ -1,10 +1,13 @@
 import { p256 } from "@noble/curves/nist.js";
 import { hash, xdr } from "@stellar/stellar-sdk";
+import { encode } from "cborg";
 import { Schema } from "effect";
 
 import type { Passkeys } from "./signing.ts";
 
 const USER_PRESENT_VERIFIED_AND_BACKED_UP = 0x1d;
+
+const NEW_CREDENTIAL = 0x45;
 
 const base64Url = Schema.encodeSync(Schema.Uint8ArrayFromBase64Url);
 
@@ -21,9 +24,9 @@ export interface Assertion {
   readonly secretKey: Uint8Array;
 }
 
-export function softwarePasskey(rpId: string) {
-  const secretKey = hash(utf8("delfos test passkey"));
-  const rawId = hash(utf8("delfos test credential"));
+export function softwarePasskey(rpId: string, owner = "delfos test") {
+  const secretKey = hash(utf8(`${owner} passkey`));
+  const rawId = hash(utf8(`${owner} credential`));
   const credentialId = base64Url(rawId);
 
   const passkeys = (
@@ -85,7 +88,35 @@ export function softwarePasskey(rpId: string) {
 
   const publicKey = p256.getPublicKey(secretKey, false);
 
+  const attestation = ({
+    flags = NEW_CREDENTIAL,
+    rp = rpId,
+    point = publicKey,
+  } = {}) => {
+    const key = encode(
+      new Map<number, number | Uint8Array>([
+        [1, 2],
+        [3, -7],
+        [-1, 1],
+        [-2, point.slice(1, 33)],
+        [-3, point.slice(33)],
+      ]),
+    );
+
+    const authData = bytes(
+      hash(utf8(rp)),
+      Uint8Array.of(flags),
+      new Uint8Array(21),
+      Uint8Array.of(rawId.length),
+      rawId,
+      key,
+    );
+
+    return base64Url(encode({ fmt: "none", attStmt: {}, authData }));
+  };
+
   return {
+    attestation,
     credentialId,
     publicKey: base64Url(publicKey),
     keyData: xdr.encodeBytes(bytes(publicKey, rawId), "hex"),

@@ -17,7 +17,9 @@
     "./sponsored-operation": "./src/sponsored-operation.ts",
     "./submission": "./src/submission.ts",
     "./test/fake-rpc": "./src/fake-rpc.ts",
+    "./test/software-passkey": "./src/software-passkey.ts",
     "./test/submissions": "./src/test/submissions.ts",
+    "./test/testnet-account": "./src/fixtures/testnet-account.json",
     "./test/trades": "./src/test/trades.ts",
     "./trade": "./src/trade.ts"
   },

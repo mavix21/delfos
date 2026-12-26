@@ -1,7 +1,7 @@
 import {
-  attestation,
   creation,
   derived,
+  passkey,
   read,
   treasury,
 } from "@delfos/account/test/submissions";
@@ -95,7 +95,7 @@ const issue = Effect.fn("issue")(function* () {
       ),
       clientDataJSON: new TextEncoder().encode(JSON.stringify(client)),
       attestationObject: Schema.decodeSync(Schema.Uint8ArrayFromBase64Url)(
-        attestation(),
+        passkey.attestation(),
       ),
     }),
   );
@@ -195,15 +195,17 @@ it.effect.each([
   },
   {
     name: "an off-curve point",
-    change: { attestationObject: attestation({ point: new Uint8Array(65) }) },
+    change: {
+      attestationObject: passkey.attestation({ point: new Uint8Array(65) }),
+    },
   },
   {
     name: "another RP",
-    change: { attestationObject: attestation({ rp: host }) },
+    change: { attestationObject: passkey.attestation({ rp: host }) },
   },
   {
     name: "no user verification",
-    change: { attestationObject: attestation({ flags: 0x41 }) },
+    change: { attestationObject: passkey.attestation({ flags: 0x41 }) },
   },
   {
     name: "an account substitution",

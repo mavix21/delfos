@@ -38,6 +38,7 @@ import { Relayer } from "../relayer.ts";
 import { RequestSeal } from "../request-seal.ts";
 import { SponsorQueue } from "../sponsor-queue.ts";
 import { Sponsorship } from "../sponsorship.ts";
+import { type PostRoute, readAnswer, visitor } from "./visitor.ts";
 import { relayerWorld, settings } from "./world.ts";
 
 const LOCAL_ORIGIN = "http://localhost:5173";
@@ -80,8 +81,6 @@ const admitted = Layer.succeed(
   }),
 );
 
-const Answer = Schema.fromJsonString(SponsorshipAnswer);
-
 export interface Visit {
   readonly ip?: string;
   readonly headers?: Record<string, string>;
@@ -117,61 +116,27 @@ export function gateWorld() {
       acceptsLocalhost,
     });
 
-    const exchange = Effect.fn("exchange")(function* (
-      request: Request,
-      workerEnv: WorkerEnv,
-    ) {
-      const response = yield* gate.fetch(request, workerEnv);
-      const text = yield* Effect.promise(() => response.text());
-
-      return { response, answer: yield* Schema.decodeEffect(Answer)(text) };
-    });
-
     const visit = Effect.fn("visit")(function* ({
       ip = "203.0.113.7",
       env: visited = env(),
     }: Visit = {}) {
-      const entry = yield* exchange(
-        new Request(`${origin}/api/sponsorship/browser`, {
-          headers: { "CF-Connecting-IP": ip },
-        }),
-        visited,
-      );
+      const browser = visitor(origin, ip);
 
-      assert(SponsorshipAnswer.guards.Browser(entry.answer));
+      const ask = (request: Request, workerEnv: WorkerEnv) =>
+        gate.fetch(request, workerEnv).pipe(Effect.flatMap(browser.receive));
 
-      const { csrfToken } = entry.answer;
+      const entry = yield* ask(browser.arrival(), visited);
 
-      let cookie = cookieOf(entry.response) ?? "";
+      assert(SponsorshipAnswer.guards.Browser(entry));
 
-      const post = Effect.fn("post")(function* (
-        route: "quote" | "trade" | "registration" | "sign-in",
+      const post = (
+        route: PostRoute,
         body: BodyInit,
-        { headers = {}, env: workerEnv = visited }: Visit = {},
-      ) {
-        const init = {
-          method: "POST",
-          body,
-          duplex: "half",
-          headers: {
-            "CF-Connecting-IP": ip,
-            "Content-Type": "application/json",
-            "X-CSRF-Token": csrfToken,
-            Cookie: cookie,
-            Origin: origin,
-            ...headers,
-          },
-        };
-
-        const { response, answer } = yield* exchange(
-          new Request(`${origin}/api/sponsorship/${route}`, init),
-          workerEnv,
+        { headers, env: workerEnv = visited }: Visit = {},
+      ) =>
+        Effect.suspend(() =>
+          ask(browser.request(route, body, headers), workerEnv),
         );
-
-        cookie = cookieOf(response) ?? cookie;
-
-        return answer;
-      });
 
       const quote = (changes: QuoteChanges = {}, options?: Visit) =>
         post(
@@ -216,18 +181,25 @@ export function gateWorld() {
     });
 
     const lookUp = (route: "owner" | "unsettled", account: string) =>
-      exchange(
-        new Request(
-          `${origin}/api/sponsorship/${route}?account=${encodeURIComponent(account)}`,
-        ),
-        env(),
-      ).pipe(Effect.map(({ answer }) => answer));
+      gate
+        .fetch(
+          new Request(
+            `${origin}/api/sponsorship/${route}?account=${encodeURIComponent(account)}`,
+          ),
+          env(),
+        )
+        .pipe(Effect.flatMap(readAnswer));
 
     const introduce = (workerEnv: WorkerEnv) =>
-      exchange(
-        new Request(`${LOCAL_ORIGIN}/api/sponsorship/browser`),
-        workerEnv,
-      ).pipe(Effect.map(({ answer }) => answer._tag));
+      gate
+        .fetch(
+          new Request(`${LOCAL_ORIGIN}/api/sponsorship/browser`),
+          workerEnv,
+        )
+        .pipe(
+          Effect.flatMap(readAnswer),
+          Effect.map(({ _tag }) => _tag),
+        );
 
     return {
       visit,
@@ -359,10 +331,6 @@ export function gateWorld() {
 const nextTurn = Effect.promise(
   () => new Promise<void>((resolve) => setImmediate(resolve)),
 );
-
-function cookieOf(response: Response) {
-  return response.headers.get("Set-Cookie")?.split(";")[0];
-}
 
 export type Visitor = Effect.Success<
   ReturnType<ReturnType<ReturnType<typeof gateWorld>["open"]>["visit"]>
