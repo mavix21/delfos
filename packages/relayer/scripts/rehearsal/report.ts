@@ -14,6 +14,9 @@ export class RehearsalFailed extends Schema.TaggedError<RehearsalFailed>()(
 export const passed = (check: string, facts: Record<string, Schema.Json>) =>
   Console.log(JSON.stringify({ state: "passed", check, ...facts }));
 
+export const measured = (check: string, facts: Record<string, Schema.Json>) =>
+  Console.log(JSON.stringify({ state: "measured", check, ...facts }));
+
 export const leftOpen = (check: string, reason: string) =>
   Console.log(JSON.stringify({ state: "open", check, reason }));
 

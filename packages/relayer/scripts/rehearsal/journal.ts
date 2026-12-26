@@ -12,9 +12,12 @@ const SentEnvelope = Schema.Struct({
   hash: Schema.String,
   payer: Schema.String,
   account: Schema.String,
+  purpose: Schema.Literals(["Operation", "Restore"]),
   outcome: Schema.NullOr(Schema.String),
   charged: Schema.NullOr(Schema.BigInt),
 });
+
+type CostKind = "creation" | "credit" | "buy" | "sell" | "restore";
 
 export const sentEnvelopes = Effect.fn("sentEnvelopes")(function* ({
   connection,
@@ -22,7 +25,7 @@ export const sentEnvelopes = Effect.fn("sentEnvelopes")(function* ({
   return yield* SqlClient.pipe(
     Effect.flatMap(
       (sql) => sql`
-        select hash, payer, account, outcome, charged
+        select hash, payer, account, purpose, outcome, charged
         from sponsored_envelope order by position
       `,
     ),
@@ -56,23 +59,27 @@ export const chargedTransactions = Effect.fn("chargedTransactions")(function* (
         });
       }
 
-      const action = Option.map(
-        tradeIn(recorded.envelope),
-        (trade) => trade.action,
-      );
-
       return {
         hash: envelope.hash,
         account: envelope.account,
         successful: recorded.successful,
         charged,
-        kind: Option.getOrElse(action, () =>
-          envelope.payer === stage.release.sponsor
-            ? ("creation" as const)
-            : ("credit" as const),
-        ),
+        kind: kindOf(envelope, recorded.envelope, stage.release.sponsor),
       };
     }),
     { concurrency: 5 },
   );
 });
+
+const kindOf = (
+  { purpose, payer }: typeof SentEnvelope.Type,
+  transaction: string,
+  sponsor: string,
+): CostKind => {
+  if (purpose === "Restore") return "restore";
+
+  return Option.match(tradeIn(transaction), {
+    onSome: ({ action }) => action,
+    onNone: () => (payer === sponsor ? "creation" : "credit"),
+  });
+};

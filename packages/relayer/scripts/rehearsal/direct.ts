@@ -6,11 +6,13 @@ import {
   TransactionBuilder,
   type xdr,
 } from "@stellar/stellar-sdk";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { RehearsalFailed } from "./report.ts";
 
 const INCLUSION_FEE = "10000";
+
+const FeeCharged = Schema.BigInt.check(Schema.isGreaterThanBigInt(0n));
 
 const testnet = new rpc.Server(RPC_URL);
 
@@ -68,5 +70,9 @@ export const submitAs = Effect.fn("submitAs")(function* (
     return yield* new RehearsalFailed({ check: hash, found: landed.status });
   }
 
-  return { hash, charged: landed.resultXdr.feeCharged };
+  const charged = yield* Schema.decodeUnknownEffect(FeeCharged)(
+    landed.resultXdr.feeCharged,
+  );
+
+  return { hash, charged };
 });
