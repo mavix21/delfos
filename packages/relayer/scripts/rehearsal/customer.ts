@@ -33,10 +33,7 @@ const signInBody = Schema.encodeSync(Schema.fromJsonString(SignInRequest));
 export const unexpected = (check: string, answer: SponsorshipAnswer) =>
   new RehearsalFailed({ check, found: answer._tag });
 
-export const openBrowser = Effect.fn("openBrowser")(function* ({
-  gate,
-  env,
-}: Stage) {
+const openBrowser = Effect.fn("openBrowser")(function* ({ gate, env }: Stage) {
   const browser = visitor(ORIGIN, SHARED_ADDRESS);
 
   const ask = (request: Request) =>
@@ -149,7 +146,6 @@ export const newCustomer = Effect.fn("newCustomer")(function* (stage: Stage) {
     device,
     passkeys,
     register,
-    resume,
     untilCredit,
 
     assertions: () => assertions,

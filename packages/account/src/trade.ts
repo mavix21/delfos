@@ -93,12 +93,9 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
 
   if (
     !Option.exists(listed, (answer) => scValToNative(answer) === true) ||
-    !Option.contains(running, MARKET_WASM_HASH)
+    !Option.contains(running, MARKET_WASM_HASH) ||
+    Option.isNone(config)
   ) {
-    return yield* new TradeRejected({ reason: "market" });
-  }
-
-  if (Option.isNone(config)) {
     return yield* new TradeRejected({ reason: "market" });
   }
 

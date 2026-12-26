@@ -5,6 +5,7 @@ import { Console, Effect, Redacted, Schema } from "effect";
 import { databaseLayer, migrate } from "../src/database.ts";
 import { EnvelopeKey } from "../src/envelope-vault.ts";
 import { LOCAL_DATABASE, LOCAL_DATABASE_URL } from "../src/local-database.ts";
+import { runCommand } from "./command.ts";
 import {
   addMissingDevVars,
   DEV_VARS,
@@ -141,13 +142,7 @@ const provisionAccounts = Effect.gen(function* () {
   );
 });
 
-await Effect.runPromise(
-  provisionDatabase.pipe(
-    Effect.andThen(provisionAccounts),
-    Effect.catch((error) =>
-      Console.error(`setup: ${error.message}`).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
-  ),
+await runCommand(
+  provisionDatabase.pipe(Effect.andThen(provisionAccounts)),
+  "setup: ",
 );

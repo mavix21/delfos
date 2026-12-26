@@ -1,8 +1,9 @@
 import { parseArgs } from "node:util";
 
 import { Ledger } from "@delfos/account/ledger";
-import { Console, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 
+import { runCommand } from "./command.ts";
 import { reportCosts } from "./rehearsal/costs.ts";
 import { verifyIsolation } from "./rehearsal/isolation.ts";
 import { rehearseReturn, rehearseSetup } from "./rehearsal/onboarding.ts";
@@ -84,12 +85,4 @@ const main = Effect.gen(function* () {
   yield* values.host ? verifyIsolation(values.host) : rehearse;
 });
 
-await Effect.runPromise(
-  main.pipe(
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
-  ),
-);
+await runCommand(main);

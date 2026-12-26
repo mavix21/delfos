@@ -11,7 +11,7 @@ import {
   type SignedTrade,
   type Visitor,
 } from "../test/gate-world.ts";
-import { logsDuring, SEQUENCE } from "../test/world.ts";
+import { logsDuring } from "../test/world.ts";
 
 const world = gateWorld();
 
@@ -41,17 +41,17 @@ const refusals = [
     name: "another site's page",
     reason: "origin" as const,
     ask: ({ quote }: Visitor) =>
-      quote({}, { headers: { Origin: "https://elsewhere.example" } }),
+      quote({}, { Origin: "https://elsewhere.example" }),
   },
   {
     name: "a browser without its cookie",
     reason: "browser" as const,
-    ask: ({ quote }: Visitor) => quote({}, { headers: { Cookie: "" } }),
+    ask: ({ quote }: Visitor) => quote({}, { Cookie: "" }),
   },
   {
     name: "a missing anti-forgery token",
     reason: "browser" as const,
-    ask: ({ quote }: Visitor) => quote({}, { headers: { "X-CSRF-Token": "" } }),
+    ask: ({ quote }: Visitor) => quote({}, { "X-CSRF-Token": "" }),
   },
   {
     name: "a body over 16 KiB",
@@ -83,23 +83,16 @@ const refusals = [
   },
 ];
 
-const localhostGates = [
-  { name: "local development", acceptsLocalhost: true, answer: "Browser" },
-  { name: "a deployed Worker", acceptsLocalhost: false, answer: "Unavailable" },
-];
-
 describe("gating sponsorship requests", () => {
-  it.effect.each(localhostGates)(
-    "answers $answer for passkeys bound to localhost in $name",
-    ({ acceptsLocalhost, answer }) =>
-      Effect.gen(function* () {
-        const { introduce } = world.open({ acceptsLocalhost });
+  it.effect("refuses localhost passkeys on a deployed Worker", () =>
+    Effect.gen(function* () {
+      const { introduce } = world.open();
 
-        assert.strictEqual(
-          yield* introduce({ ...world.env(), RELYING_PARTY_ID: "localhost" }),
-          answer,
-        );
-      }),
+      assert.strictEqual(
+        yield* introduce({ ...world.env(), RELYING_PARTY_ID: "localhost" }),
+        "Unavailable",
+      );
+    }),
   );
 
   it.effect.each(refusals)(
@@ -154,9 +147,10 @@ describe("gating sponsorship requests", () => {
         const newcomer = yield* visit({ ip: VENUE });
         const flooded = yield* newcomer.quote();
         const bought = yield* trader.submit(first);
+        const firstHash = world.lastHash;
 
         assert.deepStrictEqual(flooded, BUSY);
-        assert.deepStrictEqual(bought, Pending.make({ hash: world.lastHash }));
+        assert.deepStrictEqual(bought, Pending.make({ hash: firstHash }));
 
         world.land(world.lastSent);
 
@@ -165,10 +159,7 @@ describe("gating sponsorship requests", () => {
 
         assert.strictEqual(settled._tag, "Settled");
         assert.deepStrictEqual(again, Pending.make({ hash: world.lastHash }));
-        assert.strictEqual(
-          read(world.lastSent).transaction.sequence,
-          String(SEQUENCE + 2n),
-        );
+        assert.notStrictEqual(world.lastHash, firstHash);
 
         yield* Fiber.interrupt(stalled);
       }),

@@ -35,7 +35,6 @@ import type { WorkerEnv } from "../gate/settings.ts";
 import { type Capability, DAILY_FEE_CEILING, Journal } from "../journal.ts";
 import { Onboarding } from "../onboarding.ts";
 import { Relayer } from "../relayer.ts";
-import { RequestSeal } from "../request-seal.ts";
 import { SponsorQueue } from "../sponsor-queue.ts";
 import { Sponsorship } from "../sponsorship.ts";
 import { type PostRoute, readAnswer, visitor } from "./visitor.ts";
@@ -81,16 +80,13 @@ const admitted = Layer.succeed(
   }),
 );
 
-export interface Visit {
+interface Visit {
   readonly ip?: string;
-  readonly headers?: Record<string, string>;
   readonly env?: WorkerEnv;
 }
 
 interface QuoteChanges {
-  readonly requestId?: string;
   readonly account?: string;
-  readonly order?: typeof order;
   readonly fee?: string;
 }
 
@@ -122,23 +118,23 @@ export function gateWorld() {
     }: Visit = {}) {
       const browser = visitor(origin, ip);
 
-      const ask = (request: Request, workerEnv: WorkerEnv) =>
-        gate.fetch(request, workerEnv).pipe(Effect.flatMap(browser.receive));
+      const ask = (request: Request) =>
+        gate.fetch(request, visited).pipe(Effect.flatMap(browser.receive));
 
-      const entry = yield* ask(browser.arrival(), visited);
+      const entry = yield* ask(browser.arrival());
 
       assert(SponsorshipAnswer.guards.Browser(entry));
 
       const post = (
         route: PostRoute,
         body: BodyInit,
-        { headers, env: workerEnv = visited }: Visit = {},
-      ) =>
-        Effect.suspend(() =>
-          ask(browser.request(route, body, headers), workerEnv),
-        );
+        headers?: Record<string, string>,
+      ) => Effect.suspend(() => ask(browser.request(route, body, headers)));
 
-      const quote = (changes: QuoteChanges = {}, options?: Visit) =>
+      const quote = (
+        changes: QuoteChanges = {},
+        headers?: Record<string, string>,
+      ) =>
         post(
           "quote",
           JSON.stringify({
@@ -147,7 +143,7 @@ export function gateWorld() {
             order,
             ...changes,
           }),
-          options,
+          headers,
         );
 
       const signed = Effect.fn("signed")(function* (
@@ -175,8 +171,7 @@ export function gateWorld() {
         post,
         quote,
         signed,
-        submit: (body: SignedTrade, options?: Visit) =>
-          post("trade", JSON.stringify(body), options),
+        submit: (body: SignedTrade) => post("trade", JSON.stringify(body)),
       };
     });
 
@@ -214,31 +209,25 @@ export function gateWorld() {
     env,
     open,
     internal: <A, E>(
-      use: (
-        sponsorship: Sponsorship["Service"],
-      ) => Effect.Effect<A, E, RequestSeal>,
+      use: (sponsorship: Sponsorship["Service"]) => Effect.Effect<A, E>,
     ) =>
       Effect.suspend(() =>
         Sponsorship.pipe(
           Effect.flatMap(use),
           Effect.provide(
-            Layer.merge(
-              Sponsorship.layer(
-                Schema.decodeSync(SubmissionConfig)(settings.submission)
-                  .release,
-              ).pipe(
-                Layer.provide([
-                  Relayer.layer(settings),
-                  SponsorQueue.layer,
-                  admitted,
-                  Submission.layer(settings.submission),
-                ]),
-                Layer.provide([
-                  Ledger.testnet,
-                  databaseLayer(Redacted.make(world.databaseUrl)),
-                ]),
-              ),
-              RequestSeal.layer(settings.envelopeKey),
+            Sponsorship.layer(
+              Schema.decodeSync(SubmissionConfig)(settings.submission).release,
+            ).pipe(
+              Layer.provide([
+                Relayer.layer(settings),
+                SponsorQueue.layer,
+                admitted,
+                Submission.layer(settings.submission),
+              ]),
+              Layer.provide([
+                Ledger.testnet,
+                databaseLayer(Redacted.make(world.databaseUrl)),
+              ]),
             ),
           ),
         ),

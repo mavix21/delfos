@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { type TradeFault, TradeRejected } from "./errors.ts";
-import { fakeFetch, type Invocation } from "./fake-rpc.ts";
+import { fakeFetch, type FakeRpc } from "./fake-rpc.ts";
 import fixture from "./fixtures/signed-trades.json" with { type: "json" };
 import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
@@ -62,15 +62,10 @@ const trader = (passkeys: Passkeys = passkey.passkeys()) =>
 const prepared = (passkeys?: Passkeys) =>
   trader(passkeys).pipe(Effect.flatMap(({ prepare }) => prepare(order, buy)));
 
-const recordedInstead = (
-  entries: (call: Invocation) => Array<xdr.SorobanAuthorizationEntry>,
-) => {
-  chain.record = entries;
-};
-
 const refusals: ReadonlyArray<{
   readonly name: string;
   readonly arrange?: () => void;
+  readonly record?: FakeRpc["record"];
   readonly quoted?: Partial<TradeIntent>;
   readonly tag: "TradeRejected" | "AccountRejected";
   readonly reason: TradeFault | "rule";
@@ -154,7 +149,7 @@ const refusals: ReadonlyArray<{
   },
   {
     name: "the ledger refuses the trade",
-    arrange: () => recordedInstead(() => []),
+    record: () => [],
     tag: "TradeRejected",
     reason: "refused",
   },
@@ -168,80 +163,74 @@ const refusals: ReadonlyArray<{
   },
   {
     name: "the payment is larger than the order",
-    arrange: () =>
-      recordedInstead(({ contract, method, args }) => [
-        authorized(
-          invocation(contract, method, args, [
-            payment(args[0], contract, i128("20000001")),
-          ]),
-        ),
-      ]),
+    record: ({ contract, method, args }) => [
+      authorized(
+        invocation(contract, method, args, [
+          payment(args[0], contract, i128("20000001")),
+        ]),
+      ),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
   {
     name: "the payment goes elsewhere",
-    arrange: () =>
-      recordedInstead(({ contract, method, args }) => [
-        authorized(
-          invocation(contract, method, args, [
-            payment(args[0], otherContract, args[2]),
-          ]),
-        ),
-      ]),
+    record: ({ contract, method, args }) => [
+      authorized(
+        invocation(contract, method, args, [
+          payment(args[0], otherContract, args[2]),
+        ]),
+      ),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
   {
     name: "the recorded minimum differs from the quote",
-    arrange: () =>
-      recordedInstead(({ contract, method, args }) => [
-        authorized(
-          marketCall({
-            contract,
-            method,
-            args: args.with(3, i128("1")),
-          }),
-        ),
-      ]),
+    record: ({ contract, method, args }) => [
+      authorized(
+        marketCall({
+          contract,
+          method,
+          args: args.with(3, i128("1")),
+        }),
+      ),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
   {
     name: "a second call asks for authority",
-    arrange: () =>
-      recordedInstead((call) => [
-        authorized(marketCall(call)),
-        authorized(marketCall(call), 2_000n),
-      ]),
+    record: (call) => [
+      authorized(marketCall(call)),
+      authorized(marketCall(call), 2_000n),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
   {
     name: "the entry has legacy credentials",
-    arrange: () =>
-      recordedInstead((call) => [
-        new xdr.SorobanAuthorizationEntry({
-          credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-            credentials(derived.account, 1_001n),
-          ),
-          rootInvocation: marketCall(call),
-        }),
-      ]),
+    record: (call) => [
+      new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+          credentials(derived.account, 1_001n),
+        ),
+        rootInvocation: marketCall(call),
+      }),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
   {
     name: "the entry is for another account",
-    arrange: () =>
-      recordedInstead((call) => [
-        new xdr.SorobanAuthorizationEntry({
-          credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
-            credentials(otherContract, 1_001n),
-          ),
-          rootInvocation: marketCall(call),
-        }),
-      ]),
+    record: (call) => [
+      new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+          credentials(otherContract, 1_001n),
+        ),
+        rootInvocation: marketCall(call),
+      }),
+    ],
     tag: "TradeRejected",
     reason: "authorization",
   },
@@ -342,11 +331,13 @@ describe("owner-signed trades", () => {
 
   it.effect.each(refusals)(
     "never offers a confirmation when $name",
-    ({ arrange, quoted, tag, reason }) =>
+    ({ arrange, record, quoted, tag, reason }) =>
       Effect.gen(function* () {
         const { prepare } = yield* trader();
 
         arrange?.();
+
+        if (record) chain.record = record;
 
         const refusal = yield* Effect.flip(
           prepare(order, { ...buy, intent: { ...buy.intent, ...quoted } }),

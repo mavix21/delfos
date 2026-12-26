@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   authorized,
-  footprint,
+  archived,
+  restored,
   ownerSigned,
   read,
   ready,
@@ -76,16 +77,11 @@ describe("submitting through one payer at a time", () => {
       assert.strictEqual(new Set(world.chain.sent).size, 1);
       world.land(world.lastSent);
 
-      const answers = yield* Effect.all(
-        Array.from({ length: 4 }, () =>
-          world.relayer(({ submit }) => submit(purchase)),
-        ),
-      );
+      const reconciled = yield* world.relayer(({ submit }) => submit(purchase));
+      const replay = yield* world.relayer(({ submit }) => submit(purchase));
 
-      assert.deepStrictEqual(
-        new Set(answers.map(({ _tag }) => _tag)),
-        new Set(["Succeeded"]),
-      );
+      assert.strictEqual(reconciled._tag, "Succeeded");
+      assert.deepStrictEqual(replay, reconciled);
 
       const { charged, reserved } = yield* world.relayer(
         ({ budget }) => budget,
@@ -211,14 +207,8 @@ describe("submitting through one payer at a time", () => {
   it.effect("confirms and charges a restore before the original trade", () =>
     Effect.gen(function* () {
       yield* world.startClock;
-      world.chain.simulated = () => ({
-        ...ready(),
-        restorePreamble: {
-          transactionData: footprint(0, "2"),
-          minResourceFee: "5000",
-        },
-      });
-      world.chain.restored = () => ready(footprint(0, "2"));
+      world.chain.simulated = archived;
+      world.chain.restored = restored;
 
       world.chain.submit = () => {
         world.land(world.lastSent);

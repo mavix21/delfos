@@ -12,7 +12,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Schema } from "effect";
-import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
+import { signerToScVal } from "smart-account-kit";
 
 import { CreationEvidence, deriveAccount } from "../creation.ts";
 import type { Passkey } from "../credential.ts";
@@ -170,10 +170,7 @@ export function testTrader(owner: Passkey) {
         address: Address.fromString(sponsor),
         wasmHash: xdr.decodeBytes(ACCOUNT_CODE, "hex"),
         salt: derived.salt,
-        constructorArgs: [
-          xdr.ScVal.scvVec([signerToScVal(derived.signer)]),
-          xdr.ScVal.scvMap([]),
-        ],
+        constructorArgs: derived.constructorArgs,
       }),
     )
     .setTimeout(0)
@@ -195,18 +192,7 @@ export function testTrader(owner: Passkey) {
     ["policies", vec()],
     ["policy_ids", vec()],
     ["signer_ids", vec(xdr.ScVal.scvU32(0))],
-    [
-      "signers",
-      vec(
-        signerToScVal(
-          createWebAuthnSigner(
-            release.verifier.address,
-            owner.publicKey,
-            owner.credentialId,
-          ),
-        ),
-      ),
-    ],
+    ["signers", vec(signerToScVal(derived.signer))],
     ["valid_until", xdr.ScVal.scvVoid()],
   ]);
 
