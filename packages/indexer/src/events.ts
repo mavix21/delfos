@@ -4,7 +4,9 @@ import { TradeOrder } from "@delfos/account/trade";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Predicate, Schema } from "effect";
 
-export const EventId = Schema.String.check(Schema.isPattern(/^\d{19}-\d{10}$/));
+export const EventId = Schema.String.check(
+  Schema.isPattern(/^\d{19}-\d{10}$/),
+).pipe(Schema.brand("EventId"));
 
 export const Owner = Schema.String.check(
   Schema.makeFilter(

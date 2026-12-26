@@ -93,6 +93,8 @@ const decodeEvent = Effect.fn("decodeEvent")(function* (
 
   const [kind, account] = native(event);
 
+  if (contract === RESOLVER && kind !== "finalized") return null;
+
   const { id, ledger, ledgerClosedAt, txHash } =
     yield* Schema.decodeEffect(Stamp)(event);
 
@@ -156,30 +158,36 @@ export const record = Effect.fn("record")(
     if (Array.isArrayNonEmpty(listings))
       yield* sql`insert into btc_round ${sql.insert(listings)} on conflict (market) do nothing`;
 
-    const candidates = events.flatMap((event) => {
-      const contract = event.contractId?.contractId();
+    let count = 0;
 
-      if (contract === RESOLVER) return [String(native(event)[1])];
+    for (const batch of Array.chunksOf(events, 1000)) {
+      const candidates = batch.flatMap((event) => {
+        const contract = event.contractId?.contractId();
 
-      return contract ? [contract] : [];
-    });
+        if (contract === RESOLVER) return [String(native(event)[1])];
 
-    const registered = yield* sql`
-      select market from btc_round
-      where factory = ${BTC_FACTORY} and ${sql.in("market", candidates)}
-    `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Market))));
+        return contract ? [contract] : [];
+      });
 
-    const markets = new Set(registered.map((row) => row.market));
-    const changes = [];
+      const registered = yield* sql`
+        select market from btc_round
+        where factory = ${BTC_FACTORY} and ${sql.in("market", [...new Set(candidates)])}
+      `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Market))));
 
-    for (const event of events) {
-      const change = yield* decodeEvent(event, markets);
+      const markets = new Set(registered.map((row) => row.market));
+      const changes = [];
 
-      if (change) changes.push(change);
+      for (const event of batch) {
+        const change = yield* decodeEvent(event, markets);
+
+        if (change) changes.push(change);
+      }
+
+      if (Array.isArrayNonEmpty(changes))
+        yield* sql`insert into market_event ${sql.insert(changes)} on conflict (id) do nothing`;
+
+      count += changes.length;
     }
-
-    if (Array.isArrayNonEmpty(changes))
-      yield* sql`insert into market_event ${sql.insert(changes)} on conflict (id) do nothing`;
 
     yield* sql`
       update btc_index set through_ledger = greatest(through_ledger, ${through})
@@ -190,7 +198,7 @@ export const record = Effect.fn("record")(
       start,
       through,
       listings: listings.length,
-      events: changes.length,
+      events: count,
     };
   },
   (effect) => Effect.flatMap(SqlClient, (sql) => sql.withTransaction(effect)),

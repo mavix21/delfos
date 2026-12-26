@@ -6,21 +6,18 @@ import {
 } from "@delfos/relayer/test/database";
 import { assert, it } from "@effect/vitest";
 import { Contract, xdr } from "@stellar/stellar-sdk";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { beforeAll } from "vitest";
+import { beforeEach } from "vitest";
 
+import { indexResponse } from "./api.ts";
 import { Owner } from "./events.ts";
 import { record } from "./index.ts";
 import { chart, history, portfolio, positions } from "./reads.ts";
-import captured from "./testnet-round.json";
+import captured from "./test/rounds.json";
 
-const market = ContractId.make(
-  "CB5VXTZXOMZCRVSJX67UVSSMWPSIUHMJDML5QCD3LE767CNRMZJGHQ63",
-);
-
-const owner = Owner.make(
-  "CDMVQRZ5REU3LGEFINYN5HULAVUT3HSZFKDIUGXLTEHD2W3NXFZAWRDG",
+const provider = Owner.make(
+  "GBOGAJJ6QEQKTO6LJ3T4GIU6DFLASSXA5EML6H5NPQQL4WXI65MLPHAK",
 );
 
 const decode = (encoded: string) => xdr.ScVal.fromXdr(encoded, "base64");
@@ -32,54 +29,117 @@ const events = captured.map(({ contractId, topic, value, ...stamp }) => ({
   value: decode(value),
 }));
 
+const replay = (from: number, through: number) =>
+  record(
+    from,
+    through,
+    events.filter(({ ledger }) => ledger >= from && ledger <= through),
+  );
+
 let database: TestDatabase;
 
-beforeAll(async () => {
+beforeEach(async () => {
   database = await Effect.runPromise(createDatabase());
 
   return () => Effect.runPromise(database.drop);
 });
 
 it.effect(
-  "replays a listed round once and keeps the provider's payout out of the owner's position",
+  "holds the Void payout until the owner redeems, separately from the pool",
   () =>
-    TestClock.setTime(1798249200000).pipe(
+    TestClock.setTime(1798150800000).pipe(
       Effect.andThen(
         Effect.gen(function* () {
-          const trading = record(6445061, 6445066, events.slice(0, 3));
+          const owner = Owner.make(
+            "CDMVQRZ5REU3LGEFINYN5HULAVUT3HSZFKDIUGXLTEHD2W3NXFZAWRDG",
+          );
+
+          const market = ContractId.make(
+            "CA5R5IFD2YHU6E2P6FQNIJVYGKC7SDIFOE7DOSEQJLFWRUHJVOJAN7UM",
+          );
+
+          const trading = replay(6425377, 6425404);
 
           yield* trading;
           yield* trading;
 
           const pending = yield* chart(market);
 
-          assert.strictEqual(pending?.status, "pending");
+          assert.strictEqual(pending?.phase, "pending");
           assert.deepStrictEqual(
             pending?.points.map((point) => point.probabilityBps),
-            [5000, 4960],
+            [5000, 5098],
           );
 
-          yield* record(6445067, 6445120, events.slice(3));
+          yield* replay(6441921, 6441925);
 
           const held = yield* portfolio(yield* positions(owner));
-          const activity = yield* history(owner, null);
 
           assert.deepStrictEqual(
-            held.positions.map(({ yes, no, payout, status }) => ({
+            held.positions.map(({ yes, no, payout, phase }) => ({
               yes,
               no,
               payout,
-              status,
+              phase,
             })),
-            [{ yes: 0n, no: 39444416n, payout: 0n, status: "final" }],
+            [{ yes: 98038929n, no: 0n, payout: 49019464n, phase: "final" }],
           );
+          assert.deepStrictEqual(yield* positions(provider), []);
+          assert.deepStrictEqual((yield* history(provider, null)).entries, []);
+
+          yield* replay(6443653, 6443653);
+
+          assert.deepStrictEqual(yield* positions(owner), []);
+
+          const activity = yield* history(owner, null);
+
           assert.deepStrictEqual(
             activity.entries.map(({ kind, final }) => [kind, final?.reason]),
-            [["bought", "Higher"]],
+            [
+              ["redeemed", "MissingClose"],
+              ["bought", "MissingClose"],
+            ],
           );
         }).pipe(
           Effect.provide(Layer.merge(database.connection(), Ledger.testnet)),
         ),
       ),
     ),
+);
+
+it.effect(
+  "a full sale closes the position and older history excludes the sale itself",
+  () =>
+    Effect.gen(function* () {
+      const owner = Owner.make(
+        "CBAXF72BXXQRKWAYDZBCSTSQ2W56HRWSPAFHZ4RERS7P4LHCEKA37QUM",
+      );
+
+      const path = "https://localhost/api/index/history/" + owner;
+
+      const read = (query: string) =>
+        indexResponse(new Request(path + query), database.url);
+
+      assert.strictEqual((yield* read("")).status, 503);
+
+      yield* replay(6447937, 6447941);
+
+      assert.deepStrictEqual(yield* positions(owner), []);
+
+      const [sale] = (yield* history(owner, null)).entries;
+      assert.strictEqual(sale?.kind, "sold");
+
+      const response = yield* read("?before=" + sale?.id);
+
+      const page = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({
+          entries: Schema.Array(Schema.Struct({ ledger: Schema.Int })),
+        }),
+      )(yield* Effect.promise(() => response.json()));
+
+      assert.deepStrictEqual(
+        page.entries.map((entry) => entry.ledger),
+        [6447940, 6447939],
+      );
+    }).pipe(Effect.provide(Layer.merge(database.connection(), Ledger.testnet))),
 );

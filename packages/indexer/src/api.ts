@@ -1,8 +1,7 @@
-import { Ledger } from "@delfos/account/ledger";
 import { ContractId } from "@delfos/account/release";
 import { BTC_FACTORY } from "@delfos/account/trade";
 import { databaseLayer } from "@delfos/relayer/database";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
 import { EventId, json, Owner } from "./events.ts";
@@ -107,9 +106,7 @@ export const indexResponse = Effect.fn("indexResponse")(function* (
         ? respond({ error: "not-indexed", ...coverage }, 404)
         : respond({ ...coverage, ...data }, 200),
     ),
-    Effect.provide(
-      Layer.merge(databaseLayer(Redacted.make(databaseUrl)), Ledger.testnet),
-    ),
+    Effect.provide(databaseLayer(Redacted.make(databaseUrl))),
     Effect.orElseSucceed(() => unavailable),
   );
 });

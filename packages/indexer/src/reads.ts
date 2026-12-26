@@ -12,7 +12,7 @@ import { EventId, type Owner, Reason, Result } from "./events.ts";
 
 const pageSize = 50;
 
-const Receipt = Schema.Struct({
+const Finalization = Schema.Struct({
   result: Result,
   reason: Reason,
   transaction: Schema.String,
@@ -23,7 +23,7 @@ const roundFields = {
   market: ContractId,
   start: Schema.BigInt,
   cutoff: Schema.BigInt,
-  final: Schema.NullOr(Receipt),
+  final: Schema.NullOr(Finalization),
 };
 
 const Round = Schema.Struct({
@@ -80,10 +80,10 @@ export const round = Effect.fn("round")(function* (
 
   const now = yield* Clock.currentTimeMillis;
 
-  return { ...found, status: status(found, now) };
+  return { ...found, phase: roundPhase(found, now) };
 });
 
-function status(
+function roundPhase(
   { cutoff, final }: Pick<typeof Round.Type, "cutoff" | "final">,
   now: number,
 ) {
@@ -114,7 +114,7 @@ export const chart = Effect.fn("chart")(function* (
 
 export const history = Effect.fn("history")(function* (
   owner: typeof Owner.Type,
-  before: string | null,
+  before: typeof EventId.Type | null,
 ) {
   const sql = yield* SqlClient;
 
@@ -183,7 +183,7 @@ export const portfolio = Effect.fn("portfolio")(function* (
     held,
     Effect.fn("position")(function* (position) {
       const { market, yes, no, final } = position;
-      const phase = status(position, now);
+      const phase = roundPhase(position, now);
 
       const quotes =
         phase === "open"
@@ -198,7 +198,7 @@ export const portfolio = Effect.fn("portfolio")(function* (
 
       return {
         ...position,
-        status: phase,
+        phase,
         cashOut: quotes,
         payout: final ? payout(position, final.result) : null,
       };
