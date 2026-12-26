@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 
 import { DAILY_FEE_CEILING } from "../../src/journal.ts";
 import { sharedCapacity } from "../../src/shared-capacity.ts";
+import { USDC } from "../restock.ts";
 import { horizon } from "../testnet-accounts.ts";
 import { TEN_TRADES_CEILING } from "./capacity.ts";
 import type { Customer } from "./customer.ts";
@@ -25,12 +26,7 @@ const CEILINGS = {
 
 const Amount = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0));
 
-const Purchase = Schema.Struct({
-  source_asset_type: Schema.Literal("native"),
-  source_amount: Amount,
-  asset_code: Schema.Literal("USDC"),
-  amount: Amount,
-});
+const Purchase = Schema.Struct({ source_amount: Amount, amount: Amount });
 
 const Balances = Schema.Struct({
   balances: Schema.Array(
@@ -133,7 +129,15 @@ const reportInventory = Effect.fn("reportInventory")(function* ({
   );
 
   const purchases = yield* Schema.decodeUnknownEffect(Schema.Array(Purchase))(
-    records.filter(({ type }) => type === "path_payment_strict_receive"),
+    records.filter(
+      (record) =>
+        record.type === "path_payment_strict_receive" &&
+        record.from === treasury.publicKey() &&
+        record.to === treasury.publicKey() &&
+        record.source_asset_type === "native" &&
+        record.asset_code === USDC.getCode() &&
+        record.asset_issuer === USDC.getIssuer(),
+    ),
   );
 
   if (purchases.length === 0) {
