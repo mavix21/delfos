@@ -168,15 +168,6 @@ function Recent({ now }: { now: bigint }) {
               ))}
         </MarketGrid>
       )}
-      {hasNewRounds && (
-        <Button
-          tone="outline"
-          className="justify-self-center"
-          onClick={() => setOpenedAt(seconds())}
-        >
-          {m.new_rounds()}
-        </Button>
-      )}
       {rounds && rounds.length > limit && !expanded && (
         <Button
           className="justify-self-center"
@@ -184,6 +175,15 @@ function Recent({ now }: { now: bigint }) {
           onClick={() => setExpanded(true)}
         >
           {m.show_more()}
+        </Button>
+      )}
+      {hasNewRounds && (
+        <Button
+          tone="outline"
+          className="justify-self-center"
+          onClick={() => setOpenedAt(seconds())}
+        >
+          {m.new_rounds()}
         </Button>
       )}
       {rounds?.length === 0 &&
