@@ -29,6 +29,7 @@ export interface Ledger {
   positions: Map<string, Map<string, Shares>>;
   refusedOwners: Set<string>;
   stuckMarkets: Set<string>;
+  unreadableMarkets: Set<string>;
   stateReadSeconds: number;
   submissionSeconds: number;
   code: Map<string, string | null>;
@@ -63,6 +64,7 @@ export const ledgerFor = (release: Release): Ledger => ({
   positions: new Map(),
   refusedOwners: new Set(),
   stuckMarkets: new Set(),
+  unreadableMarkets: new Set(),
   stateReadSeconds: 0,
   submissionSeconds: 0,
   code: new Map([
@@ -373,7 +375,11 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
             : { redstone: recorded.redstone, chainlink: recorded.chainlink };
         }),
       state: (market) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (ledger.unreadableMarkets.has(market)) {
+            return yield* new ChainUnavailable({ operation: "read state" });
+          }
+
           const supply = { ...NOTHING };
 
           if (!ledger.returnedPools.has(market)) {
