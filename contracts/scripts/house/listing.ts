@@ -279,7 +279,11 @@ const attempt = Effect.fn("attempt")(function* (
 
   const signed = yield* chain.sign(signer, approved);
 
-  yield* (yield* Attempts).record({ start: round.start, ...signed });
+  yield* (yield* Attempts).record({
+    factory: release.factory,
+    start: round.start,
+    ...signed,
+  });
 
   return yield* broadcast(release, round, signed);
 });
@@ -310,7 +314,7 @@ const resume = Effect.fn("resume")(function* (
   if (status === "missing" && !expired)
     return yield* broadcast(release, round, previous);
 
-  yield* attempts.forget(round.start);
+  yield* attempts.forget(round.start, release.factory);
 
   return yield* attempt(release, round, signer);
 });
@@ -323,7 +327,7 @@ export const listBtcRound = Effect.fn("listBtcRound")(function* (
   yield* verifyRelease(release);
 
   const round = roundOf(release, start);
-  const previous = yield* (yield* Attempts).read(start);
+  const previous = yield* (yield* Attempts).read(start, release.factory);
 
   return previous === null
     ? yield* attempt(release, round, signer)
