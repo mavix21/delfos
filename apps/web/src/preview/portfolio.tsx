@@ -3,7 +3,7 @@ import { symbols } from "../components/market";
 import { Sheet } from "@delfos/ui/components/overlays";
 import { Badge, Card } from "@delfos/ui/components/surface";
 import { ArrowDownToLine, Plus } from "lucide-react";
-import { Balance, Activity, WithdrawalIcon } from "../components/activity";
+import { Activity } from "../components/activity";
 import { m } from "../paraglide/messages.js";
 import { CashPanel } from "../components/panels";
 import { PageSection } from "../components/layout";
@@ -14,7 +14,8 @@ export function Portfolio() {
     <PageSection title={m.portfolio()}>
       <Columns>
         <Card title={m.cash()}>
-          <Balance amount="$248.50">
+          <p className="text-amount tabular-nums">$248.50</p>
+          <div className="grid gap-2 compact:grid-cols-2">
             <Sheet
               closeLabel={m.close()}
               title={m.add_cash()}
@@ -39,7 +40,7 @@ export function Portfolio() {
             >
               <CashPanel withdraw />
             </Sheet>
-          </Balance>
+          </div>
         </Card>
         <Card title={m.activity()}>
           <Activity
@@ -57,7 +58,9 @@ export function Portfolio() {
             status={<Badge>{m.complete()}</Badge>}
           />
           <Activity
-            icon={<WithdrawalIcon />}
+            icon={
+              <ArrowDownToLine className="size-9 rounded-full bg-market-down p-2 text-on-color" />
+            }
             title={m.cash_out()}
             subtitle="••1842 · 9:42"
             amount="−$100.00"

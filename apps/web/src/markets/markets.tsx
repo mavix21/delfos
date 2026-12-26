@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { EmptyState, PageSection } from "../components/layout";
-import { RoundBanner, symbols } from "../components/market";
+import { RoundBanner } from "../components/market";
 import { MarketGrid, MarketToolbar } from "../components/market-browser";
 import { m } from "../paraglide/messages.js";
 import { resultLabels } from "../trading/round-result";
@@ -224,8 +224,6 @@ export function Markets({
   return (
     <>
       <RoundBanner
-        asset="Bitcoin"
-        symbol={symbols.bitcoin}
         question={m.btc_question()}
         remaining={
           <span
