@@ -1,3 +1,4 @@
+import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
 import { Spinner } from "@delfos/ui/components/loading";
 import { Dialog } from "@delfos/ui/components/overlays";
@@ -73,7 +74,7 @@ export default function Onboarding({
   pick,
   setup,
   setSetup,
-  isRemembered,
+  account,
   view,
   unread,
   onChange,
@@ -81,7 +82,7 @@ export default function Onboarding({
   pick: Pick;
   setup: Setup | undefined;
   setSetup: Dispatch<SetStateAction<Setup | undefined>>;
-  isRemembered: boolean;
+  account: TradeOrder["market"] | null | undefined;
   view: AccountView | undefined;
   unread: string | undefined;
   onChange: () => void;
@@ -144,7 +145,7 @@ export default function Onboarding({
     challenge.current?.scrollIntoView({ block: "nearest" });
   }, [setup]);
 
-  if (isRemembered) {
+  if (account) {
     const credit =
       setup && setup !== "saved" && !isChallenge(setup) && crediting.has(setup)
         ? feedback[setup]()
@@ -161,7 +162,7 @@ export default function Onboarding({
     );
   }
 
-  if (!setup) return <AccountSkeleton account={null} />;
+  if (!setup) return <AccountSkeleton account={account} />;
 
   if (setup === "saved" || setup === "pending")
     return (

@@ -1,5 +1,10 @@
 import type { TradedRound } from "@delfos/account/round";
-import { Orbit, PolarStar, SkeletonText } from "@delfos/ui/components/loading";
+import {
+  Orbit,
+  PolarStar,
+  SkeletonText,
+  Spinner,
+} from "@delfos/ui/components/loading";
 import { Detail, Moment } from "@delfos/ui/components/stage";
 import { Badge } from "@delfos/ui/components/surface";
 import { Check } from "lucide-react";
@@ -42,7 +47,13 @@ function Payment({ payout, isPaid }: TradedRound) {
 
   return (
     <Badge tone={isPaid ? "gain" : "warm"}>
-      {isPaid && <Check size={16} className="mr-1" />}
+      {isPaid ? (
+        <Check size={16} className="mr-1" />
+      ) : (
+        <span className="mr-2">
+          <Spinner size={14} />
+        </span>
+      )}
       {isPaid ? m.cash_added() : m.on_way()}
     </Badge>
   );
