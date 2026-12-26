@@ -65,6 +65,7 @@ export function useTrading({
   const end = round?.end ?? 0n;
 
   const { sell, setSell } = useNavigation();
+  const previousSell = useRef(sell);
 
   const [pick, setPick] = useState<Pick>({
     market: null,
@@ -195,7 +196,11 @@ export function useTrading({
   }, [isDone, leave]);
 
   useEffect(() => {
-    if (work || Boolean(sell) === (pick.action === "sell")) return;
+    if (work || previousSell.current === sell) return;
+    previousSell.current = sell;
+
+    if (Boolean(sell) === (pick.action === "sell")) return;
+
     setPick((current) => ({
       ...current,
       action: sell ? "sell" : "buy",

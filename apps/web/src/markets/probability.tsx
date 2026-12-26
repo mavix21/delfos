@@ -6,7 +6,10 @@ import { indexes, useIndex } from "./indexed";
 
 export type MarketId = typeof Chart.Type.market;
 
-function curve({ points, start, cutoff }: typeof Chart.Type, now: bigint) {
+function curve(
+  { points, start, cutoff, final }: typeof Chart.Type,
+  now: bigint,
+) {
   const x = (time: string) =>
     Math.max(
       0,
@@ -23,12 +26,14 @@ function curve({ points, start, cutoff }: typeof Chart.Type, now: bigint) {
 
   const y = (bps: number) => 52 - ((bps - 5000) * 48) / range;
 
-  const until = Math.max(
-    0,
-    Math.min(1000, (Number(now - start) * 1000) / Number(cutoff - start)),
-  );
-
   const [seed, ...trades] = points;
+
+  const until = final
+    ? 1000
+    : Math.max(
+        x((trades.at(-1) ?? seed).closedAt),
+        Math.min(1000, (Number(now - start) * 1000) / Number(cutoff - start)),
+      );
 
   const changes = trades.map(
     (point) => `H${x(point.closedAt)} V${y(point.probabilityBps)}`,

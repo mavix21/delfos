@@ -18,10 +18,12 @@ export function Dial({
   next,
   now,
   size,
+  tone,
 }: {
   next: NextRound;
   now: bigint;
   size?: "medium" | "large";
+  tone?: "hero";
 }) {
   if ("error" in next || next.isOpening)
     return (
@@ -38,8 +40,16 @@ export function Dial({
       tone="orange"
       progress={1 - Number(left) / Number(ROUND_SECONDS)}
     >
-      <div className="grid gap-1 text-center">
-        <p className="text-caption text-secondary">{m.next_round_in()}</p>
+      <div className="grid w-full gap-1 text-center tabular-nums">
+        <p
+          className={
+            tone === "hero"
+              ? "text-caption text-print-silver"
+              : "text-caption text-secondary"
+          }
+        >
+          {m.next_round_in()}
+        </p>
         <p
           role="timer"
           className={
@@ -64,7 +74,7 @@ function Status({ next }: { next: NextRound }) {
       </>
     );
 
-  return next.isOpening ? m.opening_time() : m.next_round_label();
+  return next.isOpening ? m.opening_time() : null;
 }
 
 export function RoundWait({
@@ -80,14 +90,14 @@ export function RoundWait({
     <Moment visual={<Dial next={next} now={now} />}>
       <p
         role="status"
-        className="mt-2 text-subtitle text-balance max-compact:min-h-12"
+        className="mt-2 min-h-6 w-full text-subtitle text-balance max-compact:min-h-12"
       >
         <Status next={next} />
       </p>
       <p
         role="status"
         data-testid="note"
-        className="min-h-9 max-w-xs text-caption text-balance text-secondary"
+        className="min-h-9 w-full text-caption text-balance text-secondary"
       >
         {lastRound && <LastRound round={lastRound} />}
       </p>
