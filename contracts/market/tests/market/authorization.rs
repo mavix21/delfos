@@ -27,19 +27,12 @@ fn split_needs_a_signature_for_exactly_this_deposit() {
         Forgery::MissingTransfer,
         Forgery::TransferOnly,
     ] {
-        let entry = match forgery {
-            Forgery::Owner => {
-                let authorized = world.split_call(&alice.address, 10);
-                let mut entry = world.entry(&bob, authorized);
+        let authorized = forged(&world, &other, &alice.address, forgery);
 
-                retarget(&mut entry, &alice.address);
-
-                entry
-            }
-            _ => world.entry(&alice, forged(&world, &other, &alice.address, forgery)),
-        };
-
-        world.env.set_auths(&[entry]);
+        match forgery {
+            Forgery::Owner => world.impersonate(&bob, &alice.address, authorized),
+            _ => world.sign(&alice, authorized),
+        }
 
         assert_eq!(
             decoded(world.client().try_split(&alice.address, &10)),
@@ -66,12 +59,6 @@ fn forged(
         Forgery::Instance => world.call(other_market, "split", args, std::vec![transfer]),
         Forgery::MissingTransfer => world.call(&world.market, "split", args, std::vec![]),
         Forgery::TransferOnly => transfer,
-    }
-}
-
-fn retarget(entry: &mut soroban_sdk::xdr::SorobanAuthorizationEntry, address: &Address) {
-    if let soroban_sdk::xdr::SorobanCredentials::Address(credentials) = &mut entry.credentials {
-        credentials.address = address.into();
     }
 }
 

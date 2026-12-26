@@ -124,7 +124,8 @@ fn adjacent_rounds_share_one_vetoed_fixing() {
     let world = World::new();
     let market = world.listed_round(1, START);
 
-    world.closes_at(END, 20_000);
+    world.closes_at(END, 10_000);
+    world.redstone(20_000_000_000, END * 1_000);
     world.fix(END);
     world.mint(&world.provider.address, SEED);
 

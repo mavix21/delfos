@@ -1,8 +1,8 @@
-use factory::FactoryError;
+use factory::{Config, FactoryError};
 use resolver::ResolverError;
 use soroban_sdk::{Address, IntoVal};
 
-use crate::world::{Refusal, Setup, Terms, World, SEED, START};
+use crate::world::{Refusal, Setup, World, SEED, START};
 
 const SAC_BALANCE_ERROR: u32 = 10;
 
@@ -61,7 +61,7 @@ fn a_refused_listing_leaves_no_trace() {
             name: "a Resolver running other code",
             world: || {
                 World::with(
-                    |setup| Terms {
+                    |setup| Config {
                         resolver_hash: setup.market_hash.clone(),
                         ..setup.terms()
                     },

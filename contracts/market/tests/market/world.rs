@@ -18,6 +18,10 @@ pub enum Failure {
     Host,
 }
 
+pub fn refused<T>(error: MarketError) -> Result<T, Failure> {
+    Err(Failure::Market(error))
+}
+
 pub fn decoded<T, E: core::fmt::Debug>(
     result: Result<Result<T, E>, Result<MarketError, InvokeError>>,
 ) -> Result<T, Failure> {

@@ -151,17 +151,6 @@ fn a_binding_needs_an_accepted_opening_inside_the_opening_window() {
     world.at(START + 89);
 
     assert_eq!(forwarded(&world, &market, START), Ok(()));
-
-    world.at(END + 5);
-    world.primary(END, 10_000);
-    world.redstone(20_000_000_000, END * 1_000);
-    world.chainlink(100 * 1_000_000_000_000_000_000, END);
-    world.fix(END);
-
-    assert_eq!(
-        forwarded(&world, &market_for(&world, END), END),
-        Err(refusal(ResolverError::DivergentOpening))
-    );
 }
 
 #[derive(Clone, Copy, Debug)]

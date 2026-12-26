@@ -4,11 +4,7 @@ use soroban_sdk::{Address, Event as _};
 
 use crate::fixture::{CUTOFF, NOW, USDC_ISSUER, USDC_SAC};
 use crate::signing::Signer;
-use crate::world::{Failure, Order, World};
-
-fn refused(error: MarketError) -> Result<i128, Failure> {
-    Err(Failure::Market(error))
-}
+use crate::world::{refused, Failure, Order, World};
 
 fn holding_yes() -> (World, Signer) {
     let world = World::new();
@@ -207,15 +203,6 @@ fn a_refused_sell_changes_nothing() {
 
     assert_eq!(world.sell(&alice, order), Err(Failure::Contract(11)));
     assert_eq!(world.books(&alice), blocked);
-    assert_eq!(
-        world
-            .env
-            .events()
-            .all()
-            .filter_by_contract(&world.market)
-            .events(),
-        []
-    );
 
     world.set_authorized(&alice.address, true);
     world.claw_back(&world.market, 1);

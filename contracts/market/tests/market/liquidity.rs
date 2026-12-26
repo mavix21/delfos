@@ -6,15 +6,7 @@ use soroban_sdk::testutils::{Events as _, Ledger as _};
 use soroban_sdk::Event as _;
 
 use crate::fixture::CUTOFF;
-use crate::world::{decoded, Failure, Order, World, LIQUIDITY};
-
-fn refused(error: MarketError) -> Result<(), Failure> {
-    Err(Failure::Market(error))
-}
-
-fn unpaid(error: MarketError) -> Result<i128, Failure> {
-    Err(Failure::Market(error))
-}
+use crate::world::{decoded, refused, Failure, Order, World, LIQUIDITY};
 
 fn funded(yes: u128, no: u128) -> Pool {
     Pool::Funded(Reserves { yes, no, fees: 0 })
@@ -92,7 +84,7 @@ fn an_unseeded_market_takes_no_sets_and_still_expires() {
 
     assert_eq!(world.split(&alice, 1), refused(MarketError::Unseeded));
     assert_eq!(world.merge(&alice, 1), refused(MarketError::Unseeded));
-    assert_eq!(world.redeem_pool(), unpaid(MarketError::Unresolved));
+    assert_eq!(world.redeem_pool(), refused(MarketError::Unresolved));
 
     world.env.ledger().set_timestamp(CUTOFF);
 
@@ -101,7 +93,7 @@ fn an_unseeded_market_takes_no_sets_and_still_expires() {
 
     world.resolve_void();
 
-    assert_eq!(world.redeem_pool(), unpaid(MarketError::Unseeded));
+    assert_eq!(world.redeem_pool(), refused(MarketError::Unseeded));
     assert_eq!(world.client().pool(), Pool::Empty);
 }
 
@@ -137,7 +129,7 @@ fn a_blocked_liquidation_keeps_the_inventory_until_it_pays_once() {
         std::vec![expected.to_xdr(&world.env, &world.market)]
     );
     assert_eq!(world.client().pool(), Pool::Paid);
-    assert_eq!(world.redeem_pool(), unpaid(MarketError::PoolPaid));
+    assert_eq!(world.redeem_pool(), refused(MarketError::PoolPaid));
     assert_eq!(world.balance(&provider), 100);
     assert_eq!(world.balance(&world.market), 0);
 }
@@ -170,10 +162,10 @@ fn a_fee_shortfall_holds_every_claim_until_topped_up() {
     world.resolve_void();
     world.claw_back(&world.market, 1);
 
-    assert_eq!(world.redeem_pool(), unpaid(MarketError::Invariant));
+    assert_eq!(world.redeem_pool(), refused(MarketError::Invariant));
     assert_eq!(
         world.redeem_for(&alice.address),
-        unpaid(MarketError::Invariant)
+        refused(MarketError::Invariant)
     );
 
     world.mint(&world.market, 1);

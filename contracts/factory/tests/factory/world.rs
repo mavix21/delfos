@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use factory::{FactoryError, MarketFactory, MarketFactoryClient};
+use factory::{Config, FactoryError, MarketFactory, MarketFactoryClient};
 use market::MarketClient;
 use resolver::ResolverClient;
 use sha2::{Digest, Sha256};
@@ -38,14 +38,6 @@ fn from_invoke(error: InvokeError) -> Refusal {
         InvokeError::Contract(code) => Refusal::Contract(code),
         InvokeError::Abort => Refusal::Host,
     }
-}
-
-pub struct Terms {
-    pub provider: Address,
-    pub resolver: Address,
-    pub resolver_hash: BytesN<32>,
-    pub market_hash: BytesN<32>,
-    pub fee_bps: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -114,8 +106,8 @@ impl Setup {
         }
     }
 
-    pub fn terms(&self) -> Terms {
-        Terms {
+    pub fn terms(&self) -> Config {
+        Config {
             provider: self.provider.address.clone(),
             resolver: self.resolver.clone(),
             resolver_hash: self.resolver_hash.clone(),
@@ -124,7 +116,7 @@ impl Setup {
         }
     }
 
-    pub fn construct(&self, terms: &Terms) -> Result<Address, soroban_sdk::Error> {
+    pub fn construct(&self, terms: &Config) -> Result<Address, soroban_sdk::Error> {
         let args = (
             terms.provider.clone(),
             terms.resolver.clone(),
@@ -182,7 +174,7 @@ impl World {
     }
 
     pub fn with(
-        terms: impl FnOnce(&Setup) -> Terms,
+        terms: impl FnOnce(&Setup) -> Config,
         resolver_factory: impl FnOnce(&Setup, &Address) -> Address,
     ) -> Self {
         Self::deployed(Setup::new(), terms, resolver_factory)
@@ -190,7 +182,7 @@ impl World {
 
     fn deployed(
         setup: Setup,
-        terms: impl FnOnce(&Setup) -> Terms,
+        terms: impl FnOnce(&Setup) -> Config,
         resolver_factory: impl FnOnce(&Setup, &Address) -> Address,
     ) -> Self {
         let factory = setup.construct(&terms(&setup)).expect("a factory");
@@ -350,23 +342,6 @@ impl World {
             .deployer()
             .with_address(self.factory.clone(), self.digest(&preimage))
             .deployed_address()
-    }
-
-    pub fn rules_hash(&self, start: u64) -> BytesN<32> {
-        let preimage = xdr::ScVal::Vec(Some(
-            std::vec![
-                symbol("btc_higher_v1"),
-                xdr::ScVal::Address((&self.resolver).into()),
-                xdr::ScVal::U64(start),
-                xdr::ScVal::U64(start + 300),
-                xdr::ScVal::Address((&self.provider.address).into()),
-                xdr::ScVal::U32(FEE_BPS),
-            ]
-            .try_into()
-            .unwrap(),
-        ));
-
-        self.digest(&preimage)
     }
 
     fn digest(&self, value: &xdr::ScVal) -> BytesN<32> {
