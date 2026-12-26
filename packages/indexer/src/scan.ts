@@ -2,9 +2,18 @@ import { RPC_URL } from "@delfos/account/ledger";
 import { RESOLVER } from "@delfos/account/round";
 import { BTC_FACTORY } from "@delfos/account/trade";
 import { nativeToScVal, rpc } from "@stellar/stellar-sdk";
-import { Effect, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 
-const server = new rpc.Server(RPC_URL);
+export class EventSource extends Context.Service<
+  EventSource,
+  Pick<rpc.Server, "getEvents" | "getHealth">
+>()("@delfos/indexer/EventSource") {
+  static readonly testnet = Layer.sync(
+    EventSource,
+    () => new rpc.Server(RPC_URL),
+  );
+}
+
 const limit = 1000;
 
 const topic = (name: string) =>
@@ -46,15 +55,18 @@ export class ScanFailed extends Schema.TaggedError<
   start: Schema.Int,
 }) {}
 
-export const retained = Effect.tryPromise({
-  try: () => server.getHealth(),
-  catch: () => new ScanFailed({ start: 0 }),
-}).pipe(Effect.flatMap(Schema.decodeEffect(Range)));
+export const retained = Effect.flatMap(EventSource, (server) =>
+  Effect.tryPromise({
+    try: () => server.getHealth(),
+    catch: () => new ScanFailed({ start: 0 }),
+  }),
+).pipe(Effect.flatMap(Schema.decodeEffect(Range)));
 
 export const scan = Effect.fn("scan")(function* (
   start: number,
   through: number,
 ) {
+  const server = yield* EventSource;
   const found: rpc.Api.EventResponse[] = [];
   let cursor: string | undefined;
 
@@ -71,11 +83,7 @@ export const scan = Effect.fn("scan")(function* (
 
     const range = yield* Schema.decodeEffect(Range)(page);
 
-    if (
-      range.latestLedger < through ||
-      range.oldestLedger > start ||
-      page.cursor === cursor
-    )
+    if (range.latestLedger < through || range.oldestLedger > start)
       return yield* new ScanFailed({ start });
 
     for (const event of page.events) {
@@ -86,6 +94,8 @@ export const scan = Effect.fn("scan")(function* (
     }
 
     if (page.events.length < limit) return found;
+
+    if (page.cursor === cursor) return yield* new ScanFailed({ start });
 
     cursor = yield* Schema.decodeEffect(Schema.NonEmptyString)(page.cursor);
   }

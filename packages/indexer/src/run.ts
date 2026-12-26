@@ -1,7 +1,8 @@
 import { databaseLayer } from "@delfos/relayer/database";
-import { Config, Console, Effect, Predicate, Schedule } from "effect";
+import { Config, Console, Effect, Layer, Predicate, Schedule } from "effect";
 
 import { advance } from "./index.ts";
+import { EventSource } from "./scan.ts";
 
 const follow = Effect.gen(function* () {
   const batch = yield* advance.pipe(
@@ -20,7 +21,9 @@ const follow = Effect.gen(function* () {
 const main = Effect.gen(function* () {
   const url = yield* Config.Redacted("DATABASE_URL");
 
-  return yield* Effect.forever(follow).pipe(Effect.provide(databaseLayer(url)));
+  return yield* Effect.forever(follow).pipe(
+    Effect.provide(Layer.merge(databaseLayer(url), EventSource.testnet)),
+  );
 });
 
 await Effect.runPromise(

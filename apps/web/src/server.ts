@@ -44,7 +44,11 @@ export default {
     }
 
     if (pathname.startsWith(INDEX_PATH)) {
-      return Effect.runPromise(indexResponse(request, env.DATABASE_URL));
+      return Effect.runPromise(
+        indexResponse(request, env.DATABASE_URL).pipe(
+          Effect.provide(Ledger.testnet),
+        ),
+      );
     }
 
     if (pathname.startsWith(SPONSORSHIP_PATH)) {
