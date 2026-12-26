@@ -128,15 +128,11 @@ export function RoundBanner({
   actions,
   question,
   chart,
-  asset,
-  symbol,
   remaining,
 }: {
   actions: ReactNode;
   question: string;
   chart: ReactNode;
-  asset: string;
-  symbol: string;
   remaining: ReactNode;
 }) {
   return (
@@ -159,13 +155,13 @@ export function RoundBanner({
         <div className="flex items-center gap-2 wide:gap-4">
           <img
             className="size-7 mobile:size-12"
-            src={symbol}
+            src={bitcoin}
             width="48"
             height="48"
             alt=""
           />
           <h2 className="text-subtitle mobile:text-headline wide:text-title mobile:font-semibold">
-            {asset}
+            Bitcoin
           </h2>
           <div className="ml-auto shrink-0 desktop:mr-8">{remaining}</div>
         </div>

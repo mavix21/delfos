@@ -186,14 +186,9 @@
   --color-secondary: var(--color-print-silver);
   --color-contrast: var(--color-print-cream);
   --color-on-contrast: var(--color-print-ink);
-  --color-hero-surface: var(--color-print-ink);
-  --color-market-up: var(--color-print-orange);
-  --color-market-down: var(--color-print-lavender);
   --color-market-up-soft: var(--color-print-clay);
   --color-market-down-soft: var(--color-print-indigo);
   --color-receipt: var(--color-print-ink);
-  --color-on-hero: var(--color-print-cream);
-  --color-on-color: var(--color-print-ink);
   --color-gain-fill: #173828;
   --color-gain-text: #5ce09b;
 }

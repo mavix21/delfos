@@ -5,12 +5,10 @@ import {
   TabsPanel,
   TabsTab,
 } from "@ui-sdk/react/tabs";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { interactive } from "./button";
 
-export function Tabs(props: ComponentProps<typeof Root>) {
-  return <Root {...props} />;
-}
+export { Root as Tabs };
 
 export function TabList({
   label,

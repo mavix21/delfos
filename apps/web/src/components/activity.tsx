@@ -1,11 +1,4 @@
 import type { ReactNode } from "react";
-import { ArrowDownToLine } from "lucide-react";
-
-export function WithdrawalIcon() {
-  return (
-    <ArrowDownToLine className="size-9 rounded-full bg-market-down p-2 text-on-color" />
-  );
-}
 
 export function Activity({
   icon,
@@ -32,20 +25,5 @@ export function Activity({
         {status}
       </span>
     </span>
-  );
-}
-
-export function Balance({
-  amount,
-  children,
-}: {
-  amount: string;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <p className="text-amount tabular-nums">{amount}</p>
-      <div className="grid gap-2 compact:grid-cols-2">{children}</div>
-    </>
   );
 }

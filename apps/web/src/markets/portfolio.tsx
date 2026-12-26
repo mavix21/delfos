@@ -163,7 +163,6 @@ function Holding({
             const quote = cashOut?.[outcome];
 
             const canSell =
-              now < cutoff &&
               view?.market === market &&
               !view.unsettled &&
               view.balances[outcome] === amount;

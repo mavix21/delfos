@@ -1,10 +1,4 @@
-import type {
-  Chart,
-  History,
-  Portfolio,
-  Receipt,
-  Rounds,
-} from "@delfos/indexer/responses";
+import type { Coverage } from "@delfos/indexer/responses";
 import { Schema } from "effect";
 import { useEffect, useState } from "react";
 
@@ -21,18 +15,11 @@ export const indexes = {
     import("@delfos/indexer/responses").then((module) => module.Rounds),
 };
 
-type Snapshot =
-  | typeof Rounds.Type
-  | typeof Chart.Type
-  | typeof Portfolio.Type
-  | typeof History.Type
-  | typeof Receipt.Type;
-
 type Read<A> = A | "missing" | "unavailable";
 
 const readAgain = 10000;
 
-export function useIndex<A extends Snapshot, I>(
+export function useIndex<A extends typeof Coverage.Type, I>(
   schema: () => Promise<Schema.Codec<A, I>>,
   path: string | null,
   through = 0,

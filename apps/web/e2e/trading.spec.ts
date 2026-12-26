@@ -145,13 +145,7 @@ test("a cash-out receipt never shows the position of another account", async ({
   await expect(page.getByTestId("remaining")).not.toContainText("$");
 });
 
-const setbacks: ReadonlyArray<{
-  readonly name: string;
-  readonly answer: Parameters<
-    Awaited<ReturnType<typeof openRound>>["answers"]["push"]
-  >[0];
-  readonly next: string | RegExp;
-}> = [
+const setbacks = [
   {
     name: "the sponsor is too busy to send it",
     answer: () => Busy.make({ retryAfterSeconds: 5 }),
@@ -405,7 +399,7 @@ test("one assertion restores the account, reloads need none and a trade needs it
   );
 
   const account = accountForCredential(release, owner.credentialId);
-  const challenges: Array<string> = [];
+  let challenge: string | undefined;
   let reachable = true;
 
   await page.route(origin + "/api/sponsorship/sign-in", (route) => {
@@ -414,17 +408,14 @@ test("one assertion restores the account, reloads need none and a trade needs it
     );
 
     if (SignInRequest.guards.Begin(request)) {
-      challenges.push(opaque());
+      challenge = opaque();
 
       return route.fulfill({
-        json: SignInChallenge.make({
-          challenge: challenges.at(-1) ?? "",
-          release,
-        }),
+        json: SignInChallenge.make({ challenge, release }),
       });
     }
 
-    expect(request.challenge).toBe(challenges.at(-1));
+    expect(request.challenge).toBe(challenge);
     expect(request.credentialId).toEqual(owner.credentialId);
     expect(Buffer.from(request.userHandle).toString("base64url")).toBe("AQID");
     expect(isSignIn(release, origin, owner, request)).toBe(true);

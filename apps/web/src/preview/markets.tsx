@@ -6,7 +6,6 @@ import { Segments } from "@delfos/ui/components/segments";
 import {
   MarketCard,
   RoundBanner,
-  symbols,
   type Market,
   type Outcome,
 } from "../components/market";
@@ -112,8 +111,6 @@ export function Markets({ live = false }: { live?: boolean }) {
     <>
       <RoundBanner
         question={m.above()}
-        asset="Bitcoin"
-        symbol={symbols.bitcoin}
         remaining={<Badge tone="live">01:18</Badge>}
         chart={
           <>
