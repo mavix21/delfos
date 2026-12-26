@@ -142,6 +142,36 @@ const reconciliations: ReadonlyArray<{
     charge: charged,
   },
   {
+    name: "RPC returns a successful transaction for another hash",
+    arrange: (envelope) => {
+      chain.landed.set(hashOf(envelope), {
+        status: "SUCCESS",
+        envelope: chain.creation.envelope,
+        charged: CHARGED,
+      });
+    },
+    expected: "Uncertain",
+  },
+  {
+    name: "a fee bump includes the requested transaction",
+    arrange: (envelope) => {
+      const bumped = TransactionBuilder.buildFeeBumpTransaction(
+        release.sponsor,
+        "10000",
+        read(envelope).transaction,
+        Networks.TESTNET,
+      );
+
+      chain.landed.set(hashOf(envelope), {
+        status: "SUCCESS",
+        envelope: bumped.toXdr(),
+        charged: CHARGED,
+      });
+    },
+    expected: "Succeeded",
+    charge: charged,
+  },
+  {
     name: "the ledger reports no charge for an included transaction",
     arrange: (envelope) => land(chain.landed, envelope, "SUCCESS", 0n),
     expected: "Succeeded",
@@ -193,6 +223,31 @@ const reconciliations: ReadonlyArray<{
     },
     expected: "Failed",
     charge: charged,
+  },
+  {
+    name: "history returns a failed transaction for another hash",
+    arrange: (envelope) => {
+      chain.closeTime = NOW + 30n;
+      chain.oldestCloseTime = NOW + 1n;
+      chain.history.set(hashOf(envelope), {
+        status: "FAILED",
+        envelope: chain.creation.envelope,
+        charged: CHARGED,
+      });
+    },
+    expected: "Uncertain",
+  },
+  {
+    name: "history returns an unreadable envelope",
+    arrange: (envelope) => {
+      chain.closeTime = NOW + 30n;
+      chain.oldestCloseTime = NOW + 1n;
+      chain.history.set(hashOf(envelope), {
+        status: "SUCCESS",
+        envelope: "invalid",
+      });
+    },
+    expected: "Uncertain",
   },
   {
     name: "the network history omits the charge",
