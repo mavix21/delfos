@@ -1,6 +1,9 @@
 import { CENT, dollarAmount, parseDollars } from "@delfos/account/dollars";
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
+import { VisuallyHidden } from "@delfos/ui/components/layout";
+import { SkeletonBlock } from "@delfos/ui/components/loading";
+import { Layer, Stage } from "@delfos/ui/components/stage";
 import { Fingerprint } from "lucide-react";
 import {
   lazy,
@@ -13,16 +16,20 @@ import {
 
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
+import { AccountSkeleton } from "./account-skeleton";
 import { outcomeLabels, tradeLabel } from "./amounts";
 import { type Failure, failures, type Problem } from "./failures";
+import { FormSkeleton } from "./form-skeleton";
+import { LastRound } from "./last-round";
 import type { Offer } from "./offer";
 import type { Setup } from "./passkey";
 import { type Pick, takePick } from "./pick";
 import { PickForm } from "./pick-form";
+import { scrolling } from "./scrolling";
 import type { Settled } from "./settlement";
 import { Terms } from "./terms";
 import { Receipt, type ReceiptTrade } from "./receipt";
-import { lastRoundLabel, RoundResult } from "./round-result";
+import { RoundResult } from "./round-result";
 import { RoundWait } from "./round-wait";
 import { useLastRound } from "./use-result";
 import { type NextRound, seconds } from "./use-round";
@@ -113,6 +120,9 @@ export function TradePanel({
 
   const showsReceipt = isReceiptOpen && !ended;
   const waitsFor = ended || showsReceipt || work ? undefined : next;
+  const isSeeking = !isRoundLoaded && !waitsFor;
+  const canTrade = !isSeeking && !waitsFor;
+  const showsForm = canTrade && !ended && !showsReceipt;
 
   const isDone =
     closed &&
@@ -147,6 +157,12 @@ export function TradePanel({
 
   const secondsLeft = offer ? offer.intent.expiresAt - now : 0n;
   const isExpired = offer !== undefined && secondsLeft <= 0n;
+  const isPricing = work === "pricing";
+
+  const order =
+    amount !== null && (offer || isPricing)
+      ? { action: pick.action, outcome: pick.outcome, amount }
+      : undefined;
 
   useEffect(() => {
     const returning = takePick();
@@ -159,8 +175,12 @@ export function TradePanel({
   }, [isCredited, refresh]);
 
   useEffect(() => {
-    if (offer || problem) summary.current?.scrollIntoView({ block: "nearest" });
-  }, [offer, problem]);
+    if (isPricing || problem)
+      summary.current?.scrollIntoView({
+        block: "nearest",
+        behavior: scrolling(),
+      });
+  }, [isPricing, problem]);
 
   const leave = useCallback(() => {
     setPick((left) =>
@@ -284,25 +304,27 @@ export function TradePanel({
     setPick({ ...pick, input: buy ? pick.input : null });
   }
 
-  const note = work
-    ? work === "pricing"
-      ? m.checking_price()
-      : m.waiting_device()
-    : invalid
-      ? m.invalid_amount()
-      : problem
-        ? failures[problem]()
-        : isExpired
-          ? m.price_expired()
-          : market && pick.market && pick.market !== market
-            ? m.new_round()
-            : !buy && !isReading && held === 0n
-              ? m.nothing_held()
-              : null;
+  const note = isPricing ? (
+    <VisuallyHidden>{m.checking_price()}</VisuallyHidden>
+  ) : work ? (
+    m.waiting_device()
+  ) : invalid ? (
+    m.invalid_amount()
+  ) : problem ? (
+    failures[problem]()
+  ) : isExpired ? (
+    m.price_expired()
+  ) : market && pick.market && pick.market !== market ? (
+    m.new_round()
+  ) : !buy && !isReading && held === 0n ? (
+    m.nothing_held()
+  ) : null;
 
-  const hint = note || offer || lastRound || !market ? null : m.price_hint();
+  const idle = lastRound ? <LastRound round={lastRound} /> : m.price_hint();
 
-  const action = showsReceipt ? (
+  const action = !canTrade ? (
+    <SkeletonBlock className="h-14 grow rounded-full" />
+  ) : showsReceipt ? (
     <Button
       key="done"
       className="min-h-14 grow disabled:opacity-50"
@@ -334,92 +356,95 @@ export function TradePanel({
       pendingAnnouncement={m.checking_price()}
       onClick={review}
     >
-      {market && isReading
-        ? m.reading_cash()
-        : isExpired
-          ? m.review_again()
-          : buy
-            ? m.buy_outcome({ outcome: outcomeLabels[pick.outcome]() })
-            : m.get_price()}
+      {isExpired
+        ? m.review_again()
+        : buy
+          ? m.buy_outcome({ outcome: outcomeLabels[pick.outcome]() })
+          : m.get_price()}
     </Button>
   );
 
   return (
     <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
-      <div className="grid grid-cols-1 max-nav:rounded-lg max-nav:bg-surface max-nav:px-4 max-nav:py-4 compact:max-nav:px-5">
-        <div
-          inert={showsReceipt || ended !== undefined}
-          className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
-        >
-          <div className="grid grid-cols-1">
-            <div
-              inert={waitsFor !== undefined}
-              className="col-start-1 row-start-1 grid grid-cols-1 gap-4 inert:invisible"
-            >
+      <div className="grid grid-cols-1 gap-4 max-nav:rounded-lg max-nav:bg-surface max-nav:p-4 compact:max-nav:px-5">
+        <Stage>
+          <Layer isShown={showsForm}>
+            <div inert={work !== undefined}>
               <PickForm
                 pick={pick}
                 shown={shown}
                 belowCent={belowCent}
                 invalid={invalid}
-                disabled={work !== undefined}
                 hasHolding={held > 0n}
                 onChange={change}
               />
+            </div>
+            <div
+              ref={summary}
+              data-testid="summary"
+              className="mt-4 flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
+            >
+              {order && (
+                <Terms
+                  order={order}
+                  offer={offer}
+                  held={held}
+                  isExpired={isExpired}
+                />
+              )}
               <div
-                ref={summary}
-                data-testid="summary"
-                className="flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
+                className={`flex min-h-9 grow gap-3 ${order ? "justify-between" : "items-center justify-center text-center"}`}
               >
-                {offer && (
-                  <Terms offer={offer} held={held} isExpired={isExpired} />
+                {showsForm && (
+                  <p
+                    role="status"
+                    data-testid="note"
+                    className={note ? "" : "text-secondary"}
+                  >
+                    {note ?? (order ? null : idle)}
+                  </p>
                 )}
-                <div
-                  className={`flex min-h-9 grow gap-3 ${offer ? "justify-between" : "items-center justify-center text-center"}`}
-                >
-                  <div className={note ? "" : "text-secondary"}>
-                    {!waitsFor && (
-                      <p role="status" data-testid="note">
-                        {note ??
-                          (!offer && lastRound && lastRoundLabel(lastRound))}
-                      </p>
-                    )}
-                    {hint && <p>{hint}</p>}
-                  </div>
-                  {offer && !isExpired && !work && (
-                    <span role="timer" className="shrink-0 text-secondary">
-                      {m.price_good({ time: String(secondsLeft) })}
-                    </span>
-                  )}
-                </div>
+                {offer && !isExpired && !work && (
+                  <span role="timer" className="shrink-0 text-secondary">
+                    {m.price_good({ time: String(secondsLeft) })}
+                  </span>
+                )}
               </div>
             </div>
-            {waitsFor && (
-              <RoundWait next={waitsFor} now={now} lastRound={lastRound} />
+          </Layer>
+          <Layer isShown={isSeeking}>
+            <FormSkeleton />
+          </Layer>
+          <Layer isShown={!isSeeking && !showsForm}>
+            {showsReceipt && trade && (
+              <Receipt key="receipt" trade={trade} remaining={remaining} />
             )}
-          </div>
-          <section className="grid min-h-39 content-center gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
-            <Suspense fallback={null}>
-              <Onboarding
-                pick={{ ...pick, market }}
-                setup={setup}
-                setSetup={setSetup}
-                isRemembered={Boolean(account)}
-                view={view}
-                unread={unread ? failures[unread]() : undefined}
-                onChange={refresh}
+            {ended && <RoundResult key="result" round={ended} />}
+            {waitsFor && (
+              <RoundWait
+                key="wait"
+                next={waitsFor}
+                now={now}
+                lastRound={lastRound}
               />
-            </Suspense>
-          </section>
-        </div>
-        {showsReceipt && trade && (
-          <Receipt trade={trade} remaining={remaining} />
-        )}
-        {ended && <RoundResult round={ended} />}
+            )}
+          </Layer>
+        </Stage>
+        <section className="grid min-h-39 content-start gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
+          <Suspense fallback={<AccountSkeleton account={account} />}>
+            <Onboarding
+              pick={{ ...pick, market }}
+              setup={setup}
+              setSetup={setSetup}
+              isRemembered={Boolean(account)}
+              view={view}
+              unread={unread ? failures[unread]() : undefined}
+              onChange={refresh}
+            />
+          </Suspense>
+        </section>
       </div>
-      <div
-        inert={waitsFor !== undefined}
-        className="flex gap-3 inert:invisible max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet"
-      >
+      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
         {action}
       </div>
     </div>

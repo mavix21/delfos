@@ -1,6 +1,6 @@
 import { Button as Action } from "@ui-sdk/react/button";
-import { LoaderCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { Spinner } from "./loading";
 
 export const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
@@ -53,10 +53,9 @@ export function Button({
       <span className="flex w-full items-center justify-center gap-2 transition-opacity duration-quick ease-out-expo group-data-pending/press:opacity-0 motion-reduce:transition-none">
         {children}
       </span>
-      <LoaderCircle
-        aria-hidden="true"
-        className="pointer-events-none absolute size-5 opacity-0 transition-opacity duration-quick ease-out-expo group-data-pending/press:opacity-100 motion-safe:group-data-pending/press:animate-spin motion-reduce:transition-none"
-      />
+      <span className="pointer-events-none absolute opacity-0 transition-opacity duration-quick ease-out-expo group-data-pending/press:opacity-100 motion-reduce:transition-none">
+        <Spinner size={20} />
+      </span>
     </Action>
   );
 }

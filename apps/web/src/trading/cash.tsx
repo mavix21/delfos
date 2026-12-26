@@ -1,4 +1,5 @@
 import { Button } from "@delfos/ui/components/button";
+import { SkeletonText, Spinner } from "@delfos/ui/components/loading";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { MonitorSmartphone } from "lucide-react";
 
@@ -12,11 +13,13 @@ export function Cash({
   view,
   unread,
   credit,
+  isCrediting,
   onForget,
 }: {
   view: AccountView | undefined;
   unread: string | undefined;
   credit: string | undefined;
+  isCrediting: boolean;
   onForget: () => Promise<void>;
 }) {
   const balances = view?.balances;
@@ -25,14 +28,21 @@ export function Cash({
     ? `${tradeLabel(view.unsettled)} · ${m.settling()}`
     : credit;
 
+  const isWorking = Boolean(view?.unsettled) || isCrediting;
+
   return (
     <>
       <div className="flex items-center justify-between gap-3">
         <dl className="flex gap-4 tabular-nums">
           <div>
             <dt>{m.cash()}</dt>
-            <dd data-testid="cash" className="text-subtitle text-primary">
-              {balances ? dollars(balances.cash) : "$ –"}
+            <dd
+              data-testid="cash"
+              className="min-w-16 text-subtitle text-primary"
+            >
+              <SkeletonText filler="00.00" label={m.reading_cash()}>
+                {balances && dollars(balances.cash)}
+              </SkeletonText>
             </dd>
           </div>
           {balances &&
@@ -68,8 +78,9 @@ export function Cash({
           </div>
         </Dialog>
       </div>
-      <p role="status" className="flex min-h-11 items-center">
-        {unread ?? (view ? activity : m.reading_cash())}
+      <p role="status" className="flex min-h-11 items-center gap-2">
+        {!unread && activity && isWorking && <Spinner size={14} />}
+        {unread ?? activity}
       </p>
     </>
   );

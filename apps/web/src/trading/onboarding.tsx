@@ -1,4 +1,5 @@
 import { Button } from "@delfos/ui/components/button";
+import { Spinner } from "@delfos/ui/components/loading";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { CircleHelp, Fingerprint } from "lucide-react";
 import {
@@ -11,6 +12,7 @@ import {
 } from "react";
 
 import { m } from "../paraglide/messages.js";
+import { AccountSkeleton, CashSkeleton } from "./account-skeleton";
 import { Cash } from "./cash";
 import type { AccountView } from "./offer";
 import {
@@ -26,7 +28,6 @@ import type { Pick } from "./pick";
 import { signIn } from "./sign-in";
 
 const feedback = {
-  saved: m.reading_cash,
   funding: m.credit_pending,
   funded: m.credit_added,
   unfunded: m.credit_unavailable,
@@ -145,7 +146,7 @@ export default function Onboarding({
 
   if (isRemembered) {
     const credit =
-      setup && !isChallenge(setup) && crediting.has(setup)
+      setup && setup !== "saved" && !isChallenge(setup) && crediting.has(setup)
         ? feedback[setup]()
         : undefined;
 
@@ -154,12 +155,26 @@ export default function Onboarding({
         view={view}
         unread={unread}
         credit={credit}
+        isCrediting={setup === "funding"}
         onForget={() => proceed(forgetAccount())}
       />
     );
   }
 
-  if (!setup) return null;
+  if (!setup) return <AccountSkeleton account={null} />;
+
+  if (setup === "saved" || setup === "pending")
+    return (
+      <>
+        <CashSkeleton />
+        {setup === "pending" && (
+          <p role="status" className="flex min-h-11 items-center gap-2">
+            <Spinner size={14} />
+            {feedback.pending()}
+          </p>
+        )}
+      </>
+    );
 
   if (isChallenge(setup)) {
     return (

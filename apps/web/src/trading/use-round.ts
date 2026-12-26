@@ -7,7 +7,7 @@ type Market = TradeOrder["market"];
 
 type Response = Awaited<ReturnType<typeof findRound>>;
 
-const ROUND_SECONDS = 300n;
+export const ROUND_SECONDS = 300n;
 const OPENING_WINDOW = 90n;
 const SEEK_OFTEN = 5000;
 const SEEK_RARELY = 15_000;

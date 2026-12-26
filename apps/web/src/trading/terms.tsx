@@ -1,4 +1,6 @@
 import { CENT } from "@delfos/account/dollars";
+import type { TradeIntent } from "@delfos/account/trade";
+import { SkeletonText } from "@delfos/ui/components/loading";
 import { Badge } from "@delfos/ui/components/surface";
 
 import { m } from "../paraglide/messages.js";
@@ -8,17 +10,19 @@ import type { Offer } from "./offer";
 const HUNDRED_DOLLARS = 10_000n * CENT;
 
 export function Terms({
-  offer: { intent, fee },
+  order: { action, outcome, amount },
+  offer,
   held,
   isExpired,
 }: {
-  offer: Offer;
+  order: Pick<TradeIntent, "action" | "outcome" | "amount">;
+  offer: Offer | undefined;
   held: bigint;
   isExpired: boolean;
 }) {
-  const { action, outcome, amount, minOut } = intent;
   const buy = action === "buy";
   const label = outcomeLabels[outcome]();
+  const minOut = offer?.intent.minOut ?? 0n;
   const gain = buy ? minOut - amount : 0n;
 
   return (
@@ -35,7 +39,9 @@ export function Terms({
               <Badge tone="gain">+{dollars(gain)}</Badge>
             </span>
           )}
-          <span data-testid="proceeds">{dollars(minOut)}</span>
+          <SkeletonText filler="00.00">
+            {offer && <span data-testid="proceeds">{dollars(minOut)}</span>}
+          </SkeletonText>
         </dd>
       </div>
       <div className="flex justify-between gap-2">
@@ -48,7 +54,11 @@ export function Terms({
       </div>
       <div className="flex justify-between gap-2">
         <dt>{m.included_fee()}</dt>
-        <dd>{dollars(fee, "up")}</dd>
+        <dd>
+          <SkeletonText filler="0.00">
+            {offer && dollars(offer.fee, "up")}
+          </SkeletonText>
+        </dd>
       </div>
     </dl>
   );

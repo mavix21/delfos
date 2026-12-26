@@ -7,6 +7,13 @@ import {
   Select,
   Switch,
 } from "@delfos/ui/components/fields";
+import {
+  Orbit,
+  PolarStar,
+  SkeletonBlock,
+  SkeletonText,
+  Spinner,
+} from "@delfos/ui/components/loading";
 import { Dialog, Popover } from "@delfos/ui/components/overlays";
 import { Badge, Card, NumberDisplay } from "@delfos/ui/components/surface";
 import { Toaster, useToast } from "@delfos/ui/components/toast";
@@ -47,6 +54,23 @@ function Examples() {
             <Badge>{m.complete()}</Badge>
             <Badge tone="cool">{m.won()}</Badge>
             <Badge tone="warm">{m.on_way()}</Badge>
+          </Row>
+        </Card>
+        <Card>
+          <Row spread>
+            <Orbit isMoving>
+              <PolarStar />
+            </Orbit>
+            <Orbit size="medium" tone="orange" progress={high ? 1 : 0.35}>
+              <PolarStar />
+            </Orbit>
+            <Spinner size={20} />
+          </Row>
+          <Row spread>
+            <span className="text-headline">
+              <SkeletonText filler="00.00" />
+            </span>
+            <SkeletonBlock className="h-11 w-24 rounded-full" />
           </Row>
         </Card>
       </Stack>
