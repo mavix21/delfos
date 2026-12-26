@@ -1,6 +1,6 @@
 import { resolve4, resolve6 } from "node:dns/promises";
 
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { leftOpen, passed, requireThat } from "./report.ts";
 
@@ -68,6 +68,8 @@ const visit = (url: string) =>
     fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) }),
   );
 
+const isRedirect = (status: number) => status >= 300 && status < 400;
+
 const association = (url: string) =>
   visit(url).pipe(
     Effect.map(({ status }): Finding => {
@@ -81,11 +83,13 @@ const association = (url: string) =>
 const service = (url: string, host: string) =>
   visit(url).pipe(
     Effect.map(({ status, headers }): Finding => {
-      if (headers.get("location")?.startsWith(`https://${host}/`)) {
-        return "absent";
-      }
+      if (status >= 500) return "unclear";
 
-      return status < 500 ? "found" : "unclear";
+      const leadsHome =
+        isRedirect(status) &&
+        headers.get("location")?.startsWith(`https://${host}/`);
+
+      return leadsHome ? "absent" : "found";
     }),
     Effect.catchTag("ProbeUnanswered", ({ code }) =>
       Effect.succeed<Finding>(code === REFUSED ? "absent" : "unclear"),
@@ -114,19 +118,7 @@ const record = (name: string) =>
 export const verifyIsolation = Effect.fn("verifyIsolation")(function* (
   host: string,
 ) {
-  const page = yield* visit(`https://${host}/`);
-
-  for (const [header, expected] of Object.entries(PROTECTIONS)) {
-    const sent = page.headers.get(header) ?? "";
-
-    yield* requireThat(
-      `${header} protects the signing page`,
-      page.ok && expected.every((directive) => sent.includes(directive)),
-      `${page.status} ${sent}`,
-    );
-  }
-
-  yield* passed("the signing page sends its protections", { host });
+  yield* verifyProtections(host);
 
   const child = `${crypto.randomUUID()}.${host}`;
 
@@ -149,6 +141,33 @@ export const verifyIsolation = Effect.fn("verifyIsolation")(function* (
     "exclusive control of the signing host",
     "confirm in the DNS zone that no child host exists and that only Delfos controls this one",
   );
+});
+
+const verifyProtections = Effect.fn("verifyProtections")(function* (
+  host: string,
+) {
+  const check = "the signing page sends its protections";
+  const page = yield* Effect.result(visit(`https://${host}/`));
+
+  if (Result.isFailure(page)) {
+    return yield* leftOpen(check, page.failure.message);
+  }
+
+  const { ok, status, headers } = page.success;
+
+  if (status >= 500) return yield* leftOpen(check, `${host} sent ${status}`);
+
+  for (const [header, expected] of Object.entries(PROTECTIONS)) {
+    const sent = headers.get(header) ?? "";
+
+    yield* requireThat(
+      `${header} protects the signing page`,
+      ok && expected.every((directive) => sent.includes(directive)),
+      `${status} ${sent}`,
+    );
+  }
+
+  yield* passed(check, { host });
 });
 
 const requireAbsent = Effect.fn("requireAbsent")(function* (

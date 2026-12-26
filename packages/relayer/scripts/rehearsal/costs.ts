@@ -25,7 +25,12 @@ const CEILINGS = {
 
 const Amount = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0));
 
-const Purchase = Schema.Struct({ source_amount: Amount, amount: Amount });
+const Purchase = Schema.Struct({
+  source_asset_type: Schema.Literal("native"),
+  source_amount: Amount,
+  asset_code: Schema.Literal("USDC"),
+  amount: Amount,
+});
 
 const Balances = Schema.Struct({
   balances: Schema.Array(
@@ -121,6 +126,8 @@ const compareCustomer = Effect.fn("compareCustomer")(function* (
 const reportInventory = Effect.fn("reportInventory")(function* ({
   treasury,
 }: Stage) {
+  const check = "the exchange price of test money, apart from fees";
+
   const { records } = yield* ask("the treasury's purchase", () =>
     horizon.payments().forAccount(treasury.publicKey()).limit(200).call(),
   );
@@ -129,7 +136,11 @@ const reportInventory = Effect.fn("reportInventory")(function* ({
     records.filter(({ type }) => type === "path_payment_strict_receive"),
   );
 
-  yield* measured("the exchange price of test money, apart from fees", {
+  if (purchases.length === 0) {
+    return yield* leftOpen(check, "Horizon shows no purchase yet");
+  }
+
+  yield* measured(check, {
     purchases: purchases.map(({ source_amount, amount }) => ({
       testXlm: source_amount,
       testUsdc: amount,
