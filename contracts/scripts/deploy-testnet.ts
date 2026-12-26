@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 
-import { Console, Effect } from "effect";
+import { Effect } from "effect";
 
+import { reportFailure } from "./release-errors.ts";
 import { release } from "./release.ts";
 import { ReleaseDirectory } from "./release-files.ts";
 import { parseRequest } from "./release-request.ts";
@@ -18,10 +19,6 @@ await Effect.runPromise(
   main.pipe(
     Effect.provide(StellarCli.layer),
     Effect.provideService(ReleaseDirectory, resolve(import.meta.dirname, "..")),
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
+    Effect.catch(reportFailure),
   ),
 );

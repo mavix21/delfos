@@ -7,14 +7,12 @@ import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ReleaseDirectory } from "../release-files.ts";
-import {
-  ContractId,
-  Digest,
-  TESTNET_USDC,
-  SignerAlias,
-} from "../release-schema.ts";
+import { ContractId, SignerAlias } from "../release-schema.ts";
 import {
   AGREEING,
+  START,
+  RELEASE,
+  ROUND,
   fakeHouseChain,
   ledgerFor,
   Signed,
@@ -25,34 +23,9 @@ import { listRound, ListingOutcome } from "./listing.ts";
 import {
   BTC_SEED,
   FEE_CAP_STROOPS,
-  HouseAccount,
   OPENING_WINDOW,
-  roundOf,
   type ListingRequest,
-  type Release,
 } from "./terms.ts";
-
-const START = 1_800_000_000;
-
-const RELEASE: Release = {
-  network: "testnet",
-  factory: ContractId.make(
-    "CBU3SSEHZVGZDQDQDMVI3JFBSGAOHPUY3SQTW6ROLDPC2LYSRV562VZF",
-  ),
-  resolver: ContractId.make(
-    "CCB5NJ32SJYUFHHEZUMJSJECPLWJ3LPIVSDKYGC67BOGY3TY2LCELHL6",
-  ),
-  usdc: TESTNET_USDC,
-  provider: HouseAccount.make(
-    "GAV4FAALGMLOACJAT76XK7NLDHGPBLUEXR5OSBSU4HUBOEWSOD3FH6AH",
-  ),
-  fee_bps: 100,
-  factory_wasm: Digest.make("aa".repeat(32)),
-  resolver_wasm: Digest.make("bb".repeat(32)),
-  market_wasm: Digest.make("cc".repeat(32)),
-};
-
-const ROUND = roundOf(RELEASE, START);
 
 const REQUEST: ListingRequest = {
   market: "btc",

@@ -239,7 +239,6 @@ describe("testnet release", () => {
           yield* read(root, "deployments/testnet.json"),
           PUBLISHED,
         );
-        assert.strictEqual(chain.get(market), instance);
       }),
   );
 

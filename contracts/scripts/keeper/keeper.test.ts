@@ -4,6 +4,9 @@ import { TestClock } from "effect/testing";
 
 import {
   AGREEING,
+  START,
+  RELEASE,
+  ROUND,
   fakeHouseChain,
   fakeTestnetRpc,
   ledgerFor,
@@ -11,43 +14,11 @@ import {
 } from "../house/fake-chain.ts";
 import { Attempts, type Attempt } from "../house/journal.ts";
 import { ListingOutcome } from "../house/listing.ts";
-import {
-  BTC_SEED,
-  HouseAccount,
-  roundOf,
-  type Release,
-} from "../house/terms.ts";
-import {
-  ContractId,
-  Digest,
-  SignerAlias,
-  TESTNET_USDC,
-} from "../release-schema.ts";
+import { BTC_SEED, roundOf } from "../house/terms.ts";
+import { SignerAlias } from "../release-schema.ts";
 import { keepRounds } from "./keeper.ts";
 import { ReleaseWatch, type ReleaseHealth } from "./release-watch.ts";
 import { Report, Reports } from "./reports.ts";
-
-const START = 1_800_000_000;
-
-const RELEASE: Release = {
-  network: "testnet",
-  factory: ContractId.make(
-    "CBU3SSEHZVGZDQDQDMVI3JFBSGAOHPUY3SQTW6ROLDPC2LYSRV562VZF",
-  ),
-  resolver: ContractId.make(
-    "CCB5NJ32SJYUFHHEZUMJSJECPLWJ3LPIVSDKYGC67BOGY3TY2LCELHL6",
-  ),
-  usdc: TESTNET_USDC,
-  provider: HouseAccount.make(
-    "GAV4FAALGMLOACJAT76XK7NLDHGPBLUEXR5OSBSU4HUBOEWSOD3FH6AH",
-  ),
-  fee_bps: 100,
-  factory_wasm: Digest.make("aa".repeat(32)),
-  resolver_wasm: Digest.make("bb".repeat(32)),
-  market_wasm: Digest.make("cc".repeat(32)),
-};
-
-const ROUND = roundOf(RELEASE, START);
 
 const WINNER = RELEASE.factory;
 const LOSER = RELEASE.resolver;

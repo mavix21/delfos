@@ -50,16 +50,18 @@ export const ListingRequest = Schema.Struct({
 
 export type ListingRequest = typeof ListingRequest.Type;
 
-export interface Listing {
-  readonly question: string;
-  readonly start: number;
-  readonly cutoff: number;
-  readonly resolver: string;
-  readonly provider: string;
-  readonly fee_bps: number;
-  readonly rules_hash: string;
-  readonly amount: bigint;
-}
+export const Listing = Schema.Struct({
+  question: Schema.String,
+  start: Schema.Int,
+  cutoff: Schema.Int,
+  resolver: Schema.String,
+  provider: Schema.String,
+  fee_bps: Schema.Int,
+  rules_hash: Schema.String,
+  amount: Schema.BigIntFromString,
+});
+
+export type Listing = typeof Listing.Type;
 
 export interface Round {
   readonly start: number;
