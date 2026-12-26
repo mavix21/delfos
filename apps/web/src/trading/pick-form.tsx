@@ -7,14 +7,13 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { m } from "../paraglide/messages.js";
 import type { Pick } from "./pick";
 
-const PRESETS = ["2", "5", "10"];
+export const PRESETS = ["2", "5", "10"];
 
 export function PickForm({
   pick,
   shown,
   belowCent,
   invalid,
-  disabled,
   hasHolding,
   onChange,
 }: {
@@ -22,7 +21,6 @@ export function PickForm({
   shown: string;
   belowCent: boolean;
   invalid: boolean;
-  disabled: boolean;
   hasHolding: boolean;
   onChange: (pick: Pick) => void;
 }) {
@@ -31,7 +29,6 @@ export function PickForm({
 
   return (
     <InlineTabs
-      disabled={disabled}
       label={m.trade()}
       value={pick.action}
       options={[
@@ -42,11 +39,7 @@ export function PickForm({
         onChange({ ...pick, action, input: action === "buy" ? "2" : null })
       }
     >
-      <fieldset
-        inert={disabled}
-        disabled={disabled}
-        className="grid min-w-0 grid-cols-1 gap-6 pt-2"
-      >
+      <div className="grid min-w-0 grid-cols-1 gap-6 pt-2">
         <Segments
           variant="choice"
           label={m.outcome()}
@@ -113,7 +106,7 @@ export function PickForm({
             )}
           </div>
         </CurrencyField>
-      </fieldset>
+      </div>
     </InlineTabs>
   );
 }

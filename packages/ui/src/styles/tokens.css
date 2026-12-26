@@ -137,6 +137,8 @@
   --transition-property-control:
     background-color, border-color, color, opacity, filter, scale;
   --transition-property-reveal: opacity, scale, translate;
+  --transition-property-fade: opacity, visibility;
+  --transition-property-draw: stroke-dashoffset;
   --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
@@ -144,8 +146,31 @@
   --ease-vaul: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-drawer-height: cubic-bezier(0.25, 1, 0.5, 1);
   --animate-update: update var(--transition-duration-press) var(--ease-out-expo);
+  --animate-shimmer: shimmer 1.6s var(--ease-in-out-cubic) infinite;
+  --animate-spinner: orbit 0.8s linear infinite;
+  --animate-orbit: orbit 2.4s linear infinite;
+  --animate-drift: orbit 40s linear infinite reverse;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
   @keyframes update {
     from {
+      opacity: 0.45;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 100%;
+    }
+  }
+  @keyframes orbit {
+    to {
+      rotate: 1turn;
+    }
+  }
+  @keyframes breathe {
+    50% {
       opacity: 0.45;
     }
   }

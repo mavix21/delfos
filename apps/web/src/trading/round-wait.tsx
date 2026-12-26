@@ -1,10 +1,12 @@
 import type { TradedRound } from "@delfos/account/round";
+import { VisuallyHidden } from "@delfos/ui/components/layout";
+import { Orbit, PolarStar } from "@delfos/ui/components/loading";
+import { Moment } from "@delfos/ui/components/stage";
 
-import bitcoin from "../assets/bitcoin.svg";
 import { m } from "../paraglide/messages.js";
 import { failures } from "./failures";
-import { lastRoundLabel } from "./round-result";
-import type { NextRound } from "./use-round";
+import { LastRound } from "./last-round";
+import { type NextRound, ROUND_SECONDS } from "./use-round";
 
 export function countdown(seconds: bigint) {
   return [seconds / 60n, seconds % 60n]
@@ -12,31 +14,38 @@ export function countdown(seconds: bigint) {
     .join(":");
 }
 
-function Status({ next, now }: { next: NextRound; now: bigint }) {
-  if ("error" in next)
+function Dial({ next, now }: { next: NextRound; now: bigint }) {
+  if ("error" in next || next.isOpening)
     return (
-      <div role="status" className="grid gap-1">
-        <p className="text-button">{failures[next.error]()}</p>
-        <p className="text-caption text-secondary">{m.trying_again()}</p>
-      </div>
+      <Orbit isMoving>
+        <PolarStar />
+      </Orbit>
     );
 
-  if (next.isOpening)
-    return (
-      <div role="status" className="grid gap-1">
-        <p className="text-headline">{m.round_opening()}</p>
-        <p className="text-caption text-secondary">{m.opening_time()}</p>
-      </div>
-    );
+  const left = next.start - now;
 
   return (
-    <div className="grid gap-1">
-      <p className="text-caption text-secondary">{m.next_round_in()}</p>
-      <p role="timer" className="text-amount">
-        {countdown(next.start - now)}
-      </p>
-    </div>
+    <Orbit tone="orange" progress={1 - Number(left) / Number(ROUND_SECONDS)}>
+      <div className="grid gap-1 text-center">
+        <p className="text-caption text-secondary">{m.next_round_in()}</p>
+        <p role="timer" className="text-headline mobile:text-amount">
+          {countdown(left)}
+        </p>
+      </div>
+    </Orbit>
   );
+}
+
+function Status({ next }: { next: NextRound }) {
+  if ("error" in next)
+    return (
+      <>
+        {failures[next.error]()}
+        <VisuallyHidden>{m.trying_again()}</VisuallyHidden>
+      </>
+    );
+
+  return next.isOpening ? m.opening_time() : m.next_round_label();
 }
 
 export function RoundWait({
@@ -49,18 +58,20 @@ export function RoundWait({
   lastRound: TradedRound | null | undefined;
 }) {
   return (
-    <div className="col-start-1 row-start-1 grid content-center justify-items-center gap-3 text-center tabular-nums">
-      <img src={bitcoin} width="36" height="36" alt="" />
-      <div className="grid min-h-18 content-center">
-        <Status next={next} now={now} />
-      </div>
+    <Moment visual={<Dial next={next} now={now} />}>
+      <p
+        role="status"
+        className="mt-2 text-subtitle text-balance max-compact:min-h-12"
+      >
+        <Status next={next} />
+      </p>
       <p
         role="status"
         data-testid="note"
         className="min-h-9 max-w-xs text-caption text-balance text-secondary"
       >
-        {lastRound && lastRoundLabel(lastRound)}
+        {lastRound && <LastRound round={lastRound} />}
       </p>
-    </div>
+    </Moment>
   );
 }

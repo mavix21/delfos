@@ -291,6 +291,7 @@ test("a buyer sees the round end, the winnings arrive and the result after a rel
 
   finish("Yes");
   await checkAgain(() => payout.textContent()).toBe("$6.92");
+  await expect(cash).toBeVisible();
   await expect(cash).toHaveText("$8.00");
 
   payWinner();
