@@ -41,19 +41,24 @@ Stack: Bun, Turborepo, TanStack Start, Cloudflare Workers, Neon Postgres, Effect
 
 ## Status
 
-The TanStack Start app in `apps/web` opens on the live BTC round. Markets shows recent rounds and their price evidence. Portfolio shows Cash, positions, cash-out quotes and settled activity. Only `/preview` uses sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
+The TanStack Start app in `apps/web` opens on the live BTC round. Markets shows recent rounds and their price evidence, plus Premier League markets when listed. Portfolio shows Cash, positions, cash-out quotes and settled activity. Only `/preview` uses sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
 
-The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run keep:rounds` in `contracts` keeps the rounds running: it captures every fixing a round needs, lists each round while the feeds match the release, resolves it after its end, pays every winner and returns its pool to the house. It reads its work from the ledger, so a restart picks up rounds that ended while it was away, newest first. It finds winners in the last seven days of testnet events; an owner it cannot find can still redeem alone. `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json). Event markets and event resolution are not built yet.
+The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run keep:rounds` in `contracts` keeps the rounds running: it captures every fixing a round needs, lists each round while the feeds match the release, resolves it after its end, pays every winner and returns its pool to the house. It reads its work from the ledger, so a restart picks up rounds that ended while it was away, newest first. It finds winners in the last seven days of testnet events; an owner it cannot find can still redeem alone. `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json).
 
-The `@delfos/indexer` package follows the released BTC Factory, its Markets and the Resolver on testnet. Run `bun run index:rounds` with the same `DATABASE_URL` as the Worker after migrating Postgres. It starts at the oldest retained ledger and saves progress with each batch. A restart resumes there. If RPC has already discarded the next ledger it stops with `HistoryGap` instead of skipping trades.
+The separate event factory lists one home-win question per Premier League fixture. Trading closes at the listed kickoff. A draw or away win means No. The house attests that the match finished, no earlier than 90 minutes after kickoff. This is a trust assumption. A missing attestation can force a void. The keeper checks the fixture, kickoff and final score against [football-data.org](https://docs.football-data.org/general/v4/match.html). A changed kickoff or an unfinished match gets no proposal from the keeper.
+
+Anyone can propose Yes, No or Void with $10, and a different account can challenge with $10 during the next hour. Anyone can then finalize an unchallenged result. **Marcelo is the demo arbiter.** Only his account named at listing can decide a dispute. The proposer gets both deposits if upheld, otherwise the challenger does. At 24 hours after kickoff any unresolved market voids on the next resolution call. Deposits then go back to their owners. Anyone can call `claim(market, owner)` to pay a deposit to its owner, separately from the Market’s payouts.
+
+The `@delfos/indexer` package follows both factories, their Markets and their Resolvers on testnet. Run `bun run index:rounds` with the same `DATABASE_URL` as the Worker after migrating Postgres. It starts at the oldest retained ledger and saves progress with each batch. A restart resumes there. If RPC has already discarded the next ledger it stops with `HistoryGap` instead of skipping trades.
 
 The Worker serves read-only JSON under `/api/index/`. Successful responses include the first and last indexed ledgers. Share and USDC amounts are decimal strings in stroops. Round times are Unix seconds. Feed readings retain their original units.
 
 - `GET rounds` returns the 12 most recent BTC rounds past cutoff, including those still awaiting a result.
+- `GET football` returns up to 50 Premier League markets, unresolved matches first.
 - `GET chart/<market>` returns YES probability in basis points at the seed and after each trade.
 - `GET portfolio/<owner>` returns settled shares, a live sell quote per held outcome when available and the payout after resolution.
 - `GET history/<owner>` returns the latest 50 owner events. Pass the returned `before` as `?before=...` for older entries.
-- `GET receipt/<market>` returns the listing, result and fixing evidence from the Resolver. A round past cutoff stays pending until finalization.
+- `GET receipt/<market>` returns the listing, result and price fixings or football proposal and dispute evidence. A market past cutoff stays pending until finalization.
 
 The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
 
@@ -85,6 +90,22 @@ bun run keep:rounds --release deployments/testnet-btc.json --journal listings.lo
 ```
 
 Both aliases are Stellar CLI keys. The house must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `Listing` says `unfunded` while the house is short, and the keeper tries again until the round can no longer open. The payer covers the fees of captures, resolutions and payouts and needs only test XLM. The keeper prints one JSON line per event: `Captured` with what each check said, `CaptureMissed`, `Listing`, `ListingPaused`, `Resolved`, `WinnerPaid`, `PayoutRefused`, `PoolReturned`, `Retrying`, and `Watched` with feed problems, upgraded feeds and storage to renew with `bun run release:testnet --mode renew`.
+
+### Football on testnet
+
+[`contracts/event-plan.json`](contracts/event-plan.json) contains the planned addresses, salts and code hashes. For release, use its deployer and the BTC release’s provider and Market hash. The event factory takes the reserved event Resolver address and hash, 100 basis points and Marcelo’s separate public account. The event Resolver takes the deployed event factory address. Maintain both instances, their code and the shared Market reference independently of BTC. Migrate and restart the indexer before listing.
+
+From `contracts`, supply `FOOTBALL_DATA_TOKEN` to the football commands. Use a house alias with $250 per match plus $10 for each proposal. Choose a confirmed fixture from the first command. Run the last command once a minute per listed match through finalization and payouts. It resumes from the ledger.
+
+```sh
+bun run football fixtures 2026-12-26
+bun run football list <match-id> <house-alias> <marcelo-public-account>
+bun run football keep <match-id> <house-alias> <payer-alias>
+```
+
+The event Resolver exposes `receipt(market)`, `propose(market, proposer, result)`, `dispute(market, challenger)`, `arbitrate(market, result)` and `resolve(market)`. The proposer, challenger and arbiter each authorize their own call. Open Markets and select a fixture for the question, prices, trades and Match details.
+
+### Rehearsal
 
 `bun run rehearse` runs a customer's whole path against testnet, through the same Worker routes the app calls: one passkey, one credit, a read without a prompt, a sign-in from a clean browser, both pauses, customers arriving together, shared storage renewal, and ten trades with a cancelled, a replayed and a refused one. It needs local Postgres and the internet, and nothing from `apps/web/.dev.vars`: it makes its own sponsor, treasury and database, and drops that database at the end. Trades need an open round, so keep the round keeper running. It prints one JSON line per check with its receipts and charges: `passed`, `measured` for a figure with no limit to meet, or `open` for a check it could not make. It stops at the first failure.
 

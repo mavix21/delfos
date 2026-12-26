@@ -3,6 +3,10 @@ import { Schema } from "effect";
 import { useEffect, useState } from "react";
 
 export const indexes = {
+  football: () =>
+    import("@delfos/indexer/responses").then((module) => module.Football),
+  match: () =>
+    import("@delfos/indexer/responses").then((module) => module.MatchReceipt),
   chart: () =>
     import("@delfos/indexer/responses").then((module) => module.Chart),
   history: () =>

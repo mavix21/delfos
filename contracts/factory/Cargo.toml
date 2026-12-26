@@ -13,6 +13,9 @@ doctest = false
 soroban-sdk = { workspace = true }
 
 [dev-dependencies]
+event-factory = { path = "../event-factory" }
+event-resolver = { path = "../event-resolver" }
+event-terms = { path = "../event-terms" }
 ed25519-dalek = { workspace = true }
 market = { path = "../market" }
 resolver = { path = "../resolver" }

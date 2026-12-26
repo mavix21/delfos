@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { xdr } from "@stellar/stellar-sdk";
+import { Address, xdr } from "@stellar/stellar-sdk";
 import { Effect, Schema } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 
@@ -10,7 +10,7 @@ import { Ledger } from "./ledger.ts";
 import { ContractId } from "./release.ts";
 import { connectTrader, type Passkeys } from "./signing.ts";
 import { softwarePasskey } from "./software-passkey.ts";
-import { offerTrade, type TradeIntent } from "./trade.ts";
+import { eventPlan, offerTrade, type TradeIntent } from "./trade.ts";
 import {
   FACTORY,
   MARKET_CODE,
@@ -62,6 +62,21 @@ const trader = (passkeys: Passkeys = passkey.passkeys()) =>
 const prepared = (passkeys?: Passkeys) =>
   trader(passkeys).pipe(Effect.flatMap(({ prepare }) => prepare(order, buy)));
 
+function footballMarket() {
+  chain.views.set(`${FACTORY}.is_market`, xdr.ScVal.scvBool(false));
+  chain.shared.set(market, { publisher: eventPlan.factory, code: MARKET_CODE });
+  chain.executables.set(eventPlan.factory, eventPlan.factoryHash);
+  chain.executables.set(eventPlan.resolver, eventPlan.resolverHash);
+  chain.views.set(`${eventPlan.factory}.is_market`, xdr.ScVal.scvBool(true));
+  chain.views.set(
+    "config",
+    struct([
+      ["cutoff", u64(NOW + 300n)],
+      ["resolver", Address.fromString(eventPlan.resolver).toScVal()],
+    ]),
+  );
+}
+
 const refusals: ReadonlyArray<{
   readonly name: string;
   readonly arrange?: () => void;
@@ -70,6 +85,21 @@ const refusals: ReadonlyArray<{
   readonly tag: "TradeRejected" | "AccountRejected";
   readonly reason: TradeFault | "rule";
 }> = [
+  {
+    name: "the event factory names a replacement resolver",
+    arrange: () => {
+      footballMarket();
+      chain.views.set(
+        "config",
+        struct([
+          ["cutoff", u64(NOW + 300n)],
+          ["resolver", Address.fromString(otherContract).toScVal()],
+        ]),
+      );
+    },
+    tag: "TradeRejected",
+    reason: "market",
+  },
   {
     name: "the factory does not list the market",
     arrange: () => {
@@ -294,6 +324,24 @@ describe("owner-signed trades", () => {
           cashOut.intent.expiresAt,
           sale.quoted.intent.expiresAt,
         );
+      }).pipe(Effect.provide(Ledger.testnet)),
+  );
+
+  it.effect(
+    "an event listing needs its own registry and approved resolver code",
+    () =>
+      Effect.gen(function* () {
+        footballMarket();
+        const offer = yield* prepared();
+        const signed = yield* offer.confirm;
+        assert.strictEqual(
+          signed.authorization,
+          fixture.trades.buy.authorization,
+        );
+        chain.executables.set(eventPlan.resolver, "cc".repeat(32));
+        const refused = yield* Effect.flip(offerTrade(release, order));
+        assert.instanceOf(refused, TradeRejected);
+        assert.deepInclude(refused, { reason: "market" });
       }).pipe(Effect.provide(Ledger.testnet)),
   );
 
