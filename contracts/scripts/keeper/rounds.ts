@@ -20,7 +20,8 @@ import { Report, Reports, retryable } from "./reports.ts";
 
 const CAPTURE_GRACE = 900;
 const CONCURRENT_READS = 8;
-const RETRY_REST = 30_000;
+const SHORTEST_REST = 30_000;
+const LONGEST_REST = 900_000;
 
 type Result = Exclude<Finality, "Open">;
 
@@ -277,7 +278,22 @@ export const roundKeeper = (release: Release, payer: string) => {
     }
   });
 
-  const restsUntil = new WeakMap<ListedMarket, number>();
+  const rests = new WeakMap<
+    ListedMarket,
+    { readonly length: number; readonly until: number }
+  >();
+
+  const restAfterFailure = Effect.fn("restAfterFailure")(function* (
+    item: ListedMarket,
+  ) {
+    const previous = rests.get(item)?.length ?? SHORTEST_REST / 2;
+    const length = Math.min(previous * 2, LONGEST_REST);
+
+    rests.set(item, {
+      length,
+      until: (yield* Clock.currentTimeMillis) + length,
+    });
+  });
 
   const takeNext = Effect.fn("takeNext")(function* <
     A extends ListedMarket,
@@ -293,7 +309,7 @@ export const roundKeeper = (release: Release, payer: string) => {
     const ready = [...queue].filter(isReady);
 
     const [newestRested] = ready
-      .filter((item) => (restsUntil.get(item) ?? 0) <= now)
+      .filter((item) => (rests.get(item)?.until ?? 0) <= now)
       .toSorted((one, other) => other.start - one.start);
 
     const item = newestRested ?? ready[0];
@@ -305,8 +321,12 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     const isDone = yield* attempt(task(item), Effect.as(work(item), true));
 
-    if (isDone) queue.delete(item);
-    else restsUntil.set(item, (yield* Clock.currentTimeMillis) + RETRY_REST);
+    if (isDone) {
+      queue.delete(item);
+      rests.delete(item);
+    } else {
+      yield* restAfterFailure(item);
+    }
 
     yield* captureDue;
   });

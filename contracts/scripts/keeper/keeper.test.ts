@@ -294,6 +294,36 @@ describe("round keeper", () => {
   );
 
   it.effect(
+    "still pays an older winner while the newest rounds cannot be resolved",
+    () =>
+      Effect.gen(function* () {
+        const ledger = testnet(START + 34);
+        const older = roundOf(RELEASE, START - 5_100);
+
+        for (const start of [START - 4_200, START - 4_500]) {
+          const stuck = roundOf(RELEASE, start);
+
+          ledger.registry.set(start, stuck);
+          ledger.stuckMarkets.add(stuck.market);
+        }
+
+        ledger.registry.set(older.start, older);
+        ledger.finality.set(older.market, "Yes");
+        ledger.positions.set(
+          older.market,
+          new Map([[WINNER, { yes: 3n, no: 0n }]]),
+        );
+
+        const reports = yield* keep(ledger, 300);
+
+        assert.deepStrictEqual(
+          reports.filter(Report.$is("WinnerPaid")).map(({ market }) => market),
+          [older.market],
+        );
+      }),
+  );
+
+  it.effect(
     "stops new listings while a feed is incompatible and keeps capturing",
     () =>
       Effect.gen(function* () {

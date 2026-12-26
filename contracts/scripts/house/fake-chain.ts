@@ -28,6 +28,7 @@ export interface Ledger {
   returnedPools: Set<string>;
   positions: Map<string, Map<string, Shares>>;
   refusedOwners: Set<string>;
+  stuckMarkets: Set<string>;
   stateReadSeconds: number;
   submissionSeconds: number;
   code: Map<string, string | null>;
@@ -61,6 +62,7 @@ export const ledgerFor = (release: Release): Ledger => ({
   returnedPools: new Set(),
   positions: new Map(),
   refusedOwners: new Set(),
+  stuckMarkets: new Set(),
   stateReadSeconds: 0,
   submissionSeconds: 0,
   code: new Map([
@@ -277,6 +279,8 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
     name: string,
     argument: string,
   ) {
+    if (ledger.stuckMarkets.has(argument)) return yield* Effect.never;
+
     if (name === "redeem_for" && ledger.refusedOwners.has(argument)) {
       return yield* new CallRefused({
         operation: `simulate ${name}`,
