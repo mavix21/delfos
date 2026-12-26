@@ -488,7 +488,7 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
   const { found, latestLedger, latestCloseTime, oldestCloseTime } =
     yield* ledger.rpcTransaction(hash);
 
-  if (Option.isSome(found)) return settled(transaction, found.value);
+  if (Option.isSome(found)) return settlementOf(transaction, hash, found.value);
 
   if (latestCloseTime <= timeBound(transaction, "maxTime")) {
     return SubmissionStatus.Pending({ hash });
@@ -500,7 +500,8 @@ const reconcile = Effect.fn("reconcile")(function* (transaction: Transaction) {
 
   const recorded = yield* ledger.historyTransaction(hash);
 
-  if (Option.isSome(recorded)) return settled(transaction, recorded.value);
+  if (Option.isSome(recorded))
+    return settlementOf(transaction, hash, recorded.value);
 
   const payer = yield* ledger.payerSequence(transaction.source);
 
@@ -635,12 +636,27 @@ function hashOf(transaction: Transaction) {
   return xdr.encodeBytes(transaction.hash(), "hex");
 }
 
-function settled(
+const includedHash = Option.liftThrowable((envelope: string) => {
+  const included = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
+
+  return hashOf(
+    included instanceof FeeBumpTransaction
+      ? included.innerTransaction
+      : included,
+  );
+});
+
+function settlementOf(
   transaction: Transaction,
-  { successful, ledger, charged }: LedgerTransaction,
+  hash: string,
+  { successful, ledger, charged, envelope }: LedgerTransaction,
 ) {
+  if (!Option.contains(includedHash(envelope), hash)) {
+    return SubmissionStatus.Uncertain({ hash });
+  }
+
   const settlement = {
-    hash: hashOf(transaction),
+    hash,
     ledger,
     charge: chargeOf(transaction, charged),
   };
