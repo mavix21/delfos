@@ -1,13 +1,13 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { Console, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 
 import { releaseBtc } from "./btc/release.ts";
 import { Rehearsal } from "./btc/rehearsal-service.ts";
 import { TestnetRpc } from "./btc/rpc.ts";
 import { BtcRequest } from "./btc/schema.ts";
-import { InvalidRequest } from "./release-errors.ts";
+import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { ReleaseDirectory } from "./release-files.ts";
 import { StellarCli } from "./stellar-cli.ts";
 
@@ -54,10 +54,6 @@ await Effect.runPromise(
       Layer.mergeAll(StellarCli.layer, TestnetRpc.layer, Rehearsal.layer),
     ),
     Effect.provideService(ReleaseDirectory, resolve(import.meta.dirname, "..")),
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
+    Effect.catch(reportFailure),
   ),
 );

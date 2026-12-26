@@ -55,8 +55,6 @@ export interface Testnet {
   evicted: boolean;
 }
 
-const Args = Schema.Record(Schema.String, Schema.String);
-
 const contractName = (seed: string) =>
   `C${[...seed]
     .map((character) => "ABCDEFGHIJKLMNOP"[Number.parseInt(character, 16)])
@@ -94,11 +92,7 @@ export const emptyTestnet = (): Testnet => {
     liveUntil: LEDGER + MIN_TTL,
   });
 
-  for (const contract of [
-    PINNED_FEEDS.reflector,
-    PINNED_FEEDS.redstone,
-    PINNED_FEEDS.chainlink,
-  ]) {
+  for (const contract of FEED_CONTRACTS) {
     ledger.set(key(instanceKey(contract)), {
       value: instance(FEED_WASM, null),
       liveUntil: LEDGER + MIN_TTL,
@@ -120,13 +114,11 @@ export const emptyTestnet = (): Testnet => {
 };
 
 const flags = (args: ReadonlyArray<string>) =>
-  Schema.decodeUnknownSync(Args)(
-    Object.fromEntries(
-      args.flatMap((argument, index) =>
-        argument.startsWith("--")
-          ? [[argument.slice(2), args[index + 1] ?? ""]]
-          : [],
-      ),
+  Object.fromEntries(
+    args.flatMap<[string, string]>((argument, index) =>
+      argument.startsWith("--")
+        ? [[argument.slice(2), args[index + 1] ?? ""]]
+        : [],
     ),
   );
 

@@ -41,8 +41,6 @@ export const ProviderAddress = Schema.String.check(
   Schema.makeFilter((address: string) => !CUSTODY_ADDRESSES.has(address)),
 ).pipe(Schema.brand("ProviderAddress"));
 
-export type ProviderAddress = typeof ProviderAddress.Type;
-
 const Cutoff = Schema.Int.check(Schema.isGreaterThan(0));
 
 const FeeBps = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 }));

@@ -26,14 +26,25 @@ const MANIFEST = "deployments/testnet-btc.json";
 const SOURCE = SignerAlias.make("deployer");
 const OTHER_HOUSE = HouseAccount.make(`G${"O".repeat(55)}`);
 
-const SHARED_ENTRIES = [
-  "Factory instance",
-  "Factory code",
-  "Resolver instance",
-  "Resolver code",
-  "Market code",
-  "Market executable reference",
-];
+function assertLifetimes(
+  entries: ReadonlyArray<{ name: string; remaining: number }>,
+) {
+  assert.deepStrictEqual(
+    entries.map(({ name }) => name),
+    [
+      "Factory instance",
+      "Factory code",
+      "Resolver instance",
+      "Resolver code",
+      "Market code",
+      "Market executable reference",
+    ],
+  );
+
+  for (const { remaining } of entries) {
+    assert.isAbove(remaining, RENEW_BELOW_LEDGERS);
+  }
+}
 
 const create: CreateRequest = {
   mode: "create",
@@ -106,14 +117,7 @@ describe("BTC testnet release", () => {
 
       const report = yield* attempt(root, testnet, create);
 
-      assert.deepStrictEqual(
-        report.lifetimes.map(({ name }) => name),
-        SHARED_ENTRIES,
-      );
-
-      for (const { remaining } of report.lifetimes) {
-        assert.isAbove(remaining, RENEW_BELOW_LEDGERS);
-      }
+      assertLifetimes(report.lifetimes);
 
       const manifest = (yield* published(root)) ?? "";
 
@@ -238,14 +242,7 @@ describe("BTC testnet release", () => {
         source: SOURCE,
       });
 
-      assert.deepStrictEqual(
-        renewed.lifetimes.map(({ name }) => name),
-        SHARED_ENTRIES,
-      );
-
-      for (const { remaining } of renewed.lifetimes) {
-        assert.isAbove(remaining, RENEW_BELOW_LEDGERS);
-      }
+      assertLifetimes(renewed.lifetimes);
     }),
   );
 });

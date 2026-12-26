@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { Console, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 
 import { TestnetRpc } from "./btc/rpc.ts";
 import { Manifest } from "./btc/schema.ts";
@@ -11,7 +11,7 @@ import { InvalidRelease } from "./house/listing.ts";
 import { keepRounds } from "./keeper/keeper.ts";
 import { ReleaseWatch } from "./keeper/release-watch.ts";
 import { Reports } from "./keeper/reports.ts";
-import { InvalidRequest } from "./release-errors.ts";
+import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { readBytes, ReleaseDirectory } from "./release-files.ts";
 import { SignerAlias } from "./release-schema.ts";
 import { StellarCli } from "./stellar-cli.ts";
@@ -84,10 +84,6 @@ const main = Effect.gen(function* () {
 await Effect.runPromise(
   main.pipe(
     Effect.provideService(ReleaseDirectory, process.cwd()),
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
+    Effect.catch(reportFailure),
   ),
 );

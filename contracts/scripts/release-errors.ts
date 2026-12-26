@@ -1,4 +1,9 @@
-import { Schema } from "effect";
+import { Console, Effect, Schema } from "effect";
+
+export const reportFailure = (error: Error) =>
+  Console.error(error.message).pipe(
+    Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
+  );
 
 export class InvalidRequest extends Schema.TaggedError<InvalidRequest>()(
   "InvalidRequest",

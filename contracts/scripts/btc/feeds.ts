@@ -176,35 +176,26 @@ const matchInterface = Effect.fn("matchInterface")(function* (
 
   const expected: Expected = INTERFACES[feed];
 
-  for (const wanted of expected.functions) {
-    const live = specification.find(
-      (entry) => entry.function_v0?.name === wanted.name,
-    )?.function_v0;
+  function* match(
+    kind: keyof (typeof Specification.Type)[number],
+    entries: Expected[keyof Expected],
+  ) {
+    for (const wanted of entries) {
+      const live = specification.find(
+        (entry) => entry[kind]?.name === wanted.name,
+      )?.[kind];
 
-    if (!isDeepStrictEqual(live, wanted)) {
-      return yield* new FeedMismatch({ feed, field: `${wanted.name}()` });
+      if (!isDeepStrictEqual(live, wanted)) {
+        const field = kind === "function_v0" ? `${wanted.name}()` : wanted.name;
+
+        return yield* new FeedMismatch({ feed, field });
+      }
     }
   }
 
-  for (const wanted of expected.structs) {
-    const live = specification.find(
-      (entry) => entry.udt_struct_v0?.name === wanted.name,
-    )?.udt_struct_v0;
-
-    if (!isDeepStrictEqual(live, wanted)) {
-      return yield* new FeedMismatch({ feed, field: wanted.name });
-    }
-  }
-
-  for (const wanted of expected.unions) {
-    const live = specification.find(
-      (entry) => entry.udt_union_v0?.name === wanted.name,
-    )?.udt_union_v0;
-
-    if (!isDeepStrictEqual(live, wanted)) {
-      return yield* new FeedMismatch({ feed, field: wanted.name });
-    }
-  }
+  yield* match("function_v0", expected.functions);
+  yield* match("udt_struct_v0", expected.structs);
+  yield* match("udt_union_v0", expected.unions);
 });
 
 const expectValue = Effect.fn("expectValue")(function* (

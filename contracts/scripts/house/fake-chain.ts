@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { Clock, Effect, Layer, Schema } from "effect";
 
+import { ContractId, Digest, TESTNET_USDC } from "../release-schema.ts";
 import { TestnetRpc } from "../btc/rpc.ts";
 import {
   CallRefused,
@@ -18,7 +19,35 @@ import {
 } from "./chain.ts";
 import { decodeEnvelope } from "./envelope.ts";
 import { instanceKeyXdr } from "./identity.ts";
-import { BTC_SEED, roundOf, type Release, type Round } from "./terms.ts";
+import {
+  BTC_SEED,
+  HouseAccount,
+  roundOf,
+  type Release,
+  type Round,
+} from "./terms.ts";
+
+export const START = 1_800_000_000;
+
+export const RELEASE: Release = {
+  network: "testnet",
+  factory: ContractId.make(
+    "CBU3SSEHZVGZDQDQDMVI3JFBSGAOHPUY3SQTW6ROLDPC2LYSRV562VZF",
+  ),
+  resolver: ContractId.make(
+    "CCB5NJ32SJYUFHHEZUMJSJECPLWJ3LPIVSDKYGC67BOGY3TY2LCELHL6",
+  ),
+  usdc: TESTNET_USDC,
+  provider: HouseAccount.make(
+    "GAV4FAALGMLOACJAT76XK7NLDHGPBLUEXR5OSBSU4HUBOEWSOD3FH6AH",
+  ),
+  fee_bps: 100,
+  factory_wasm: Digest.make("aa".repeat(32)),
+  resolver_wasm: Digest.make("bb".repeat(32)),
+  market_wasm: Digest.make("cc".repeat(32)),
+};
+
+export const ROUND = roundOf(RELEASE, START);
 
 export interface Ledger {
   now: number;

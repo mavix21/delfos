@@ -8,7 +8,7 @@ import {
   type EnvelopeRejected,
 } from "./envelope.ts";
 import { TESTNET_PASSPHRASE } from "./identity.ts";
-import type { Listing } from "./terms.ts";
+import { Listing } from "./terms.ts";
 
 export class ChainUnavailable extends Schema.TaggedError<ChainUnavailable>()(
   "ChainUnavailable",
@@ -28,19 +28,9 @@ export class SubmissionUnknown extends Schema.TaggedError<SubmissionUnknown>()(
   }
 }
 
-export interface FactoryConfig {
-  readonly provider: string;
-  readonly resolver: string;
-  readonly resolver_hash: string;
-  readonly market_hash: string;
-  readonly fee_bps: number;
-}
+export type FactoryConfig = typeof FactoryConfigJson.Type;
 
-export interface ResolverConfig {
-  readonly factory: string;
-  readonly provider: string;
-  readonly length: number;
-}
+export type ResolverConfig = typeof ResolverConfigJson.Type;
 
 export class CallRefused extends Schema.TaggedError<CallRefused>()(
   "CallRefused",
@@ -71,10 +61,7 @@ const Resolution = Schema.Literals(["Yes", "No", "Void"]);
 
 export type Finality = "Open" | typeof Resolution.Type;
 
-export interface Shares {
-  readonly yes: bigint;
-  readonly no: bigint;
-}
+export type Shares = typeof SharesJson.Type;
 
 export interface MarketState {
   readonly finality: Finality;
@@ -294,7 +281,7 @@ export class HouseChain extends Context.Service<
               String(start),
             ]),
           listing: (factory, market) =>
-            invoke(factory, ListingJson, ["listing", "--market", market]),
+            invoke(factory, Listing, ["listing", "--market", market]),
           fixing: (resolver, at) =>
             lookup(
               `read the fixing at ${at}`,
@@ -457,17 +444,6 @@ const ResolverConfigJson = Schema.Struct({
   factory: Schema.String,
   provider: Schema.String,
   length: Schema.Int,
-});
-
-const ListingJson = Schema.Struct({
-  question: Schema.String,
-  start: Schema.Int,
-  cutoff: Schema.Int,
-  resolver: Schema.String,
-  provider: Schema.String,
-  fee_bps: Schema.Int,
-  rules_hash: Schema.String,
-  amount: Schema.BigIntFromString,
 });
 
 const CheckJson = Schema.Union([

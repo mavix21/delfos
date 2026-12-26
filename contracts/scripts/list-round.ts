@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { Console, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 
-import { InvalidRequest } from "./release-errors.ts";
+import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { ReleaseDirectory } from "./release-files.ts";
 import { HouseChain } from "./house/chain.ts";
 import { Attempts } from "./house/journal.ts";
@@ -60,10 +60,6 @@ const main = Effect.gen(function* () {
 await Effect.runPromise(
   main.pipe(
     Effect.provideService(ReleaseDirectory, process.cwd()),
-    Effect.catch((error) =>
-      Console.error(error.message).pipe(
-        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
-      ),
-    ),
+    Effect.catch(reportFailure),
   ),
 );
