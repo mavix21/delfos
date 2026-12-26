@@ -53,7 +53,7 @@ export function Button({
       <span className="flex w-full items-center justify-center gap-2 transition-opacity duration-quick ease-out-expo group-data-pending/press:opacity-0 motion-reduce:transition-none">
         {children}
       </span>
-      <span className="pointer-events-none absolute opacity-0 transition-opacity duration-quick ease-out-expo group-data-pending/press:opacity-100 motion-reduce:transition-none">
+      <span className="pointer-events-none absolute transition-fade duration-quick ease-out-expo group-not-data-pending/press:invisible group-not-data-pending/press:opacity-0 motion-reduce:transition-none">
         <Spinner size={20} />
       </span>
     </Action>

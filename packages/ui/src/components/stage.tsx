@@ -15,7 +15,7 @@ export function Layer({
   return (
     <div
       inert={!isShown}
-      className="col-start-1 row-start-1 grid min-w-0 grid-cols-1 transition-fade duration-move ease-out-quint inert:invisible inert:opacity-0 inert:duration-quick"
+      className="col-start-1 row-start-1 grid min-w-0 grid-cols-1 transition-fade duration-move ease-out-quint inert:invisible inert:opacity-0 inert:duration-quick motion-reduce:transition-none"
     >
       {children}
     </div>
@@ -28,7 +28,7 @@ export function Moment({
   details,
 }: Content & { visual: ReactNode; details?: ReactNode }) {
   return (
-    <div className="grid h-full content-start gap-5 pt-2 nav:content-center nav:pt-0 tabular-nums transition-opacity duration-move ease-out-quint starting:opacity-0">
+    <div className="grid h-full content-start gap-5 pt-2 nav:content-center nav:pt-0 tabular-nums transition-opacity duration-move ease-out-quint starting:opacity-0 motion-reduce:transition-none">
       <div className="grid justify-items-center gap-3 text-center">
         {visual}
         {children}

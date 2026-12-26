@@ -14,18 +14,22 @@ const sheens = {
 export function SkeletonBlock({
   className,
   tone = "surface",
+  isStill = false,
 }: {
   className: string;
   tone?: keyof typeof blocks;
+  isStill?: boolean;
 }) {
   return (
     <span
       aria-hidden="true"
       className={`relative block overflow-hidden ${blocks[tone]} ${className}`}
     >
-      <span
-        className={`absolute inset-0 -translate-x-full bg-linear-to-r from-transparent to-transparent motion-safe:animate-shimmer ${sheens[tone]}`}
-      />
+      {!isStill && (
+        <span
+          className={`absolute inset-0 -translate-x-full bg-linear-to-r from-transparent to-transparent motion-safe:animate-shimmer ${sheens[tone]}`}
+        />
+      )}
     </span>
   );
 }
@@ -43,7 +47,7 @@ export function SkeletonText({
 }) {
   if (children !== undefined)
     return (
-      <span key="content" className="animate-update">
+      <span key="content" className="motion-safe:animate-update">
         {children}
       </span>
     );
@@ -122,6 +126,8 @@ export function Orbit({
   size?: keyof typeof orbits;
   children: ReactNode;
 }) {
+  const drawn = isMoving ? 0 : Math.min(1, Math.max(0, progress));
+
   return (
     <div className={`relative grid place-items-center ${orbits[size]}`}>
       <svg
@@ -145,8 +151,8 @@ export function Orbit({
           strokeWidth="6"
           pathLength="1"
           strokeDasharray="1 1.1"
-          strokeDashoffset={isMoving ? 1 : 1 - progress}
-          className={`transition-draw duration-sheet ease-out-quint motion-reduce:transition-none ${rings[tone]} ${isMoving || progress === 0 ? "opacity-0" : ""}`}
+          strokeDashoffset={1 - drawn}
+          className={`transition-draw duration-sheet ease-out-quint motion-reduce:transition-none ${rings[tone]} ${drawn === 0 ? "opacity-0" : ""}`}
         />
       </svg>
       <svg
@@ -166,7 +172,7 @@ export function Orbit({
         />
       </svg>
       <span
-        className={`${layer} transition-opacity duration-move ease-out-quint ${isMoving ? "" : "opacity-0"}`}
+        className={`${layer} transition-opacity duration-move ease-out-quint motion-reduce:transition-none ${isMoving ? "" : "opacity-0"}`}
       >
         <svg
           aria-hidden="true"

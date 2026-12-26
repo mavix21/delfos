@@ -323,7 +323,7 @@ export function TradePanel({
   const idle = lastRound ? <LastRound round={lastRound} /> : m.price_hint();
 
   const action = !canTrade ? (
-    <SkeletonBlock className="h-14 grow rounded-full" />
+    <SkeletonBlock isStill={!isSeeking} className="h-14 grow rounded-full" />
   ) : showsReceipt ? (
     <Button
       key="done"
@@ -436,7 +436,7 @@ export function TradePanel({
               pick={{ ...pick, market }}
               setup={setup}
               setSetup={setSetup}
-              isRemembered={Boolean(account)}
+              account={account}
               view={view}
               unread={unread ? failures[unread]() : undefined}
               onChange={refresh}
