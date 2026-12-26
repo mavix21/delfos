@@ -170,11 +170,11 @@ function Market() {
                 <img
                   src={panorama}
                   alt=""
-                  className="absolute inset-y-0 -right-6 h-full w-1/2 object-contain object-right mobile:-right-10"
+                  className="absolute inset-y-0 -right-4 h-full w-1/3 object-contain object-right mobile:-right-6"
                   width="483"
                   height="356"
                 />
-                <h1 className="relative col-span-2 text-subtitle compact:text-headline text-balance mobile:text-display mobile:font-semibold wide:text-hero">
+                <h1 className="relative col-span-2 text-subtitle compact:text-headline text-balance mobile:text-display mobile:font-semibold desktop:text-hero">
                   {m.btc_question()}
                 </h1>
               </div>
