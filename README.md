@@ -41,7 +41,7 @@ Stack: Bun, Turborepo, TanStack Start, Cloudflare Workers, Neon Postgres, Effect
 
 ## Status
 
-The TanStack Start app in `apps/web` previews markets, trading and Cash with sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
+The TanStack Start app in `apps/web` opens on the live BTC round. Markets shows recent rounds and their price evidence. Portfolio shows Cash, positions, cash-out quotes and settled activity. Only `/preview` uses sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
 
 The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run keep:rounds` in `contracts` keeps the rounds running: it captures every fixing a round needs, lists each round while the feeds match the release, resolves it after its end, pays every winner and returns its pool to the house. It reads its work from the ledger, so a restart picks up rounds that ended while it was away, newest first. It finds winners in the last seven days of testnet events; an owner it cannot find can still redeem alone. `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json). Event markets and event resolution are not built yet.
 
@@ -49,6 +49,7 @@ The `@delfos/indexer` package follows the released BTC Factory, its Markets and 
 
 The Worker serves read-only JSON under `/api/index/`. Successful responses include the first and last indexed ledgers. Share and USDC amounts are decimal strings in stroops. Round times are Unix seconds. Feed readings retain their original units.
 
+- `GET rounds` returns the 12 most recent BTC rounds past cutoff, including those still awaiting a result.
 - `GET chart/<market>` returns YES probability in basis points at the seed and after each trade.
 - `GET portfolio/<owner>` returns settled shares, a live sell quote per held outcome when available and the payout after resolution.
 - `GET history/<owner>` returns the latest 50 owner events. Pass the returned `before` as `?before=...` for older entries.

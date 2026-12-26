@@ -3,7 +3,7 @@ import { Preview, type Theme } from "../preview/preview";
 
 export const Route = createFileRoute("/preview")({
   head: () => ({
-    links: [{ rel: "expect", href: "#market-grid", blocking: "render" }],
+    links: [{ rel: "expect", href: "#preview-end", blocking: "render" }],
   }),
   component: PreviewRoute,
 });
@@ -13,7 +13,11 @@ function PreviewRoute() {
   const navigate = Route.useNavigate();
 
   const changeTheme = (theme: Theme) =>
-    void navigate({ search: { theme }, replace: true, resetScroll: false });
+    void navigate({
+      search: (previous) => ({ ...previous, theme }),
+      replace: true,
+      resetScroll: false,
+    });
 
   return <Preview theme={theme} changeTheme={changeTheme} />;
 }

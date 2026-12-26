@@ -2,92 +2,34 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@delfos/ui/components/button";
 import { SkeletonText } from "@delfos/ui/components/loading";
 import { Badge } from "@delfos/ui/components/surface";
-import { Languages, Moon, Sun } from "lucide-react";
+import { TabPanel } from "@delfos/ui/components/tabs";
+import { useNavigation } from "../components/navigation";
 import type { ReactNode } from "react";
+import { AppShell } from "../components/app-shell";
+import { Markets } from "../markets/markets";
+import { Portfolio } from "../markets/portfolio";
+import { Probability, useChart } from "../markets/probability";
+import { RoundDetails } from "../markets/round-details";
+import { dollarPrice, hours } from "../markets/format";
+import { failures } from "../trading/failures";
 import bitcoin from "../assets/bitcoin.svg";
 import panorama from "../assets/panorama.png";
 import { m } from "../paraglide/messages.js";
-import { getLocale, setLocale } from "../paraglide/runtime.js";
+
 import { resultLabels } from "../trading/round-result";
 import { countdown } from "../trading/round-wait";
-import { TradePanel } from "../trading/trade-panel";
+import { useTrading } from "../trading/trade-panel";
 import { useResult } from "../trading/use-result";
 import { useRound } from "../trading/use-round";
 
 const TYPICAL_PRICE = 9_999_900_000_000_000_000n;
 
 export const Route = createFileRoute("/")({
+  head: () => ({
+    links: [{ rel: "expect", href: "#round-panel", blocking: "render" }],
+  }),
   component: Market,
 });
-
-function Header() {
-  const { theme } = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const dark = theme === "dark";
-  const spanish = getLocale() === "es";
-
-  return (
-    <header className="flex h-18 items-center gap-1 mobile:h-26 mobile:gap-3">
-      <img
-        src="/polaris.svg"
-        width="36"
-        height="36"
-        alt="Delfos"
-        className="mr-auto size-8 compact:hidden dark:brightness-0 dark:invert"
-      />
-      <img
-        className="mr-auto hidden compact:block compact:w-20 dark:brightness-0 dark:invert mobile:w-36"
-        src="/logo.svg"
-        width="150"
-        height="37"
-        alt="Delfos"
-      />
-      <Badge tone="warm">{m.test_money()}</Badge>
-      <Button
-        size="small"
-        tone="ghost"
-        aria-label={spanish ? "English" : "Español"}
-        onClick={() => void setLocale(spanish ? "en" : "es")}
-      >
-        <Languages size={18} className="hidden mobile:block" />
-        <span className="hidden mobile:inline">
-          {spanish ? "English" : "Español"}
-        </span>
-        <span className="mobile:hidden">{spanish ? "EN" : "ES"}</span>
-      </Button>
-      <Button
-        size="icon"
-        tone="ghost"
-        aria-label={dark ? m.light() : m.dark()}
-        onClick={() =>
-          void navigate({
-            search: dark ? {} : { theme: "dark" },
-            replace: true,
-            resetScroll: false,
-          })
-        }
-      >
-        {dark ? <Sun size={20} /> : <Moon size={20} />}
-      </Button>
-    </header>
-  );
-}
-
-const regionalLocale = () => (getLocale() === "es" ? "es-PE" : "en-US");
-
-function dollarPrice(opening: bigint) {
-  return new Intl.NumberFormat(regionalLocale(), {
-    style: "currency",
-    currency: "USD",
-  }).format(Number(opening) / 1e14);
-}
-
-function hours(start: bigint, end: bigint) {
-  return new Intl.DateTimeFormat(regionalLocale(), {
-    hour: "numeric",
-    minute: "2-digit",
-  }).formatRange(Number(start) * 1000, Number(end) * 1000);
-}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -156,52 +98,129 @@ function Facts({
 }
 
 function Market() {
-  const { now, round, market, isClosed, hasLeft, next, close, leave } =
-    useRound();
-
+  const { theme = "light" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { section, show } = useNavigation();
+  const live = useRound();
+  const { now, round, market, isClosed, next } = live;
   const result = useResult(isClosed ? market : null);
 
+  const { panel, choose, account, view, unread, through, isPending, outcome } =
+    useTrading(live);
+
+  const chart = useChart(market, through);
+  const onLive = () => show("live");
+
   return (
-    <div className="mx-auto flex min-h-dvh max-w-page flex-col px-4 font-body text-body text-primary antialiased nav:px-8 nav:pb-10">
-      <Header />
-      <main className="flex flex-1 flex-col gap-6 nav:grid nav:flex-none nav:grid-cols-12 nav:items-start nav:gap-8 wide:gap-10">
-        <section className="relative isolate flex min-h-64 flex-col justify-between gap-5 overflow-hidden rounded-xl bg-hero-surface p-5 text-on-hero mobile:min-h-80 mobile:gap-8 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
-          <img
-            src={panorama}
-            alt=""
-            className="absolute top-3 -right-1/4 -z-10 w-2/3 mask-l-from-60% mobile:top-1/2 mobile:-right-1/6 mobile:-translate-y-1/2"
-            width="483"
-            height="356"
-          />
-          <div className="flex items-center gap-2 text-caption">
-            <img src={bitcoin} width="28" height="28" alt="" />
-            <span>BTC</span> · {m.five_minutes()}
-          </div>
-          <h1 className="max-w-3/5 font-display text-title text-balance uppercase mobile:text-display wide:text-hero">
-            {m.btc_question()}
-          </h1>
-          <dl className="flex min-h-12 w-fit gap-x-4 rounded-md bg-hero-surface pr-2 mobile:gap-x-12">
-            <Facts
-              round={round}
-              now={now}
-              isClosed={isClosed}
-              next={next}
-              result={result}
-            />
-          </dl>
-        </section>
-        <TradePanel
-          isRoundLoaded={round !== null}
-          market={market}
-          closed={isClosed}
-          onClosed={close}
-          next={next}
-          hasLeft={hasLeft}
-          onLeave={leave}
-          end={round?.end ?? 0n}
-          now={now}
+    <AppShell
+      section={
+        section === "markets" || section === "portfolio" ? section : "live"
+      }
+      onSection={show}
+      theme={theme}
+      changeTheme={(theme) =>
+        void navigate({
+          search: (previous) => ({ ...previous, theme }),
+          replace: true,
+          resetScroll: false,
+        })
+      }
+      balance={<Badge tone="warm">{m.test_money()}</Badge>}
+    >
+      <TabPanel value="markets">
+        <Markets
+          live={live}
+          chart={chart}
+          onLive={onLive}
+          onBuy={(outcome) => {
+            if (choose("buy", outcome)) show("live", false);
+            else onLive();
+          }}
         />
-      </main>
-    </div>
+      </TabPanel>
+      <TabPanel value="live" keepMounted>
+        <div className="px-4 mobile:px-8">
+          <div
+            id="round-panel"
+            className="mx-auto flex max-w-page flex-col gap-4 nav:grid nav:grid-cols-12 nav:items-start nav:gap-8 nav:pb-10 wide:gap-10"
+          >
+            <section className="relative isolate flex min-h-64 flex-col justify-between gap-3 overflow-hidden rounded-xl bg-hero-surface p-4 text-on-hero mobile:min-h-80 mobile:gap-8 mobile:p-8 nav:col-span-7 nav:self-stretch wide:p-10">
+              <div className="flex h-11 items-center gap-2 text-caption">
+                <img src={bitcoin} width="28" height="28" alt="" />
+                <span className="mr-auto whitespace-nowrap">
+                  {m.five_minutes()}
+                </span>
+                {market && (
+                  <RoundDetails
+                    market={market}
+                    now={now}
+                    trigger={
+                      <Button
+                        tone="plain"
+                        size="text"
+                        className="text-caption underline"
+                      >
+                        {m.round_details()}
+                      </Button>
+                    }
+                  />
+                )}
+              </div>
+              <div className="relative grid grid-cols-3">
+                <img
+                  src={panorama}
+                  alt=""
+                  className="absolute inset-y-0 -right-6 h-full w-1/2 object-contain object-right mobile:-right-10"
+                  width="483"
+                  height="356"
+                />
+                <h1 className="relative col-span-2 text-subtitle compact:text-headline text-balance mobile:text-display mobile:font-semibold wide:text-hero">
+                  {m.btc_question()}
+                </h1>
+              </div>
+              <div className="grid gap-3">
+                {market || !next ? (
+                  <Probability snapshot={chart} now={now} />
+                ) : (
+                  <div className="h-24" />
+                )}
+                <dl className="flex min-h-12 gap-x-4 mobile:gap-x-12">
+                  <Facts
+                    round={round}
+                    now={now}
+                    isClosed={isClosed}
+                    next={next}
+                    result={outcome ?? result ?? chart.chart?.final?.result}
+                  />
+                </dl>
+              </div>
+            </section>
+            {panel}
+          </div>
+        </div>
+      </TabPanel>
+      <TabPanel value="portfolio">
+        <Portfolio
+          account={account}
+          view={view}
+          now={now}
+          through={through}
+          onLive={() => {
+            onLive();
+
+            if (account === null)
+              requestAnimationFrame(() =>
+                document.getElementById("account")?.focus(),
+              );
+          }}
+          onSell={(outcome) => {
+            if (choose("sell", outcome)) show("live", true);
+            else onLive();
+          }}
+          isPending={isPending}
+          unread={unread ? failures[unread]() : undefined}
+        />
+      </TabPanel>
+    </AppShell>
   );
 }

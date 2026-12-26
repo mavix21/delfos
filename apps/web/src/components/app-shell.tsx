@@ -1,19 +1,30 @@
-import { VisuallyHidden } from "@delfos/ui/components/layout";
 import { Button } from "@delfos/ui/components/button";
 import { Sheet, Tooltip } from "@delfos/ui/components/overlays";
 import { Segments } from "@delfos/ui/components/segments";
 import { Tabs, TabList, Tab } from "@delfos/ui/components/tabs";
-import { Activity, LayoutGrid, Moon, Palette, Sun, Wallet } from "lucide-react";
+import {
+  Activity,
+  LayoutGrid,
+  Moon,
+  UserRound,
+  Palette,
+  Sun,
+  Wallet,
+} from "lucide-react";
 import { m } from "../paraglide/messages.js";
 import { getLocale, setLocale } from "../paraglide/runtime.js";
-import { CashPanel } from "./panels";
+
 import type { ReactNode } from "react";
 
 export type Theme = "light" | "dark";
 
 type Preferences = { theme: Theme; changeTheme: (theme: Theme) => void };
 
-function Account({ theme, changeTheme }: Preferences) {
+function Account({
+  theme,
+  changeTheme,
+  balance,
+}: Preferences & { balance: ReactNode }) {
   const dark = theme === "dark";
   const label = dark ? m.light() : m.dark();
 
@@ -21,6 +32,7 @@ function Account({ theme, changeTheme }: Preferences) {
     <div className="ml-auto flex items-center gap-1 compact:gap-2 desktop:gap-4">
       <Tooltip label={label}>
         <Button
+          className="max-compact:hidden"
           tone="ghost"
           size="icon"
           aria-label={label}
@@ -29,29 +41,13 @@ function Account({ theme, changeTheme }: Preferences) {
           {dark ? <Sun size={24} /> : <Moon size={24} />}
         </Button>
       </Tooltip>
-      <span className="hidden border-l border-hairline py-1 pr-2 pl-8 text-subtitle tabular-nums desktop:block">
-        $248.50
-      </span>
-      <Sheet
-        closeLabel={m.close()}
-        title={m.add_cash()}
-        trigger={
-          <Button size="compact" className="max-compact:px-2">
-            <span className="hidden desktop:inline">{m.add_cash()}</span>
-            <span className="desktop:hidden">
-              <VisuallyHidden>{m.add_cash()} · </VisuallyHidden>$248.50
-            </span>
-          </Button>
-        }
-      >
-        <CashPanel />
-      </Sheet>
+      {balance}
       <Sheet
         closeLabel={m.close()}
         title={m.preferences()}
         trigger={
           <Button tone="lavender" size="avatar" aria-label={m.preferences()}>
-            M
+            <UserRound size={20} />
           </Button>
         }
       >
@@ -88,11 +84,26 @@ function Account({ theme, changeTheme }: Preferences) {
 
 export function AppShell({
   children,
+  section,
+  onSection,
+  balance,
+  isPreview = false,
   ...props
-}: Preferences & { children: ReactNode }) {
+}: Preferences & {
+  children: ReactNode;
+  section: string;
+  onSection: (value: string) => void;
+  balance: ReactNode;
+  isPreview?: boolean;
+}) {
   return (
     <div className="min-h-dvh bg-canvas font-body text-body text-primary antialiased transition-colors duration-move ease-out-quint motion-reduce:transition-none max-nav:pb-navigation">
-      <Tabs defaultValue="markets" onValueChange={() => window.scrollTo(0, 0)}>
+      <Tabs
+        value={section}
+        onValueChange={(value) => {
+          if (value) onSection(value);
+        }}
+      >
         <header className="px-4 mobile:px-8">
           <div className="mx-auto flex h-20 max-w-page items-center justify-between gap-1 nav:h-22 nav:gap-8 desktop:gap-24">
             <img
@@ -103,7 +114,7 @@ export function AppShell({
               height="37"
             />
             <div className="h-11">
-              <TabList label={m.navigation()}>
+              <TabList label={isPreview ? m.navigation() : m.sections()}>
                 <Tab value="markets" icon={<LayoutGrid />}>
                   {m.markets()}
                 </Tab>
@@ -113,19 +124,26 @@ export function AppShell({
                 <Tab value="portfolio" icon={<Wallet />}>
                   {m.portfolio()}
                 </Tab>
-                <Tab value="styles" icon={<Palette />}>
-                  {m.styles()}
-                </Tab>
+                {isPreview && (
+                  <Tab value="styles" icon={<Palette />}>
+                    {m.styles()}
+                  </Tab>
+                )}
               </TabList>
             </div>
-            <Account {...props} />
+            <Account {...props} balance={balance} />
           </div>
         </header>
         <main className="grid grid-cols-1 items-start">{children}</main>
       </Tabs>
-      <footer className="mx-auto max-w-page px-4 pb-6 text-caption text-secondary mobile:px-8">
-        Delfos · {m.sample()}
-      </footer>
+      {isPreview && (
+        <footer
+          id="preview-end"
+          className="mx-auto max-w-page px-4 pb-6 text-caption text-secondary mobile:px-8"
+        >
+          {m.sample()}
+        </footer>
+      )}
     </div>
   );
 }

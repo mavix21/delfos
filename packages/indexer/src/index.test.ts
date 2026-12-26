@@ -13,7 +13,7 @@ import { beforeEach } from "vitest";
 import { indexResponse } from "./api.ts";
 import { Owner } from "./events.ts";
 import { record } from "./index.ts";
-import { chart, history, portfolio, positions } from "./reads.ts";
+import { chart, history, portfolio, positions, recent } from "./reads.ts";
 import captured from "./test/rounds.json";
 
 const provider = Owner.make(
@@ -47,7 +47,7 @@ beforeEach(async () => {
 it.effect(
   "holds the Void payout until the owner redeems, separately from the pool",
   () =>
-    TestClock.setTime(1798150800000).pipe(
+    TestClock.setTime(1798150799000).pipe(
       Effect.andThen(
         Effect.gen(function* () {
           const owner = Owner.make(
@@ -63,7 +63,13 @@ it.effect(
           yield* trading;
           yield* trading;
 
+          assert.deepStrictEqual((yield* recent).rounds, []);
+          yield* TestClock.adjust("1 second");
           const pending = yield* chart(market);
+          assert.deepStrictEqual(
+            (yield* recent).rounds.map((entry) => [entry.market, entry.final]),
+            [[market, null]],
+          );
 
           assert.strictEqual(pending?.phase, "pending");
           assert.deepStrictEqual(
@@ -73,6 +79,10 @@ it.effect(
 
           yield* replay(6441921, 6441925);
 
+          assert.strictEqual(
+            (yield* recent).rounds[0]?.final?.reason,
+            "MissingClose",
+          );
           const held = yield* portfolio(yield* positions(owner));
 
           assert.deepStrictEqual(

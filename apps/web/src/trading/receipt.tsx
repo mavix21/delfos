@@ -1,6 +1,7 @@
+import { VisuallyHidden } from "@delfos/ui/components/layout";
 import { Orbit, SkeletonText, Spinner } from "@delfos/ui/components/loading";
 import { Detail, Moment } from "@delfos/ui/components/stage";
-import { Badge } from "@delfos/ui/components/surface";
+
 import { ArrowUpRight, Check } from "lucide-react";
 import type { TradeIntent } from "@delfos/account/trade";
 import { useEffect, useRef } from "react";
@@ -23,20 +24,22 @@ export type ReceiptTrade = {
 function Status({ isMatched, settled }: ReceiptTrade) {
   if (settled)
     return (
-      <Badge key="settled" tone="gain">
+      <span key="settled" className="flex items-center">
         <Check size={16} className="mr-1" />
         {m.settled()}
-      </Badge>
+      </span>
     );
 
-  return (
-    <Badge key={isMatched ? "matched" : "sending"} tone="warm">
-      <span className="mr-2">
+  if (isMatched)
+    return (
+      <span key="matched" className="flex items-center gap-2">
         <Spinner size={14} />
+        <span aria-hidden="true">{m.matched()}</span>
+        <VisuallyHidden>{m.settling()}</VisuallyHidden>
       </span>
-      {isMatched ? m.settling() : m.sending()}
-    </Badge>
-  );
+    );
+
+  return <SkeletonText filler={m.settling()} label={m.sending()} />;
 }
 
 export function Receipt({
@@ -59,7 +62,7 @@ export function Receipt({
   }, []);
 
   return (
-    <div ref={receipt} className="h-full max-nav:scroll-mb-32">
+    <div ref={receipt} className="h-full max-nav:scroll-mb-44">
       <Moment
         visual={
           <Orbit
@@ -73,18 +76,21 @@ export function Receipt({
         details={
           <>
             <Detail label={m.status()}>
-              <span role="status">
+              <span role="status" className="flex grow justify-end">
                 <Status {...trade} />
               </span>
             </Detail>
             <Detail label={m.your_pick()}>{outcome}</Detail>
             {buy ? (
-              <Detail label={settled ? m.paid() : m.cost()}>
+              <Detail
+                key={settled ? "paid" : "cost"}
+                label={settled ? m.paid() : m.cost()}
+              >
                 {dollars(intent.amount, "up")}
               </Detail>
             ) : (
               <Detail label={m.if_wins_too({ outcome })}>
-                <span data-testid="remaining">
+                <span data-testid="remaining" className="grow">
                   <SkeletonText filler="00.00">
                     {remaining === undefined ? undefined : dollars(remaining)}
                   </SkeletonText>
@@ -109,11 +115,14 @@ export function Receipt({
           </>
         }
       >
-        <div className="grid justify-items-center gap-1">
-          <p className="text-amount" data-testid="received">
+        <div className="grid w-full justify-items-center gap-1">
+          <p className="w-full text-amount" data-testid="received">
             {dollars(settled?.output ?? intent.minOut)}
           </p>
-          <p className="text-button">
+          <p
+            key={settled ? "settled" : "pending"}
+            className="w-full text-button"
+          >
             {buy
               ? m.if_wins({ outcome })
               : settled

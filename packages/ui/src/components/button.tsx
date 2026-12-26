@@ -32,6 +32,7 @@ const sizes = {
   choice: "h-12 rounded-md px-3 text-button mobile:h-14 mobile:px-4",
   compact: "h-11 rounded-full px-4 text-button",
   text: "min-h-11 rounded-sm text-left",
+  row: "min-h-14 w-full rounded-md text-left",
 };
 
 export function Button({

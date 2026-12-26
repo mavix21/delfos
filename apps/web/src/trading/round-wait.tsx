@@ -14,10 +14,18 @@ export function countdown(seconds: bigint) {
     .join(":");
 }
 
-function Dial({ next, now }: { next: NextRound; now: bigint }) {
+export function Dial({
+  next,
+  now,
+  size,
+}: {
+  next: NextRound;
+  now: bigint;
+  size?: "medium" | "large";
+}) {
   if ("error" in next || next.isOpening)
     return (
-      <Orbit isMoving>
+      <Orbit isMoving size={size ?? "large"}>
         <PolarStar />
       </Orbit>
     );
@@ -25,10 +33,21 @@ function Dial({ next, now }: { next: NextRound; now: bigint }) {
   const left = next.start - now;
 
   return (
-    <Orbit tone="orange" progress={1 - Number(left) / Number(ROUND_SECONDS)}>
+    <Orbit
+      size={size ?? "large"}
+      tone="orange"
+      progress={1 - Number(left) / Number(ROUND_SECONDS)}
+    >
       <div className="grid gap-1 text-center">
         <p className="text-caption text-secondary">{m.next_round_in()}</p>
-        <p role="timer" className="text-headline mobile:text-amount">
+        <p
+          role="timer"
+          className={
+            size === "medium"
+              ? "text-headline"
+              : "text-headline mobile:text-amount"
+          }
+        >
           {countdown(left)}
         </p>
       </div>

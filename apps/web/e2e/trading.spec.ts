@@ -90,6 +90,12 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   await passUntil(page, () => Promise.resolve(sent.length));
   await expect(done).toBeDisabled();
   await expect(receipt).toHaveCount(0);
+  await page.getByRole("tab", { name: "Portfolio" }).click();
+  const portfolio = page.getByRole("tabpanel", { name: "Portfolio" });
+  await expect(portfolio).toBeVisible();
+  await expect(portfolio).not.toContainText("$10.00");
+  await page.getByRole("tab", { name: "Live 5m" }).click();
+  await expect(done).toBeDisabled();
 
   const [hash = ""] = sent.map((signed) => land(signed, 200_000n));
   await passUntil(page, () => receipt.count());
@@ -100,6 +106,12 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   expect(await attempts()).toEqual({ prompts: 2, assertions: 1 });
 
   await page.getByRole("tab", { name: "Cash out" }).click();
+  await expect(amount).toHaveValue("6.94");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Cash out" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(amount).toHaveValue("6.94");
   await amount.fill("1,21000");
   const salePrice = page.getByRole("button", { name: "Check price" });

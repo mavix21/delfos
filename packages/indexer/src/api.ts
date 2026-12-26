@@ -5,12 +5,21 @@ import { Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
 import { EventId, json, Owner } from "./events.ts";
-import { chart, history, portfolio, positions, round } from "./reads.ts";
+import { Coverage } from "./responses.ts";
+import {
+  chart,
+  history,
+  portfolio,
+  positions,
+  recent,
+  round,
+} from "./reads.ts";
 import { receipt } from "./receipt.ts";
 
 export const INDEX_PATH = "/api/index/";
 
 const Route = Schema.Union([
+  Schema.Struct({ name: Schema.Literal("rounds"), id: Schema.Undefined }),
   Schema.Struct({ name: Schema.Literal("chart"), id: ContractId }),
   Schema.Struct({ name: Schema.Literal("receipt"), id: ContractId }),
   Schema.Struct({ name: Schema.Literal("portfolio"), id: Owner }),
@@ -20,11 +29,6 @@ const Route = Schema.Union([
     before: Schema.NullOr(EventId),
   }),
 ]).pipe(Schema.toTaggedUnion("name"));
-
-const Coverage = Schema.Struct({
-  firstLedger: Schema.Int,
-  throughLedger: Schema.Int,
-});
 
 const snapshot = Effect.fn("snapshot")(function* <A, E>(
   read: Effect.Effect<A, E, SqlClient>,
@@ -48,6 +52,7 @@ const snapshot = Effect.fn("snapshot")(function* <A, E>(
 });
 
 const route = Route.match({
+  rounds: () => snapshot(recent),
   chart: ({ id }) => snapshot(chart(id)),
   history: ({ id, before }) => snapshot(history(id, before)),
   portfolio: ({ id }) =>

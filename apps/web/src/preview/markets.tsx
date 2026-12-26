@@ -1,4 +1,4 @@
-import { VisuallyHidden } from "@delfos/ui/components/layout";
+import { useNavigation } from "../components/navigation";
 import { Button } from "@delfos/ui/components/button";
 import { Input } from "@delfos/ui/components/fields";
 import { Sheet } from "@delfos/ui/components/overlays";
@@ -10,12 +10,12 @@ import {
   type Market,
   type Outcome,
 } from "../components/market";
-import { LayoutGrid, List, Search, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { m } from "../paraglide/messages.js";
 import { PageSection, EmptyState } from "../components/layout";
 import { MarketGrid, MarketToolbar } from "../components/market-browser";
-import { Card } from "@delfos/ui/components/surface";
+import { Badge, Card, NumberDisplay } from "@delfos/ui/components/surface";
 import { TradePanel } from "../components/panels";
 import { PriceChart } from "../components/price-chart";
 
@@ -74,10 +74,18 @@ type Selection = {
 };
 
 export function Markets({ live = false }: { live?: boolean }) {
-  const [category, setCategory] = useState("all");
-  const [layout, setLayout] = useState("cards");
-  const [search, setSearch] = useState(false);
-  const [query, setQuery] = useState("");
+  const {
+    layout,
+    setLayout,
+    query,
+    setQuery,
+    search,
+    toggleSearch,
+    reset,
+    category,
+    setCategory,
+  } = useNavigation();
+
   const [selection, setSelection] = useState<Selection | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -104,17 +112,57 @@ export function Markets({ live = false }: { live?: boolean }) {
     <>
       <RoundBanner
         question={m.above()}
-        up={m.up()}
-        down={m.down()}
-        chart={<PriceChart />}
         asset="Bitcoin"
         symbol={symbols.bitcoin}
-        remaining="01:18"
-        price="$96,420.50"
-        change="+$20.50"
-        yes={58}
-        onChoose={(outcome) =>
-          choose({ question: m.above(), yes: 58, outcome, round: true })
+        remaining={<Badge tone="live">01:18</Badge>}
+        chart={
+          <>
+            <div className="flex items-baseline gap-4 text-button tabular-nums mobile:text-headline wide:text-title wide:font-semibold">
+              <NumberDisplay value="$96,420.50" />
+              <span className="font-mono text-mono text-market-down">
+                <NumberDisplay value="+$20.50" />
+              </span>
+            </div>
+            <PriceChart />
+          </>
+        }
+        actions={
+          <>
+            <Button
+              size="choice"
+              className="focus-visible:outline-on-hero"
+              tone="orange"
+              onClick={() =>
+                choose({
+                  question: m.above(),
+                  yes: 58,
+                  outcome: "yes",
+                  round: true,
+                })
+              }
+            >
+              <ArrowUpRight size={20} />
+              {m.up()}
+              <span className="ml-auto">58¢</span>
+            </Button>
+            <Button
+              size="choice"
+              className="focus-visible:outline-on-hero"
+              tone="lavender"
+              onClick={() =>
+                choose({
+                  question: m.above(),
+                  yes: 58,
+                  outcome: "no",
+                  round: true,
+                })
+              }
+            >
+              <ArrowDownRight size={20} />
+              {m.down()}
+              <span className="ml-auto">42¢</span>
+            </Button>
+          </>
         }
       />
       {live ? (
@@ -128,6 +176,10 @@ export function Markets({ live = false }: { live?: boolean }) {
           title={m.markets()}
           toolbar={
             <MarketToolbar
+              search={search}
+              toggleSearch={toggleSearch}
+              layout={layout}
+              setLayout={setLayout}
               filters={
                 <Segments
                   variant="filters"
@@ -142,46 +194,7 @@ export function Markets({ live = false }: { live?: boolean }) {
                   onChange={setCategory}
                 />
               }
-            >
-              <Button
-                size="icon"
-                tone="ghost"
-                aria-label={m.search()}
-                aria-expanded={search}
-                onClick={() => {
-                  setSearch(!search);
-                  setQuery("");
-                }}
-              >
-                {search ? <X /> : <Search />}
-              </Button>
-              <Segments
-                variant="layout"
-                label={m.layout()}
-                options={[
-                  {
-                    value: "cards",
-                    label: (
-                      <>
-                        <LayoutGrid size={20} />
-                        <VisuallyHidden>{m.cards()}</VisuallyHidden>
-                      </>
-                    ),
-                  },
-                  {
-                    value: "list",
-                    label: (
-                      <>
-                        <List size={20} />
-                        <VisuallyHidden>{m.list()}</VisuallyHidden>
-                      </>
-                    ),
-                  },
-                ]}
-                value={layout}
-                onChange={setLayout}
-              />
-            </MarketToolbar>
+            />
           }
         >
           {search && (
@@ -215,14 +228,7 @@ export function Markets({ live = false }: { live?: boolean }) {
           </MarketGrid>
           {markets.length === 0 && (
             <EmptyState message={m.empty()}>
-              <Button
-                onClick={() => {
-                  setQuery("");
-                  setCategory("all");
-                }}
-              >
-                {m.reset()}
-              </Button>
+              <Button onClick={reset}>{m.reset()}</Button>
             </EmptyState>
           )}
         </PageSection>
