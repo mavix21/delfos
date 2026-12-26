@@ -21,7 +21,9 @@ const reader = {
   ),
 };
 
-const RESOLVER = "CAEF7J4ZAOAU76R5BO2ABY73XPDUPWFMQ5ORO6C7RS3DEWZ4ZYBJDEW5";
+export const RESOLVER =
+  "CAEF7J4ZAOAU76R5BO2ABY73XPDUPWFMQ5ORO6C7RS3DEWZ4ZYBJDEW5";
+
 const ROUND_SECONDS = 300n;
 const Dollars = Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n));
 const Position = Schema.Struct({ yes: Dollars, no: Dollars });
@@ -144,7 +146,7 @@ export const marketResult = Effect.fn("marketResult")(function* (
   return finality.length === 1 ? null : finality[1][0];
 });
 
-const payout = ({ yes, no }: typeof Position.Type, result: Resolution) =>
+export const payout = ({ yes, no }: typeof Position.Type, result: Resolution) =>
   ({ Yes: yes, No: no, Void: (yes + no) / 2n })[result];
 
 const ownerEvents = Effect.fn("ownerEvents")(function* (

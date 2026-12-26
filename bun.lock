@@ -24,6 +24,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@delfos/account": "workspace:*",
+        "@delfos/indexer": "workspace:*",
         "@delfos/relayer": "workspace:*",
         "@delfos/ui": "workspace:*",
         "@tanstack/react-router": "1.171.0",
@@ -81,6 +82,23 @@
       "devDependencies": {
         "@delfos/tsconfig": "workspace:*",
         "@effect/vitest": "4.2.1",
+        "typescript": "catalog:",
+        "vitest": "5.1.2",
+      },
+    },
+    "packages/indexer": {
+      "name": "@delfos/indexer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@delfos/account": "workspace:*",
+        "@delfos/relayer": "workspace:*",
+        "@stellar/stellar-sdk": "17.5.0",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@delfos/tsconfig": "workspace:*",
+        "@effect/vitest": "4.2.1",
+        "@types/bun": "1.4.5",
         "typescript": "catalog:",
         "vitest": "5.1.2",
       },
@@ -218,6 +236,8 @@
     "@delfos/account": ["@delfos/account@workspace:packages/account"],
 
     "@delfos/contracts": ["@delfos/contracts@workspace:contracts"],
+
+    "@delfos/indexer": ["@delfos/indexer@workspace:packages/indexer"],
 
     "@delfos/relayer": ["@delfos/relayer@workspace:packages/relayer"],
 
