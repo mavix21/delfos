@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Data, Effect, Schema } from "effect";
+import { Context, Data, Effect, Schema } from "effect";
 
 import { readBytes } from "../release-files.ts";
 import type { ContractId } from "../release-schema.ts";
@@ -60,7 +60,15 @@ export class InvalidRelease extends Schema.TaggedError<InvalidRelease>()(
   }
 }
 
+export class ListingAllowed extends Context.Service<
+  ListingAllowed,
+  Effect.Effect<boolean>
+>()("@delfos/contracts/ListingAllowed") {}
+
+const listingAllowed = Effect.flatten(ListingAllowed);
+
 export type SkipReason =
+  | "paused"
   | "window_closed"
   | "no_opening"
   | "divergent_opening"
@@ -203,6 +211,8 @@ const broadcast = Effect.fn("broadcast")(function* (
 ) {
   const chain = yield* HouseChain;
 
+  if (!(yield* listingAllowed)) return skipped("paused");
+
   const sent = yield* chain.submit(listing).pipe(
     Effect.as(true),
     Effect.catchTag("SubmissionUnknown", () => Effect.succeed(false)),
@@ -263,10 +273,11 @@ const attempt = Effect.fn("attempt")(function* (
     ],
   });
 
-  const signed = yield* chain.sign(
-    signer,
-    yield* approve(release, round, envelope),
-  );
+  const approved = yield* approve(release, round, envelope);
+
+  if (!(yield* listingAllowed)) return skipped("paused");
+
+  const signed = yield* chain.sign(signer, approved);
 
   yield* (yield* Attempts).record({ start: round.start, ...signed });
 
@@ -326,5 +337,7 @@ export const listRound = Effect.fn("listRound")(function* (
 
   const release = yield* readRelease(request.release);
 
-  return yield* listBtcRound(release, request.start, request.signer);
+  return yield* listBtcRound(release, request.start, request.signer).pipe(
+    Effect.provideService(ListingAllowed, Effect.succeed(true)),
+  );
 });
