@@ -57,7 +57,7 @@ function nextRound(
 }
 
 export function useRound() {
-  const [now, setNow] = useState(0n);
+  const [now, setNow] = useState(seconds);
   const [response, setResponse] = useState<Response>();
   const [closedEarly, setClosedEarly] = useState<Market | null>(null);
   const [left, setLeft] = useState<Market | null>(null);

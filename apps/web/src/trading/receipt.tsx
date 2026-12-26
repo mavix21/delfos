@@ -8,11 +8,10 @@ import { useEffect, useRef } from "react";
 
 import { m } from "../paraglide/messages.js";
 import { dollars, outcomeLabels } from "./amounts";
+import { transactionUrl } from "./explorer";
 import { scrolling } from "./scrolling";
 import { OutcomeMark, outcomeTones } from "./outcome-mark";
 import type { Settled } from "./settlement";
-
-const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
 export type ReceiptTrade = {
   account: TradeIntent["market"];
@@ -102,7 +101,7 @@ export function Receipt({
                 {settled && (
                   <a
                     className="flex items-center gap-1 underline"
-                    href={EXPLORER + settled.hash}
+                    href={transactionUrl(settled.hash)}
                     target="_blank"
                     rel="noreferrer"
                   >

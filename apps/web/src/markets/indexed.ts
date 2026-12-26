@@ -46,6 +46,7 @@ export function useIndex<A extends Snapshot, I>(
     let timer: number | undefined;
     let ledger = through;
     let firstRead = true;
+    let canMissPoll = false;
 
     async function read(): Promise<Read<A>> {
       const [codec, response] = await Promise.all([
@@ -84,8 +85,10 @@ export function useIndex<A extends Snapshot, I>(
           }
 
           if (data === "missing" || data === "unavailable") {
-            setLatest({ path, data });
+            if (!canMissPoll || data === "missing") setLatest({ path, data });
+            canMissPoll = false;
           } else if (data.throughLedger >= ledger) {
+            canMissPoll = true;
             ledger = data.throughLedger;
             setLatest({ path, data });
 

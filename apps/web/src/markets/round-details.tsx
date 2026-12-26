@@ -5,6 +5,7 @@ import { Sheet } from "@delfos/ui/components/overlays";
 import type { ReactElement } from "react";
 
 import { m } from "../paraglide/messages.js";
+import { transactionUrl } from "../trading/explorer";
 import { resultLabels } from "../trading/round-result";
 import { dollarPrice, moment } from "./format";
 import { indexes, useIndex } from "./indexed";
@@ -94,7 +95,7 @@ function Transaction({ hash, label }: { hash: string; label: string }) {
       className="inline-flex min-h-11 items-center underline"
       target="_blank"
       rel="noreferrer"
-      href={"https://stellar.expert/explorer/testnet/tx/" + hash}
+      href={transactionUrl(hash)}
     >
       {label}
     </a>

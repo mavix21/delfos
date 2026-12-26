@@ -5,7 +5,12 @@ import { Input } from "@delfos/ui/components/fields";
 import { SkeletonBlock, SkeletonText } from "@delfos/ui/components/loading";
 import { Segments } from "@delfos/ui/components/segments";
 import { useState } from "react";
-import { ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ChevronRight,
+  Minus,
+} from "lucide-react";
 
 import { EmptyState, PageSection } from "../components/layout";
 import { RoundBanner, symbols } from "../components/market";
@@ -21,10 +26,12 @@ import { RoundDetails } from "./round-details";
 
 type Round = (typeof Rounds.Type.rounds)[number];
 
+const marks = { Yes: ArrowUpRight, No: ArrowDownRight, Void: Minus };
+
 const tones = {
-  Yes: "bg-market-up",
-  No: "bg-market-down",
-  Void: "bg-elevated",
+  Yes: "bg-market-up text-on-color",
+  No: "bg-market-down text-on-color",
+  Void: "bg-elevated text-secondary",
 };
 
 function PastRound({
@@ -38,7 +45,7 @@ function PastRound({
 }) {
   const { market, final, start } = round;
 
-  const Arrow = final?.result === "Yes" ? ArrowUpRight : ArrowDownRight;
+  const Mark = final ? marks[final.result] : null;
 
   return (
     <article className={list ? "" : "rounded-lg bg-surface"}>
@@ -53,16 +60,14 @@ function PastRound({
               list ? "min-h-15 py-3" : "min-h-17 p-4 mobile:min-h-19 mobile:p-5"
             }
           >
-            {!final ? (
+            {!final || !Mark ? (
               <SkeletonBlock className="size-9 shrink-0 rounded-full" />
             ) : (
-              final.result !== "Void" && (
-                <span
-                  className={`grid size-9 shrink-0 place-items-center rounded-full text-on-color ${tones[final.result]}`}
-                >
-                  <Arrow size={20} />
-                </span>
-              )
+              <span
+                className={`grid size-9 shrink-0 place-items-center rounded-full ${tones[final.result]}`}
+              >
+                <Mark size={20} />
+              </span>
             )}
             <span className="flex grow flex-wrap items-center justify-between gap-x-3 gap-y-1 text-button">
               <span>{moment(start)}</span>
@@ -247,7 +252,7 @@ export function Markets({
               </>
             ) : next && (!isClosed || hasLeft) ? (
               <div key="dial" className="justify-self-center">
-                <Dial next={next} now={now} size="medium" />
+                <Dial next={next} now={now} size="medium" tone="hero" />
               </div>
             ) : (
               <p>{m.closed_round()}</p>
@@ -262,18 +267,28 @@ export function Markets({
             />
           ) : open ? (
             <>
-              <Button size="choice" tone="orange" onClick={() => onBuy("Yes")}>
+              <Button
+                size="choice"
+                className="focus-visible:outline-on-hero"
+                tone="orange"
+                onClick={() => onBuy("Yes")}
+              >
                 <ArrowUpRight size={20} className="max-compact:hidden" />
                 {m.buy_outcome({ outcome: m.yes() })}
               </Button>
-              <Button size="choice" tone="lavender" onClick={() => onBuy("No")}>
+              <Button
+                size="choice"
+                className="focus-visible:outline-on-hero"
+                tone="lavender"
+                onClick={() => onBuy("No")}
+              >
                 <ArrowDownRight size={20} className="max-compact:hidden" />
                 {m.buy_outcome({ outcome: m.no() })}
               </Button>
             </>
           ) : (
             <Button
-              className="col-span-2"
+              className="col-span-2 focus-visible:outline-on-hero"
               size="choice"
               tone="lavender"
               onClick={onLive}

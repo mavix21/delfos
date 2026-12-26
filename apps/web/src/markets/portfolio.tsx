@@ -144,7 +144,7 @@ function Holding({
             <span className="mr-auto text-button">
               {moment(position.start)}
             </span>
-            <ChevronRight size={18} />
+            <ChevronRight size={18} className="shrink-0 text-secondary" />
           </Button>
         }
       />
