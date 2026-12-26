@@ -8,38 +8,16 @@ import {
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
-import { EventId, type Owner, Reason, Result } from "./events.ts";
+import { type EventId, type Owner } from "./events.ts";
+import { Point, roundFields, stamp } from "./responses.ts";
 
 const pageSize = 50;
-
-const Finalization = Schema.Struct({
-  result: Result,
-  reason: Reason,
-  transaction: Schema.String,
-  ledger: Schema.Int,
-});
-
-const roundFields = {
-  market: ContractId,
-  start: Schema.BigInt,
-  cutoff: Schema.BigInt,
-  final: Schema.NullOr(Finalization),
-};
 
 const Round = Schema.Struct({
   ...roundFields,
   listing: Schema.JsonObject,
   listedBy: Schema.String,
 });
-
-const stamp = {
-  id: EventId,
-  ledger: Schema.Int,
-  closedAt: Schema.String,
-  transaction: Schema.String,
-};
-
-const Point = Schema.Struct({ ...stamp, probabilityBps: Schema.Int });
 
 const Entry = Schema.Struct({
   ...stamp,
@@ -64,6 +42,23 @@ const columns = (sql: SqlClient) => sql`
 const finalization = (sql: SqlClient) => sql`
   left join market_event f on f.market = r.market and f.kind = 'finalized'
 `;
+
+export const recent = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+
+  const rounds = yield* sql`
+    select ${columns(sql)} from btc_round r ${finalization(sql)}
+    where r.factory = ${BTC_FACTORY} and r.cutoff <= ${Math.floor(now / 1000)}
+    order by r.start desc limit 12
+  `.pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(Schema.Array(Schema.Struct(roundFields))),
+    ),
+  );
+
+  return { rounds };
+});
 
 export const round = Effect.fn("round")(function* (
   market: typeof ContractId.Type,

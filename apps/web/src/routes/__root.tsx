@@ -5,13 +5,15 @@ import stylesheet from "../styles.css?url";
 import { preloadFonts } from "@delfos/ui/fonts";
 import type { Theme } from "../components/app-shell";
 
-type AppSearch = { theme?: Theme };
+import { preferences } from "../components/navigation";
+
+type AppSearch = { theme?: Theme } & Partial<ReturnType<typeof preferences>>;
 
 export const Route = createRootRoute({
   validateSearch: (search): AppSearch => {
-    if (search["theme"] === "dark") return { theme: "dark" };
-
-    return {};
+    return search["theme"] === "dark"
+      ? { ...preferences(search), theme: "dark" }
+      : preferences(search);
   },
   head: () => ({
     meta: [

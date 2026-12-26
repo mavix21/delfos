@@ -31,7 +31,7 @@ export function Terms({
     >
       <div className="flex min-h-9 items-center justify-between gap-2 text-primary">
         <dt>{buy ? m.if_wins({ outcome: label }) : m.net_sale()}</dt>
-        <dd className="flex items-center gap-2 text-headline">
+        <dd className="flex grow items-center justify-end gap-2 text-headline">
           {gain > 0n && (
             <span
               className={`flex ${minOut < HUNDRED_DOLLARS ? "" : "max-compact:hidden"}`}
@@ -54,8 +54,8 @@ export function Terms({
       </div>
       <div className="flex justify-between gap-2">
         <dt>{m.included_fee()}</dt>
-        <dd>
-          <SkeletonText filler="0.00">
+        <dd className="grow text-right">
+          <SkeletonText filler="$0.00">
             {offer && dollars(offer.fee, "up")}
           </SkeletonText>
         </dd>

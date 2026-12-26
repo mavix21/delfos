@@ -1,3 +1,8 @@
+import { VisuallyHidden } from "@delfos/ui/components/layout";
+import { Button } from "@delfos/ui/components/button";
+import { Segments } from "@delfos/ui/components/segments";
+import { LayoutGrid, List, Search, X } from "lucide-react";
+import { m } from "../paraglide/messages.js";
 import type { ReactNode } from "react";
 
 export function MarketGrid({
@@ -23,15 +28,55 @@ export function MarketGrid({
 
 export function MarketToolbar({
   filters,
-  children,
+  search,
+  toggleSearch,
+  layout,
+  setLayout,
 }: {
   filters: ReactNode;
-  children: ReactNode;
+  search: boolean;
+  toggleSearch: () => void;
+  layout: string;
+  setLayout: (value: string) => void;
 }) {
   return (
     <>
       <div className="max-nav:order-last max-nav:w-full">{filters}</div>
-      {children}
+      <Button
+        size="icon"
+        tone="ghost"
+        aria-label={m.search()}
+        aria-expanded={search}
+        onClick={toggleSearch}
+      >
+        {search ? <X /> : <Search />}
+      </Button>
+      <Segments
+        variant="layout"
+        label={m.layout()}
+        options={[
+          {
+            value: "cards",
+            label: (
+              <>
+                <LayoutGrid size={20} />
+                <VisuallyHidden>{m.cards()}</VisuallyHidden>
+              </>
+            ),
+          },
+          {
+            value: "list",
+            label: (
+              <>
+                <List size={20} />
+                <VisuallyHidden>{m.list()}</VisuallyHidden>
+              </>
+            ),
+          },
+        ]}
+        value={layout}
+        onChange={setLayout}
+      />
     </>
   );
 }

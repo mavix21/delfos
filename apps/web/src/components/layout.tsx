@@ -12,10 +12,10 @@ export function PageSection({
   narrow?: boolean;
 }) {
   return (
-    <section className="px-4 py-6 mobile:px-8 mobile:py-12">
+    <section className="px-4 py-6 mobile:px-8 mobile:py-8">
       <div className="mx-auto grid max-w-page grid-cols-1 gap-4 mobile:gap-6">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-3 mobile:gap-x-3">
-          <h1 className="mr-auto font-display text-title uppercase mobile:text-display">
+          <h1 className="mr-auto text-subtitle compact:text-headline mobile:text-title">
             {title}
           </h1>
           {toolbar}

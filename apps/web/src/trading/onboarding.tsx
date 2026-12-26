@@ -1,6 +1,6 @@
 import type { TradeOrder } from "@delfos/account/trade";
 import { Button } from "@delfos/ui/components/button";
-import { Spinner } from "@delfos/ui/components/loading";
+import { SkeletonText } from "@delfos/ui/components/loading";
 import { Dialog } from "@delfos/ui/components/overlays";
 import { CircleHelp, Fingerprint } from "lucide-react";
 import {
@@ -75,6 +75,7 @@ export default function Onboarding({
   setup,
   setSetup,
   account,
+  showHoldings,
   view,
   unread,
   onChange,
@@ -83,6 +84,7 @@ export default function Onboarding({
   setup: Setup | undefined;
   setSetup: Dispatch<SetStateAction<Setup | undefined>>;
   account: TradeOrder["market"] | null | undefined;
+  showHoldings: boolean;
   view: AccountView | undefined;
   unread: string | undefined;
   onChange: () => void;
@@ -153,6 +155,7 @@ export default function Onboarding({
 
     return (
       <Cash
+        showHoldings={showHoldings}
         view={view}
         unread={unread}
         credit={credit}
@@ -170,8 +173,10 @@ export default function Onboarding({
         <CashSkeleton />
         {setup === "pending" && (
           <p role="status" className="flex min-h-11 items-center gap-2">
-            <Spinner size={14} />
-            {feedback.pending()}
+            <SkeletonText
+              filler={feedback.pending()}
+              label={feedback.pending()}
+            />
           </p>
         )}
       </>
@@ -193,7 +198,7 @@ export default function Onboarding({
             </Button>
           }
         />
-        <div ref={challenge} className="flex scroll-mb-32 gap-2">
+        <div ref={challenge} className="flex scroll-mb-44 gap-2">
           <Button
             tone="outline"
             disabled={busy}

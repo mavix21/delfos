@@ -10,12 +10,14 @@ import type { AccountView } from "./offer";
 const outcomes = ["Yes", "No"] as const;
 
 export function Cash({
+  showHoldings,
   view,
   unread,
   credit,
   isCrediting,
   onForget,
 }: {
+  showHoldings: boolean;
   view: AccountView | undefined;
   unread: string | undefined;
   credit: string | undefined;
@@ -24,9 +26,7 @@ export function Cash({
 }) {
   const balances = view?.balances;
 
-  const activity = view?.unsettled
-    ? `${tradeLabel(view.unsettled)} · ${m.settling()}`
-    : credit;
+  const activity = view?.unsettled ? tradeLabel(view.unsettled) : credit;
 
   const isWorking = Boolean(view?.unsettled) || isCrediting;
 
@@ -45,7 +45,8 @@ export function Cash({
               </SkeletonText>
             </dd>
           </div>
-          {balances &&
+          {showHoldings &&
+            balances &&
             outcomes.map(
               (outcome) =>
                 balances[outcome] > 0n && (
@@ -80,7 +81,12 @@ export function Cash({
       </div>
       <p role="status" className="flex min-h-11 items-center gap-2">
         {!unread && activity && isWorking && <Spinner size={14} />}
-        {unread ?? activity}
+        {unread ??
+          (isCrediting && credit && !view?.unsettled ? (
+            <SkeletonText filler={credit} label={credit} />
+          ) : (
+            activity
+          ))}
       </p>
     </>
   );

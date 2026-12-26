@@ -18,20 +18,20 @@ export function Activity({
   title: string;
   subtitle: string;
   amount: string;
-  status: ReactNode;
+  status?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3 border-t border-hairline pt-4 text-button tabular-nums">
+    <span className="flex w-full items-center gap-3 py-2 text-button tabular-nums">
       {icon}
-      <div>
+      <span>
         {title}
-        <p className="text-small text-secondary">{subtitle}</p>
-      </div>
-      <div className="ml-auto grid justify-items-end gap-1">
+        <span className="block text-small text-secondary">{subtitle}</span>
+      </span>
+      <span className="ml-auto grid justify-items-end gap-1">
         {amount}
         {status}
-      </div>
-    </div>
+      </span>
+    </span>
   );
 }
 

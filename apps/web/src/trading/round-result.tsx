@@ -5,8 +5,8 @@ import {
   SkeletonText,
   Spinner,
 } from "@delfos/ui/components/loading";
-import { Detail, Moment } from "@delfos/ui/components/stage";
-import { Badge } from "@delfos/ui/components/surface";
+import { Moment } from "@delfos/ui/components/stage";
+
 import { Check } from "lucide-react";
 
 import { m } from "../paraglide/messages.js";
@@ -42,55 +42,40 @@ function ResultDial({ result }: { result: Result }) {
   );
 }
 
-function Payment({ payout, isPaid }: TradedRound) {
-  if (payout === 0n) return dollars(payout);
-
-  return (
-    <Badge tone={isPaid ? "gain" : "warm"}>
-      {isPaid ? (
-        <Check size={16} className="mr-1" />
-      ) : (
-        <span className="mr-2">
-          <Spinner size={14} />
-        </span>
-      )}
-      {isPaid ? m.cash_added() : m.on_way()}
-    </Badge>
-  );
-}
-
 export function RoundResult({ round }: { round: TradedRound }) {
-  const { result, payout } = round;
+  const { result, payout, isPaid } = round;
 
   return (
-    <Moment
-      visual={<ResultDial result={result} />}
-      details={
-        <>
-          <Detail label={m.result()}>
-            <SkeletonText filler={m.canceled()}>
-              {result ? resultLabels[result]() : undefined}
-            </SkeletonText>
-          </Detail>
-          <Detail label={m.your_money()}>
-            <SkeletonText filler={m.on_way()}>
-              {result ? <Payment {...round} /> : undefined}
-            </SkeletonText>
-          </Detail>
-        </>
-      }
-    >
-      <div role="status" className="grid justify-items-center gap-1">
-        <p className="text-amount" data-testid="payout">
+    <Moment visual={<ResultDial result={result} />}>
+      <div role="status" className="grid w-full justify-items-center gap-1">
+        <p className="w-full text-amount" data-testid="payout">
           <SkeletonText filler="00.00" label={m.checking_result()}>
             {result ? dollars(payout) : undefined}
           </SkeletonText>
         </p>
-        <p className="text-button">
+        <p className="w-full text-button">
           <SkeletonText filler={m.you_won()}>
             {result ? headline(result, payout) : undefined}
           </SkeletonText>
         </p>
+        <div className="flex min-h-11 w-full items-center justify-center text-caption text-secondary">
+          {!result ? (
+            <SkeletonText filler={m.on_way()} />
+          ) : (
+            payout > 0n &&
+            (isPaid ? (
+              <span key="paid" className="flex items-center gap-2">
+                <Check size={16} />
+                {m.cash_added()}
+              </span>
+            ) : (
+              <span key="pending" className="flex items-center gap-2">
+                <Spinner size={14} />
+                <SkeletonText label={m.on_way()} filler={m.on_way()} />
+              </span>
+            ))
+          )}
+        </div>
       </div>
     </Moment>
   );

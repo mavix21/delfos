@@ -1,7 +1,7 @@
 import { VisuallyHidden } from "@delfos/ui/components/layout";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+
 import { Button } from "@delfos/ui/components/button";
-import { Badge, NumberDisplay } from "@delfos/ui/components/surface";
+
 import bitcoin from "../assets/bitcoin.svg";
 import football from "../assets/football.svg";
 import ethereum from "../assets/ethereum.svg";
@@ -125,29 +125,19 @@ export function MarketCard({
 }
 
 export function RoundBanner({
-  onChoose,
-  up,
-  down,
+  actions,
   question,
   chart,
   asset,
   symbol,
-  price,
-  change,
   remaining,
-  yes,
 }: {
-  onChoose: (outcome: Outcome) => void;
-  up: string;
-  down: string;
+  actions: ReactNode;
   question: string;
   chart: ReactNode;
   asset: string;
   symbol: string;
-  price: string;
-  change: string;
-  remaining: string;
-  yes: number;
+  remaining: ReactNode;
 }) {
   return (
     <section className="overflow-hidden bg-hero-surface mobile:px-8 text-on-hero max-mobile:mx-4 max-mobile:rounded-lg max-mobile:dark:bg-surface">
@@ -174,46 +164,19 @@ export function RoundBanner({
             height="48"
             alt=""
           />
-          <h2 className="text-subtitle mobile:font-display mobile:text-display wide:text-hero mobile:uppercase">
+          <h2 className="text-subtitle mobile:text-headline wide:text-title mobile:font-semibold">
             {asset}
           </h2>
-          <div className="ml-auto shrink-0 desktop:mr-8">
-            <Badge tone="live">{remaining}</Badge>
-          </div>
+          <div className="ml-auto shrink-0 desktop:mr-8">{remaining}</div>
         </div>
         <p className="mt-4 mb-6 max-w-2/3 mobile:col-start-1 text-subtitle text-balance compact:text-headline mobile:my-0 mobile:max-w-full tablet:text-subtitle wide:text-headline">
           {question}
         </p>
         <div className="mobile:col-start-2 mobile:row-span-3 mobile:row-start-1">
-          <div className="flex items-baseline gap-4 text-button tabular-nums mobile:text-headline wide:text-title wide:font-semibold">
-            <NumberDisplay value={price} />
-            <span className="font-mono text-mono text-market-down">
-              <NumberDisplay value={change} />
-            </span>
-          </div>
           {chart}
         </div>
         <div className="mt-auto grid grid-cols-2 mobile:col-start-1 gap-2 mobile:mt-0">
-          <Button
-            size="choice"
-            className="focus-visible:outline-on-hero"
-            tone="orange"
-            onClick={() => onChoose("yes")}
-          >
-            <ArrowUpRight size={20} />
-            {up}
-            <span className="ml-auto">{yes}¢</span>
-          </Button>
-          <Button
-            size="choice"
-            className="focus-visible:outline-on-hero"
-            tone="lavender"
-            onClick={() => onChoose("no")}
-          >
-            <ArrowDownRight size={20} />
-            {down}
-            <span className="ml-auto">{100 - yes}¢</span>
-          </Button>
+          {actions}
         </div>
       </div>
     </section>

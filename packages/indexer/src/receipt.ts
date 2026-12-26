@@ -4,46 +4,8 @@ import { reader, RESOLVER } from "@delfos/account/round";
 import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { Effect, Option, Schema } from "effect";
 
+import { Fixing } from "./responses.ts";
 import type { round } from "./reads.ts";
-
-const Verdict = Schema.Tuple([
-  Schema.Literals([
-    "Agreeing",
-    "Divergent",
-    "Invalid",
-    "Future",
-    "Stale",
-    "Late",
-  ]),
-]);
-
-const check = <S extends Schema.Top>(record: S) =>
-  Schema.Union([
-    Schema.Tuple([Schema.Literal("Unavailable"), Schema.Int]),
-    Schema.Tuple([Schema.Literal("Read"), Verdict, record]),
-  ]);
-
-const Fixing = Schema.Struct({
-  t: Schema.BigInt,
-  ledger: Schema.Int,
-  captured_at: Schema.BigInt,
-  primary: Schema.Struct({ price: Schema.BigInt, timestamp: Schema.BigInt }),
-  redstone: check(
-    Schema.Struct({
-      price: Schema.BigInt,
-      package_timestamp: Schema.BigInt,
-      write_timestamp: Schema.BigInt,
-      decimals: Schema.BigInt,
-    }),
-  ),
-  chainlink: check(
-    Schema.Struct({
-      answer: Schema.BigInt,
-      round_id: Schema.BigInt,
-      timestamp: Schema.BigInt,
-    }),
-  ),
-});
 
 const fixing = Effect.fn("fixing")(function* (time: bigint) {
   const ledger = yield* Ledger;

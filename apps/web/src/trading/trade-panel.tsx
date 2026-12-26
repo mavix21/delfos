@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 
+import { useNavigation } from "../components/navigation";
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
 import { AccountSkeleton } from "./account-skeleton";
@@ -32,7 +33,7 @@ import { Receipt, type ReceiptTrade } from "./receipt";
 import { RoundResult } from "./round-result";
 import { RoundWait } from "./round-wait";
 import { useLastRound } from "./use-result";
-import { type NextRound, seconds } from "./use-round";
+import { type useRound, seconds } from "./use-round";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -42,18 +43,6 @@ const requoted = new Map<Failure, Failure>([
   ["moved", "moved"],
 ]);
 
-type PanelProps = {
-  isRoundLoaded: boolean;
-  market: TradeOrder["market"] | null;
-  end: bigint;
-  now: bigint;
-  closed: boolean;
-  onClosed: () => void;
-  next: NextRound | undefined;
-  hasLeft: boolean;
-  onLeave: () => void;
-};
-
 type Priced = { account: TradeOrder["market"] | null; offer: Offer };
 
 function enteredDollars(value: string) {
@@ -62,22 +51,26 @@ function enteredDollars(value: string) {
   return amount !== null && amount % CENT === 0n ? amount : null;
 }
 
-export function TradePanel({
-  isRoundLoaded,
+export function useTrading({
+  round,
   market,
-  end,
   now,
-  closed,
-  onClosed,
+  isClosed: closed,
+  close: onClosed,
   next,
   hasLeft,
-  onLeave,
-}: PanelProps) {
+  leave: onLeave,
+}: ReturnType<typeof useRound>) {
+  const isRoundLoaded = round !== null;
+  const end = round?.end ?? 0n;
+
+  const { sell, setSell } = useNavigation();
+
   const [pick, setPick] = useState<Pick>({
     market: null,
-    action: "buy",
+    action: sell ? "sell" : "buy",
     outcome: "Yes",
-    input: "2",
+    input: sell ? null : "2",
   });
 
   const [priced, setPriced] = useState<Priced>();
@@ -86,9 +79,10 @@ export function TradePanel({
   const [trade, setTrade] = useState<ReceiptTrade>();
   const [settled, setSettled] = useState<Settled>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
+  const { account, view, unread, refresh } = useAccount(market, settled);
+
   const [setup, setSetup] = useState<Setup>();
   const summary = useRef<HTMLDivElement>(null);
-  const { account, view, unread, refresh } = useAccount(market, settled);
 
   const lastRound = useLastRound(
     isRoundLoaded ? account : null,
@@ -144,7 +138,9 @@ export function TradePanel({
   const offer =
     priced?.account === account &&
     priced?.offer.intent.market === market &&
-    priced?.offer.intent.amount === amount
+    priced?.offer.intent.action === pick.action &&
+    priced.offer.intent.outcome === pick.outcome &&
+    priced.offer.intent.amount === amount
       ? priced?.offer
       : undefined;
 
@@ -189,17 +185,38 @@ export function TradePanel({
     setPriced(undefined);
     setProblem(undefined);
     setReceiptOpen(false);
+
+    if (sell) setSell(false);
     onLeave();
-  }, [onLeave]);
+  }, [onLeave, sell, setSell]);
 
   useEffect(() => {
     if (isDone) leave();
   }, [isDone, leave]);
 
+  useEffect(() => {
+    if (work || Boolean(sell) === (pick.action === "sell")) return;
+    setPick((current) => ({
+      ...current,
+      action: sell ? "sell" : "buy",
+      input: sell ? null : "2",
+    }));
+    setPriced(undefined);
+    setProblem(undefined);
+  }, [sell, work, pick.action]);
+
   function change(chosen: Pick) {
     setPick({ ...chosen, market: null });
     setPriced(undefined);
     setProblem(undefined);
+  }
+
+  function choose(action: Pick["action"], outcome: Pick["outcome"]) {
+    if (work || (isReceiptOpen && !trade?.settled)) return false;
+    setReceiptOpen(false);
+    change({ action, outcome, market, input: action === "buy" ? "2" : null });
+
+    return true;
   }
 
   async function price(order: TradeOrder, note?: Failure) {
@@ -307,7 +324,7 @@ export function TradePanel({
   const note = isPricing ? (
     <VisuallyHidden>{m.checking_price()}</VisuallyHidden>
   ) : work ? (
-    m.waiting_device()
+    <VisuallyHidden>{m.waiting_device()}</VisuallyHidden>
   ) : invalid ? (
     m.invalid_amount()
   ) : problem ? (
@@ -320,7 +337,7 @@ export function TradePanel({
     m.nothing_held()
   ) : null;
 
-  const idle = lastRound ? <LastRound round={lastRound} /> : m.price_hint();
+  const idle = lastRound ? <LastRound round={lastRound} /> : null;
 
   const action = !canTrade ? (
     <SkeletonBlock isStill={!isSeeking} className="h-14 grow rounded-full" />
@@ -364,7 +381,7 @@ export function TradePanel({
     </Button>
   );
 
-  return (
+  const panel = (
     <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
       <div className="grid grid-cols-1 gap-4 max-nav:rounded-lg max-nav:bg-surface max-nav:p-4 compact:max-nav:px-5">
         <Stage>
@@ -376,13 +393,17 @@ export function TradePanel({
                 belowCent={belowCent}
                 invalid={invalid}
                 hasHolding={held > 0n}
-                onChange={change}
+                onChange={(chosen) => {
+                  if (chosen.action !== pick.action)
+                    setSell(chosen.action === "sell");
+                  change(chosen);
+                }}
               />
             </div>
             <div
               ref={summary}
               data-testid="summary"
-              className="mt-4 flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-32"
+              className="mt-4 flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-44"
             >
               {order && (
                 <Terms
@@ -393,13 +414,14 @@ export function TradePanel({
                 />
               )}
               <div
+                key={order ? "terms" : "idle"}
                 className={`flex min-h-9 grow gap-3 ${order ? "justify-between" : "items-center justify-center text-center"}`}
               >
                 {showsForm && (
                   <p
                     role="status"
                     data-testid="note"
-                    className={note ? "" : "text-secondary"}
+                    className={note ? "grow" : "grow text-secondary"}
                   >
                     {note ?? (order ? null : idle)}
                   </p>
@@ -430,13 +452,18 @@ export function TradePanel({
             )}
           </Layer>
         </Stage>
-        <section className="grid min-h-39 content-start gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28">
+        <section
+          id="account"
+          tabIndex={-1}
+          className="grid scroll-mb-44 min-h-39 content-start gap-1 border-t border-hairline pt-2 text-caption text-secondary wide:min-h-28"
+        >
           <Suspense fallback={<AccountSkeleton account={account} />}>
             <Onboarding
               pick={{ ...pick, market }}
               setup={setup}
               setSetup={setSetup}
               account={account}
+              showHoldings={showsForm}
               view={view}
               unread={unread ? failures[unread]() : undefined}
               onChange={refresh}
@@ -444,9 +471,20 @@ export function TradePanel({
           </Suspense>
         </section>
       </div>
-      <div className="flex gap-3 max-nav:sticky max-nav:bottom-0 max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-sheet">
+      <div className="flex gap-3 max-nav:sticky max-nav:bottom-navigation max-nav:z-10 max-nav:-mx-4 max-nav:mt-auto max-nav:border-t max-nav:border-hairline max-nav:bg-canvas max-nav:px-4 max-nav:pt-3 max-nav:pb-3">
         {action}
       </div>
     </div>
   );
+
+  return {
+    panel,
+    choose,
+    account,
+    view,
+    unread,
+    outcome: ended?.result,
+    through: settled?.ledger ?? 0,
+    isPending: Boolean(trade && !trade.settled),
+  };
 }

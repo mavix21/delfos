@@ -62,13 +62,16 @@ export function Tab({
 
 export function TabPanel({
   value,
+  keepMounted = false,
   children,
 }: {
   value: string;
+  keepMounted?: boolean;
   children: ReactNode;
 }) {
   return (
     <TabsPanel
+      keepMounted={keepMounted}
       className="col-start-1 row-start-1 min-w-0 keyboard-tabs:transition-none transition-opacity duration-move ease-out-quint entering:opacity-0 data-ending-style:pointer-events-none data-ending-style:duration-press motion-reduce:transition-none"
       value={value}
     >

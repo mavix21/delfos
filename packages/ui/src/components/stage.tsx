@@ -46,7 +46,7 @@ export function Detail({ label, children }: Content & { label: string }) {
   return (
     <div className="flex min-h-7 items-center justify-between gap-2">
       <dt className="text-secondary">{label}</dt>
-      <dd>{children}</dd>
+      <dd className="flex grow justify-end text-right">{children}</dd>
     </div>
   );
 }
