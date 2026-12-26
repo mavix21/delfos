@@ -25,7 +25,7 @@ import { Receipt, type ReceiptTrade } from "./receipt";
 import { lastRoundLabel, RoundResult } from "./round-result";
 import { RoundWait } from "./round-wait";
 import { useLastRound } from "./use-result";
-import type { NextRound } from "./use-round";
+import { type NextRound, seconds } from "./use-round";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -132,7 +132,9 @@ export function TradePanel({
   const invalid = shown !== "" && amount === null;
 
   const offer =
-    priced?.account === account && priced?.offer.intent.amount === amount
+    priced?.account === account &&
+    priced?.offer.intent.market === market &&
+    priced?.offer.intent.amount === amount
       ? priced?.offer
       : undefined;
 
@@ -184,6 +186,8 @@ export function TradePanel({
     if (account === undefined) return;
     setPriced(undefined);
     setProblem(undefined);
+
+    if (seconds() >= end) return onClosed();
     setWork("pricing");
 
     try {

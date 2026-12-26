@@ -256,16 +256,16 @@ describe("round keeper", () => {
   );
 
   it.effect(
-    "frees the seed held by the newest ended rounds in time to list the current one after a restart",
+    "frees the seed of each newest ended round in time to list the next one, whatever backlog a restart finds",
     () =>
       Effect.gen(function* () {
         const ledger = testnet(START + 34);
-        const seeded = [START - 4_200, START - 4_500];
+        const seeded = START - 4_200;
 
         ledger.balance = BTC_SEED - 1n;
         ledger.submissionSeconds = 10;
 
-        for (let start = START - 27_000; start < START - 24_000; start += 300) {
+        for (let start = START - 27_000; start < START - 12_000; start += 300) {
           const round = roundOf(RELEASE, start);
 
           ledger.registry.set(start, round);
@@ -277,13 +277,12 @@ describe("round keeper", () => {
           );
         }
 
-        for (const start of seeded) {
-          ledger.registry.set(start, roundOf(RELEASE, start));
-        }
+        ledger.registry.set(seeded, roundOf(RELEASE, seeded));
 
-        const reports = yield* keep(ledger, 55);
+        const reports = yield* keep(ledger, 355);
 
         assert.isTrue(ledger.registry.has(START));
+        assert.isTrue(ledger.registry.has(START + 300));
         assert.deepInclude(
           reports,
           Report.Listing({

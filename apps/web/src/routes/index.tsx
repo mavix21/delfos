@@ -88,9 +88,17 @@ function hours(start: bigint, end: bigint) {
   }).formatRange(Number(start) * 1000, Number(end) * 1000);
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function Fact({
+  label,
+  isWide = false,
+  children,
+}: {
+  label: string;
+  isWide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="grid gap-1.5">
+    <div className={`grid gap-1.5 ${isWide ? "col-span-2" : ""}`}>
       <dt className="text-caption">{label}</dt>
       <dd className="text-subtitle whitespace-nowrap tabular-nums">
         {children}
@@ -143,15 +151,13 @@ function Market() {
                 )}
               </>
             ) : (
-              <div className="col-span-2">
-                <Fact label={m.next_round_label()}>
-                  {next && "start" in next
-                    ? hours(next.start, next.end)
-                    : next
-                      ? UNKNOWN
-                      : m.finding()}
-                </Fact>
-              </div>
+              <Fact label={m.next_round_label()} isWide>
+                {next && "start" in next
+                  ? hours(next.start, next.end)
+                  : next
+                    ? UNKNOWN
+                    : m.finding()}
+              </Fact>
             )}
           </dl>
         </section>

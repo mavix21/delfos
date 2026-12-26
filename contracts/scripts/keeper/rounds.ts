@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
 import { TestnetRpc } from "../btc/rpc.ts";
 import {
@@ -20,6 +20,7 @@ import { Report, Reports, retryable } from "./reports.ts";
 
 const CAPTURE_GRACE = 900;
 const CONCURRENT_READS = 8;
+const RETRY_REST = 30_000;
 
 type Result = Exclude<Finality, "Open">;
 
@@ -243,7 +244,7 @@ export const roundKeeper = (release: Release, payer: string) => {
       concurrency: CONCURRENT_READS,
     });
 
-    for (const round of pending.toReversed()) unresolved.add(round);
+    for (const round of pending) unresolved.add(round);
 
     searched = {
       from: Math.min(from, searching.from),
@@ -276,8 +277,10 @@ export const roundKeeper = (release: Release, payer: string) => {
     }
   });
 
+  const restsUntil = new WeakMap<ListedMarket, number>();
+
   const takeNext = Effect.fn("takeNext")(function* <
-    A,
+    A extends ListedMarket,
     E extends { readonly message: string },
     R,
   >(
@@ -286,17 +289,24 @@ export const roundKeeper = (release: Release, payer: string) => {
     work: (item: A) => Effect.Effect<void, E, R>,
     isReady: (item: A) => boolean = () => true,
   ) {
-    const item = [...queue].find(isReady);
+    const now = yield* Clock.currentTimeMillis;
+    const ready = [...queue].filter(isReady);
+
+    const [newestRested] = ready
+      .filter((item) => (restsUntil.get(item) ?? 0) <= now)
+      .toSorted((one, other) => other.start - one.start);
+
+    const item = newestRested ?? ready[0];
 
     if (item === undefined) return;
 
     queue.delete(item);
     queue.add(item);
 
-    yield* attempt(
-      task(item),
-      work(item).pipe(Effect.andThen(Effect.sync(() => queue.delete(item)))),
-    );
+    const isDone = yield* attempt(task(item), Effect.as(work(item), true));
+
+    if (isDone) queue.delete(item);
+    else restsUntil.set(item, (yield* Clock.currentTimeMillis) + RETRY_REST);
 
     yield* captureDue;
   });

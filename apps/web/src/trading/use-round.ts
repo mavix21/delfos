@@ -20,7 +20,7 @@ export type NextRound =
     }
   | { readonly error: "LedgerUnavailable" | "market" };
 
-const seconds = () => BigInt(Math.floor(Date.now() / 1000));
+export const seconds = () => BigInt(Math.floor(Date.now() / 1000));
 
 const roundOf = (response: Response | undefined) =>
   response && "round" in response ? response.round : null;
