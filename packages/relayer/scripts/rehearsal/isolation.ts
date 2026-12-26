@@ -37,6 +37,8 @@ const NO_RECORD = ["ENOTFOUND", "ENODATA"];
 
 const NOT_FOUND = [404, 410];
 
+const REDIRECTS = [301, 302, 303, 307, 308];
+
 class ProbeUnanswered extends Schema.TaggedError<ProbeUnanswered>()(
   "ProbeUnanswered",
   { probe: Schema.String, code: Schema.String },
@@ -68,8 +70,6 @@ const visit = (url: string) =>
     fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) }),
   );
 
-const isRedirect = (status: number) => status >= 300 && status < 400;
-
 const association = (url: string) =>
   visit(url).pipe(
     Effect.map(({ status }): Finding => {
@@ -86,7 +86,7 @@ const service = (url: string, host: string) =>
       if (status >= 500) return "unclear";
 
       const leadsHome =
-        isRedirect(status) &&
+        REDIRECTS.includes(status) &&
         headers.get("location")?.startsWith(`https://${host}/`);
 
       return leadsHome ? "absent" : "found";

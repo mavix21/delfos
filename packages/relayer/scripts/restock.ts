@@ -11,7 +11,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 import { SetupFailed } from "./setup-failed.ts";
 import { horizon, loadAccount } from "./testnet-accounts.ts";
 
-const USDC = new Asset(
+export const USDC = new Asset(
   "USDC",
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
 );
