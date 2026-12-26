@@ -1,6 +1,6 @@
 import { ContractId } from "@delfos/account/release";
 import { RESOLVER } from "@delfos/account/round";
-import { TradeOrder } from "@delfos/account/trade";
+import { eventPlan, TradeOrder } from "@delfos/account/trade";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Predicate, Schema } from "effect";
 
@@ -24,25 +24,58 @@ const hash = Schema.Uint8Array.check(
   Schema.isMaxLength(32),
 );
 
+export const Fixture = Schema.Struct({
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  home: Schema.NonEmptyString,
+  away: Schema.NonEmptyString,
+  kickoff: amount,
+});
+
+export const Rules = Schema.Struct({
+  question: Schema.Literal("pl_home_win_v1"),
+  fixture: Fixture,
+  provider: Owner,
+  arbiter: Owner,
+  resolver: Schema.Literal(eventPlan.resolver),
+  fee_bps: Schema.Int,
+  bond: amount,
+  window: amount,
+  deadline: amount,
+});
+
 export const Listed = Schema.Struct({
   kind: Schema.Literal("listed"),
   market: ContractId,
   start: amount,
   data: Schema.Struct({
-    listing: Schema.Struct({
-      question: Schema.Literal("btc_higher_v1"),
-      resolver: Schema.Literal(RESOLVER),
-      provider: Owner,
-      start: amount,
-      cutoff: amount,
-      fee_bps: Schema.Int,
-      rules_hash: hash,
-      amount,
-    }),
+    listing: Schema.Union([
+      Schema.Struct({ rules: Rules, start: amount, rules_hash: hash, amount }),
+      Schema.Struct({
+        question: Schema.Literal("btc_higher_v1"),
+        resolver: Schema.Literal(RESOLVER),
+        provider: Owner,
+        start: amount,
+        cutoff: amount,
+        fee_bps: Schema.Int,
+        rules_hash: hash,
+        amount,
+      }),
+    ]),
   }),
 });
 
 export const Result = Schema.Literals(["Yes", "No", "Void"]);
+
+export const EventReason = Schema.Literals([
+  "Arbitrated",
+  "Unchallenged",
+  "Deadline",
+]);
+
+export const EventFinalized = Schema.Struct({
+  result: Schema.Tuple([Result]),
+  reason: Schema.Tuple([EventReason]),
+});
 
 export const Reason = Schema.Literals([
   "Higher",

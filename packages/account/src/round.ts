@@ -12,7 +12,7 @@ import {
   BTC_FACTORY,
   type TradeIntent,
   USDC_SAC,
-  verifyMarket,
+  verifyRound,
 } from "./trade.ts";
 
 const reader = {
@@ -91,7 +91,7 @@ export const currentRound = Effect.gen(function* () {
 
   if (market === null) return { end, market };
 
-  const cutoff = yield* verifyMarket(reader, market);
+  const cutoff = yield* verifyRound(reader, market);
   const { primary } = yield* read(RESOLVER, "fixing", [time], Opening);
 
   if (cutoff !== end || primary.timestamp !== start)
@@ -201,7 +201,7 @@ const tradedRound = Effect.fn("tradedRound")(function* (
   market: typeof ContractId.Type,
   account: typeof ContractId.Type,
 ) {
-  yield* verifyMarket(reader, market);
+  yield* verifyRound(reader, market);
 
   const owner = Address.fromString(account).toScVal();
   const position = yield* read(market, "position", [owner], Position);

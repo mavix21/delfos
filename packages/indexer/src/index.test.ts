@@ -1,11 +1,12 @@
 import { Ledger } from "@delfos/account/ledger";
+import { eventPlan } from "@delfos/account/trade";
 import { ContractId } from "@delfos/account/release";
 import {
   createDatabase,
   type TestDatabase,
 } from "@delfos/relayer/test/database";
 import { assert, it } from "@effect/vitest";
-import { Contract, xdr } from "@stellar/stellar-sdk";
+import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach } from "vitest";
@@ -13,7 +14,14 @@ import { beforeEach } from "vitest";
 import { indexResponse } from "./api.ts";
 import { Owner } from "./events.ts";
 import { record } from "./index.ts";
-import { chart, history, portfolio, positions, recent } from "./reads.ts";
+import {
+  chart,
+  football,
+  history,
+  portfolio,
+  positions,
+  recent,
+} from "./reads.ts";
 import captured from "./test/rounds.json";
 
 const provider = Owner.make(
@@ -152,4 +160,89 @@ it.effect(
         [6447940, 6447939],
       );
     }).pipe(Effect.provide(Layer.merge(database.connection(), Ledger.testnet))),
+);
+
+it.effect(
+  "simultaneous fixtures stay separate and only their event Resolver can finalize them",
+  () =>
+    Effect.gen(function* () {
+      const first = "CA5R5IFD2YHU6E2P6FQNIJVYGKC7SDIFOE7DOSEQJLFWRUHJVOJAN7UM";
+      const second = "CDMVQRZ5REU3LGEFINYN5HULAVUT3HSZFKDIUGXLTEHD2W3NXFZAWRDG";
+
+      const stamp = {
+        ledger: 42,
+        ledgerClosedAt: "2026-12-26T12:00:00Z",
+        txHash: "ab".repeat(32),
+      };
+
+      const start = 1798286400n;
+
+      const listing = (market: string, id: number) => ({
+        ...stamp,
+        id: "0000000000000000042-000000000" + id,
+        contractId: new Contract(eventPlan.factory),
+        topic: [
+          xdr.ScVal.scvSymbol("listed"),
+          Address.fromString(market).toScVal(),
+          nativeToScVal(start, { type: "u64" }),
+        ],
+        value: nativeToScVal({
+          listing: {
+            start,
+            amount: 2500000000n,
+            rules_hash: new Uint8Array(32),
+            rules: {
+              question: "pl_home_win_v1",
+              fixture: {
+                id: xdr.ScVal.scvU32(id),
+                home: "Home " + id,
+                away: "Away " + id,
+                kickoff: 1798297200n,
+              },
+              provider,
+              arbiter: eventPlan.deployer,
+              resolver: eventPlan.resolver,
+              fee_bps: xdr.ScVal.scvU32(100),
+              bond: 100000000n,
+              window: 3600n,
+              deadline: 1798383600n,
+            },
+          },
+        }),
+      });
+
+      const finalized = (resolver: string, market: string, id: number) => ({
+        ...stamp,
+        id: "0000000000000000042-000000000" + id,
+        contractId: new Contract(resolver),
+        topic: [
+          xdr.ScVal.scvSymbol("finalized"),
+          Address.fromString(market).toScVal(),
+        ],
+        value: nativeToScVal({ result: ["No"], reason: ["Arbitrated"] }),
+      });
+
+      yield* record(42, 42, [
+        listing(first, 1),
+        listing(second, 2),
+        finalized(eventPlan.resolver, first, 3),
+        finalized(
+          "CAEF7J4ZAOAU76R5BO2ABY73XPDUPWFMQ5ORO6C7RS3DEWZ4ZYBJDEW5",
+          second,
+          4,
+        ),
+      ]);
+      assert.deepStrictEqual((yield* recent).rounds, []);
+      assert.deepStrictEqual(
+        (yield* football).matches.map(({ fixture, final }) => [
+          fixture.id,
+          fixture.kickoff,
+          final?.result,
+        ]),
+        [
+          [2, 1798297200n, undefined],
+          [1, 1798297200n, "No"],
+        ],
+      );
+    }).pipe(Effect.provide(database.connection())),
 );

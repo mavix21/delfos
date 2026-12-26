@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { m } from "../paraglide/messages.js";
 import { transactionUrl } from "../trading/explorer";
 import { resultLabels } from "../trading/round-result";
+import { MatchHistory } from "./football";
 import { dollarPrice, moment } from "./format";
 import { indexes, useIndex } from "./indexed";
 import { Probability, useChart, type MarketId } from "./probability";
@@ -168,19 +169,29 @@ function Evidence({
 }
 
 export function RoundDetails({
+  football = false,
   market,
   now,
   trigger,
   transaction,
 }: {
+  football?: boolean;
   transaction?: string;
   market: MarketId;
   now: bigint;
   trigger: ReactElement;
 }) {
   return (
-    <Sheet trigger={trigger} title={m.round_details()} closeLabel={m.close()}>
-      <Evidence transaction={transaction} market={market} now={now} />
+    <Sheet
+      trigger={trigger}
+      title={football ? m.match_details() : m.round_details()}
+      closeLabel={m.close()}
+    >
+      {football ? (
+        <MatchHistory market={market} transaction={transaction} />
+      ) : (
+        <Evidence transaction={transaction} market={market} now={now} />
+      )}
     </Sheet>
   );
 }

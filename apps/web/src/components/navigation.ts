@@ -7,6 +7,10 @@ const tab = Schema.is(
   Schema.Literals(["live", "markets", "portfolio", "styles"]),
 );
 
+const contract = Schema.is(
+  Schema.String.check(Schema.isPattern(/^C[A-Z2-7]{55}$/)),
+);
+
 const result = Schema.is(Schema.Literals(["Yes", "No", "Void"]));
 const category = Schema.is(Schema.Literals(["prices", "football", "culture"]));
 
@@ -17,6 +21,7 @@ export function preferences<T>(search: Record<string, T>) {
     category: category(search["category"]) ? search["category"] : undefined,
     list: search["list"] === true || undefined,
     q: text(search["q"]) ? search["q"] : undefined,
+    match: contract(search["match"]) ? search["match"] : undefined,
     sell: search["sell"] === true || undefined,
   };
 }
@@ -46,6 +51,18 @@ export function useNavigation() {
 
   return {
     section: search.tab,
+    match: search.match,
+    browse: () => {
+      update({ tab: "markets", match: undefined, sell: undefined }, false);
+      window.scrollTo(0, 0);
+    },
+    openTrade: (match?: string, sell = false) => {
+      update(
+        { tab: match ? "markets" : "live", match, sell: sell || undefined },
+        false,
+      );
+      window.scrollTo(0, 0);
+    },
     show,
     sell: search.sell,
     setSell: (sell: boolean) => update({ sell: sell || undefined }),

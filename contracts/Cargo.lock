@@ -760,10 +760,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40404c3f5f511ec4da6fe866ddf6a717c309fdbb69fbbad7b0f3edab8f2e835f"
 
 [[package]]
+name = "event-factory"
+version = "0.0.0"
+dependencies = [
+ "event-terms",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "event-resolver"
+version = "0.0.0"
+dependencies = [
+ "event-terms",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "event-terms"
+version = "0.0.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "factory"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
+ "event-factory",
+ "event-resolver",
+ "event-terms",
  "market",
  "resolver",
  "serde",

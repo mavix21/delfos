@@ -1,6 +1,6 @@
 import { RPC_URL } from "@delfos/account/ledger";
 import { RESOLVER } from "@delfos/account/round";
-import { BTC_FACTORY } from "@delfos/account/trade";
+import { BTC_FACTORY, eventPlan } from "@delfos/account/trade";
 import { nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { Context, Effect, Layer, Schema } from "effect";
 
@@ -23,8 +23,12 @@ const accounts = (...names: string[]) =>
   names.map((name) => [topic(name), "*"]);
 
 const filters: rpc.Api.EventFilter[] = [
-  { type: "contract", contractIds: [BTC_FACTORY] },
-  { type: "contract", contractIds: [RESOLVER], topics: accounts("finalized") },
+  { type: "contract", contractIds: [BTC_FACTORY, eventPlan.factory] },
+  {
+    type: "contract",
+    contractIds: [RESOLVER, eventPlan.resolver],
+    topics: accounts("finalized"),
+  },
   {
     type: "contract",
     topics: accounts("seeded", "bought", "sold", "split", "merge"),

@@ -1,0 +1,14 @@
+[package]
+name = "event-factory"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+event-terms = { path = "../event-terms" }
+soroban-sdk = { workspace = true }

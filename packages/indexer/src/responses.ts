@@ -1,6 +1,14 @@
 import { ContractId } from "@delfos/account/release";
 import { Schema } from "effect";
-import { EventId, Reason, Result } from "./events.ts";
+import {
+  EventId,
+  EventReason,
+  Fixture,
+  Owner,
+  Rules,
+  Reason,
+  Result,
+} from "./events.ts";
 
 export const Coverage = Schema.Struct({
   firstLedger: Schema.Int,
@@ -9,13 +17,14 @@ export const Coverage = Schema.Struct({
 
 const Finalization = Schema.Struct({
   result: Result,
-  reason: Reason,
+  reason: Schema.Union([Reason, EventReason]),
   transaction: Schema.String,
   ledger: Schema.Int,
 });
 
 export const roundFields = {
   market: ContractId,
+  fixture: Schema.optionalKey(Schema.NullOr(Fixture)),
   start: Schema.BigInt,
   cutoff: Schema.BigInt,
   final: Schema.NullOr(Finalization),
@@ -148,4 +157,37 @@ export const History = Schema.Struct({
     ]),
   ),
   before: Schema.NullOr(EventId),
+});
+
+export const Football = Schema.Struct({
+  ...covered,
+  matches: Schema.Array(Schema.Struct({ ...roundFields, fixture: Fixture })),
+});
+
+const proposal = Schema.Struct({
+  proposer: Owner,
+  at: Schema.BigInt,
+  until: Schema.BigInt,
+  result: Schema.Tuple([Result]),
+});
+
+export const Evidence = Schema.Struct({
+  rules: Rules,
+  finished: Schema.NullOr(Schema.BigInt),
+  claim: Schema.Union([
+    Schema.Tuple([Schema.Literal("Awaiting")]),
+    Schema.Tuple([Schema.Literal("Proposed"), proposal]),
+    Schema.Tuple([
+      Schema.Literal("Disputed"),
+      proposal,
+      Schema.Struct({ challenger: Owner, at: Schema.BigInt }),
+    ]),
+  ]),
+});
+
+export const MatchReceipt = Schema.Struct({
+  ...covered,
+  ...roundFields,
+  listedBy: Schema.String,
+  ...Evidence.fields,
 });

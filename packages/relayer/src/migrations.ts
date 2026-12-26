@@ -183,10 +183,19 @@ const signIn = Effect.gen(function* () {
   yield* sql`create index sign_in_expiry on sign_in_challenge (expires_at)`;
 });
 
+const eventMarkets = Effect.gen(function* () {
+  const sql = yield* SqlClient;
+  yield* sql`alter table btc_round rename to listed_market`;
+  yield* sql`alter table listed_market drop constraint btc_round_factory_start_key`;
+  yield* sql`create unique index btc_start on listed_market (factory,start) where listing->>'question' = 'btc_higher_v1'`;
+  yield* sql`create unique index fixture_id on listed_market (factory, (listing->'rules'->'fixture'->>'id')) where listing ? 'rules'`;
+});
+
 export const migrations = {
   "0001_submission_journal": submissionJournal,
   "0002_shared_capacity": sharedCapacity,
   "0003_onboarding": onboarding,
   "0004_sign_in": signIn,
   "0005_market_index": marketIndex,
+  "0006_event_markets": eventMarkets,
 };

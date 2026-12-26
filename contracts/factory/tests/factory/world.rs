@@ -393,3 +393,48 @@ fn trustline_entry(holder: &Address) -> LedgerEntry {
 
     (key.into(), (entry.into(), None))
 }
+
+impl World {
+    pub fn football() -> (Self, Signer) {
+        let setup = Setup::running(Code::Compiled);
+        let env = &setup.env;
+        let arbiter = Signer::classic(env, 99);
+        add_entry(env, arbiter.account_entry());
+        let resolver_hash = upload_release(env, "event_resolver");
+        let factory_hash = upload_release(env, "event_factory");
+        let deploy = DeployerClient::new(env, &setup.deployer);
+        let factory = deploy.deploy(
+            &factory_hash,
+            &BytesN::from_array(env, &FACTORY_SALT),
+            &(
+                setup.provider.address.clone(),
+                setup.resolver.clone(),
+                resolver_hash.clone(),
+                setup.market_hash.clone(),
+                FEE_BPS,
+                arbiter.address.clone(),
+            )
+                .into_val(env),
+        );
+        deploy.deploy(
+            &resolver_hash,
+            &BytesN::from_array(env, &RESOLVER_SALT),
+            &(factory.clone(),).into_val(env),
+        );
+        (
+            Self {
+                env: setup.env,
+                feeds: setup.feeds,
+                usdc: setup.usdc,
+                provider: setup.provider,
+                market_hash: setup.market_hash,
+                resolver_hash,
+                resolver: setup.resolver,
+                factory,
+                issuer: setup.issuer,
+                nonce: Cell::new(0),
+            },
+            arbiter,
+        )
+    }
+}

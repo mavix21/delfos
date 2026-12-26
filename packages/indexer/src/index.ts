@@ -1,11 +1,12 @@
 import { ContractId } from "@delfos/account/release";
 import { RESOLVER } from "@delfos/account/round";
-import { BTC_FACTORY } from "@delfos/account/trade";
+import { BTC_FACTORY, eventPlan } from "@delfos/account/trade";
 import { type rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import {
   EventId,
+  EventFinalized,
   Finalized,
   Listed,
   MarketEvent,
@@ -27,7 +28,7 @@ type ContractEvent = Pick<
 >;
 
 const windowSize = 1500;
-const Market = Schema.Struct({ market: ContractId });
+const Market = Schema.Struct({ market: ContractId, factory: ContractId });
 const Checkpoint = Schema.Struct({ through: Schema.Int });
 
 const Stamp = Schema.Struct({
@@ -46,7 +47,9 @@ const listingsIn = Effect.fn("listingsIn")(function* (
   const listings = [];
 
   for (const event of events) {
-    if (event.contractId?.contractId() !== BTC_FACTORY) continue;
+    const factory = event.contractId?.contractId();
+
+    if (factory !== BTC_FACTORY && factory !== eventPlan.factory) continue;
 
     const [kind, market, start] = native(event);
 
@@ -63,14 +66,18 @@ const listingsIn = Effect.fn("listingsIn")(function* (
 
     const { txHash } = yield* Schema.decodeEffect(Stamp)(event);
 
-    if (gridTime !== listing.start)
+    if (
+      gridTime !== listing.start ||
+      "rules" in listing !== (factory === eventPlan.factory)
+    )
       return yield* new ScanFailed({ start: event.ledger });
 
     listings.push({
       market: address,
-      factory: BTC_FACTORY,
+      factory,
       start: gridTime,
-      cutoff: listing.cutoff,
+      cutoff:
+        "rules" in listing ? listing.rules.fixture.kickoff : listing.cutoff,
       transaction_hash: txHash,
       listing: json({
         ...listing,
@@ -84,16 +91,17 @@ const listingsIn = Effect.fn("listingsIn")(function* (
 
 const decodeEvent = Effect.fn("decodeEvent")(function* (
   event: ContractEvent,
-  markets: ReadonlySet<string>,
+  markets: ReadonlyMap<string, string>,
 ) {
   const contract = event.contractId?.contractId();
 
-  if (!contract || (contract !== RESOLVER && !markets.has(contract)))
-    return null;
+  const resolver = contract === RESOLVER || contract === eventPlan.resolver;
+
+  if (!contract || (!resolver && !markets.has(contract))) return null;
 
   const [kind, account] = native(event);
 
-  if (contract === RESOLVER && kind !== "finalized") return null;
+  if (resolver && kind !== "finalized") return null;
 
   const { id, ledger, ledgerClosedAt, txHash } =
     yield* Schema.decodeEffect(Stamp)(event);
@@ -107,13 +115,19 @@ const decodeEvent = Effect.fn("decodeEvent")(function* (
 
   const data = scValToNative(event.value);
 
-  if (contract === RESOLVER) {
+  if (resolver) {
     const market = yield* Schema.decodeUnknownEffect(ContractId)(account);
 
-    if (!markets.has(market)) return null;
+    if (
+      markets.get(market) !==
+      (contract === RESOLVER ? BTC_FACTORY : eventPlan.factory)
+    )
+      return null;
 
     const { result, reason } =
-      yield* Schema.decodeUnknownEffect(Finalized)(data);
+      contract === RESOLVER
+        ? yield* Schema.decodeUnknownEffect(Finalized)(data)
+        : yield* Schema.decodeUnknownEffect(EventFinalized)(data);
 
     return {
       ...stamp,
@@ -152,11 +166,11 @@ export const record = Effect.fn("record")(
 
     yield* sql`
       insert into btc_index (factory, first_ledger, through_ledger)
-      values (${BTC_FACTORY}, ${start}, ${through}) on conflict do nothing
+      values (${BTC_FACTORY}, ${start}, ${through}), (${eventPlan.factory}, ${start}, ${through}) on conflict do nothing
     `;
 
     if (Array.isArrayNonEmpty(listings))
-      yield* sql`insert into btc_round ${sql.insert(listings)} on conflict (market) do nothing`;
+      yield* sql`insert into listed_market ${sql.insert(listings)} on conflict (market) do nothing`;
 
     let count = 0;
 
@@ -164,17 +178,21 @@ export const record = Effect.fn("record")(
       const candidates = batch.flatMap((event) => {
         const contract = event.contractId?.contractId();
 
-        if (contract === RESOLVER) return [String(native(event)[1])];
+        if (contract === RESOLVER || contract === eventPlan.resolver)
+          return [String(native(event)[1])];
 
         return contract ? [contract] : [];
       });
 
       const registered = yield* sql`
-        select market from btc_round
-        where factory = ${BTC_FACTORY} and ${sql.in("market", [...new Set(candidates)])}
+        select market,factory from listed_market
+        where factory in (${BTC_FACTORY},${eventPlan.factory}) and ${sql.in("market", [...new Set(candidates)])}
       `.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Market))));
 
-      const markets = new Set(registered.map((row) => row.market));
+      const markets = new Map<string, string>(
+        registered.map((row) => [row.market, row.factory]),
+      );
+
       const changes = [];
 
       for (const event of batch) {
@@ -191,7 +209,7 @@ export const record = Effect.fn("record")(
 
     yield* sql`
       update btc_index set through_ledger = greatest(through_ledger, ${through})
-      where factory = ${BTC_FACTORY}
+      where factory in (${BTC_FACTORY},${eventPlan.factory})
     `;
 
     return {

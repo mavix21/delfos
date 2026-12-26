@@ -9,9 +9,12 @@ import {
 } from "@stellar/stellar-sdk";
 import { Effect, Fiber, Option, Schema } from "effect";
 
+import eventPlan from "../../../contracts/event-plan.json" with { type: "json" };
 import { TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
 import { type AccountRelease, ContractId } from "./release.ts";
+
+export { eventPlan };
 
 export const BTC_FACTORY =
   "CB2RVHXSWI6OTAD3KJGCUHPLHNR2GIK5U26LNV6AX4FVHZERB4XV2FXW";
@@ -74,18 +77,19 @@ const QUOTES = {
   },
 };
 
-export const verifyMarket = Effect.fn("verifyMarket")(function* (
+const listedMarket = Effect.fn("listedMarket")(function* (
   release: Pick<AccountRelease, "sponsor">,
   market: TradeOrder["market"],
+  factory: string,
 ) {
   const ledger = yield* Ledger;
 
   const { listed, running, config } = yield* Effect.all(
     {
-      listed: ledger.read(release.sponsor, BTC_FACTORY, "is_market", [
+      listed: ledger.read(release.sponsor, factory, "is_market", [
         Address.fromString(market).toScVal(),
       ]),
-      running: ledger.sharedCodeHash(market, BTC_FACTORY),
+      running: ledger.sharedCodeHash(market, factory),
       config: ledger.read(release.sponsor, market, "config", []),
     },
     { concurrency: "unbounded" },
@@ -99,12 +103,62 @@ export const verifyMarket = Effect.fn("verifyMarket")(function* (
     return yield* new TradeRejected({ reason: "market" });
   }
 
+  return config.value;
+});
+
+export const verifyRound = Effect.fn("verifyRound")(function* (
+  release: Pick<AccountRelease, "sponsor">,
+  market: TradeOrder["market"],
+) {
+  const config = yield* listedMarket(release, market, BTC_FACTORY);
+
   const { cutoff } = yield* Schema.decodeUnknownEffect(MarketConfig)(
-    scValToNative(config.value),
+    scValToNative(config),
   ).pipe(Effect.mapError(() => new TradeRejected({ reason: "market" })));
 
   return cutoff;
 });
+
+const EventConfig = Schema.Struct({
+  ...MarketConfig.fields,
+  resolver: Schema.Literal(eventPlan.resolver),
+});
+
+export const verifyFootball = Effect.fn("verifyFootball")(function* (
+  release: Pick<AccountRelease, "sponsor">,
+  market: TradeOrder["market"],
+) {
+  const ledger = yield* Ledger;
+
+  const { factory, resolver } = yield* Effect.all(
+    {
+      factory: ledger.executableHash(eventPlan.factory),
+      resolver: ledger.executableHash(eventPlan.resolver),
+    },
+    { concurrency: 2 },
+  );
+
+  if (
+    !Option.contains(factory, eventPlan.factoryHash) ||
+    !Option.contains(resolver, eventPlan.resolverHash)
+  )
+    return yield* new TradeRejected({ reason: "market" });
+  const config = yield* listedMarket(release, market, eventPlan.factory);
+
+  const { cutoff } = yield* Schema.decodeUnknownEffect(EventConfig)(
+    scValToNative(config),
+  ).pipe(Effect.mapError(() => new TradeRejected({ reason: "market" })));
+
+  return cutoff;
+});
+
+export const verifyMarket = (
+  release: Pick<AccountRelease, "sponsor">,
+  market: TradeOrder["market"],
+) =>
+  verifyRound(release, market).pipe(
+    Effect.catchTag("TradeRejected", () => verifyFootball(release, market)),
+  );
 
 export const quoteTrade = Effect.fn("quoteTrade")(function* (
   release: Pick<AccountRelease, "sponsor">,
