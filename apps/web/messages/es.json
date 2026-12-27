@@ -238,7 +238,7 @@
   "step_reported": "Se informó {outcome} con un depósito de {bond}.",
   "step_challenge": "Tiempo para objetar",
   "step_challenge_text": "Quien no esté de acuerdo tiene {minutes} minutos para decirlo, también con un depósito de {bond}.",
-  "step_challenged": "Alguien no estuvo de acuerdo. Marcelo decide quién tiene razón.",
+  "step_challenged": "Alguien no estuvo de acuerdo, así que pasó a manos de Marcelo.",
   "step_final": "Resultado final",
   "step_final_text": "Si nadie objeta, vale lo informado. Si alguien objeta, decide Marcelo. Sin decisión para entonces, el mercado se anula y cada $1 de pago posible paga $0.50.",
   "step_unchallenged": "{outcome}. Nadie objetó.",

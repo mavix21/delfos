@@ -58,7 +58,7 @@ export function useTrading(
   live: ReturnType<typeof useRound>,
   receipt?: typeof MatchReceipt.Type,
 ) {
-  const { match, action: opened, remember, open } = useTradePlace();
+  const { match, action: opened, isOpen, remember, open } = useTradePlace();
   const [busyMatch, setBusyMatch] = useState<Match>();
   const [closedMatch, setClosedMatch] = useState<string>();
   const { now, leave: onLeave } = live;
@@ -73,7 +73,11 @@ export function useTrading(
   const onClosed = match ? () => setClosedMatch(match) : live.close;
   const next = match ? undefined : live.next;
   const hasLeft = live.hasLeft;
-  const lastOpened = useRef<Pick["action"]>(undefined);
+
+  const visited = useRef<{
+    match: Match | undefined;
+    opened: Pick["action"] | undefined;
+  }>(undefined);
 
   const [pick, setPick] = useState<Pick>({
     market: null,
@@ -83,12 +87,14 @@ export function useTrading(
   });
 
   const [priced, setPriced] = useState<Priced>();
-  const [problem, setProblem] = useState<Failure>();
+  const [failed, setFailed] = useState<{ market: Match; failure: Failure }>();
   const [work, setWork] = useState<"pricing" | "signing">();
   const [trade, setTrade] = useState<ReceiptTrade>();
   const [settled, setSettled] = useState<Settled>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const { account, view, unread, refresh } = useAccount(market, settled);
+  const problem = failed?.market === market ? failed?.failure : undefined;
+  const isPending = Boolean(trade && !trade.settled);
 
   const [setup, setSetup] = useSetup(refresh);
   const summary = useRef<HTMLDivElement>(null);
@@ -181,7 +187,7 @@ export function useTrading(
     if (returning) {
       setPick(returning);
 
-      if (returning.match) void open(returning.match, returning.action);
+      if (returning.match) void open(returning.match, returning.action, true);
     }
   }, []);
 
@@ -216,40 +222,48 @@ export function useTrading(
       left.action === "buy" ? left : { ...left, action: "buy", input: "2" },
     );
     setPriced(undefined);
-    setProblem(undefined);
-    setReceiptOpen(false);
+    setFailed(undefined);
+
+    if (!isPending) setReceiptOpen(false);
 
     if (opened === "sell") remember("buy");
     onLeave();
-  }, [onLeave, opened, remember]);
+  }, [isPending, onLeave, opened, remember]);
 
   useEffect(() => {
     if (isDone) leave();
   }, [isDone, leave]);
 
   useEffect(() => {
-    if (work || lastOpened.current === opened) return;
-    lastOpened.current = opened;
+    if (work || !isOpen) return;
+    const last = visited.current;
+    const isSameMarket = !last || last.match === match;
 
-    if (!opened || opened === pick.action) return;
+    if (last && isSameMarket && last.opened === opened) return;
+    visited.current = { match, opened };
+    const action = opened ?? (isSameMarket ? pick.action : "buy");
+
+    if (!opened && action === "sell") remember(action);
+
+    if (action === pick.action) return;
 
     setPick((current) => ({
       ...current,
-      action: opened,
-      input: opened === "sell" ? null : "2",
+      action,
+      input: action === "sell" ? null : "2",
     }));
     setPriced(undefined);
-    setProblem(undefined);
-  }, [opened, work, pick.action]);
+    setFailed(undefined);
+  }, [isOpen, match, opened, pick.action, remember, work]);
 
   function change(chosen: Pick) {
     setPick({ ...chosen, market: null });
     setPriced(undefined);
-    setProblem(undefined);
+    setFailed(undefined);
   }
 
   function choose(action: Pick["action"], outcome: Pick["outcome"]) {
-    if (work || (isReceiptOpen && !trade?.settled)) return false;
+    if (work || isPending) return false;
     setReceiptOpen(false);
     change({ action, outcome, market, input: action === "buy" ? "2" : null });
 
@@ -259,7 +273,7 @@ export function useTrading(
   async function price(order: TradeOrder, note?: Failure) {
     if (account === undefined) return;
     setPriced(undefined);
-    setProblem(undefined);
+    setFailed(undefined);
 
     if (seconds() >= end) return onClosed();
     setWork("pricing");
@@ -275,11 +289,11 @@ export function useTrading(
 
       if (!("error" in result)) {
         setPriced({ account, offer: result });
-        setProblem(note);
+        setFailed(note && { market: order.market, failure: note });
       } else if (result.error === "closed") onClosed();
-      else setProblem(result.error);
+      else setFailed({ market: order.market, failure: result.error });
     } catch {
-      setProblem("LedgerUnavailable");
+      setFailed({ market: order.market, failure: "LedgerUnavailable" });
     } finally {
       setWork(undefined);
     }
@@ -290,7 +304,7 @@ export function useTrading(
 
     if (balances && amount > (buy ? balances.cash : held)) {
       setPriced(undefined);
-      setProblem(buy ? "cash" : "holding");
+      setFailed({ market, failure: buy ? "cash" : "holding" });
 
       return;
     }
@@ -307,7 +321,7 @@ export function useTrading(
     const note = requoted.get(failure);
 
     if (!note) {
-      setProblem(failure);
+      setFailed({ market: intent.market, failure });
 
       return;
     }
@@ -322,7 +336,7 @@ export function useTrading(
   async function confirm(confirmed: Offer) {
     if (!confirmed.confirm || !account) return;
     const { intent } = confirmed;
-    setProblem(undefined);
+    setFailed(undefined);
     setWork("signing");
     setBusyMatch(match);
 
@@ -527,12 +541,12 @@ export function useTrading(
     choose,
     trade: (action: Pick["action"], outcome: Pick["outcome"], match?: Match) =>
       choose(action, outcome) ? open(match, action) : open(busyMatch),
-    openPending: () => open(trade && !trade.settled ? busyMatch : undefined),
+    openPending: () => open(isPending ? busyMatch : undefined),
     account,
     view,
     unread,
     outcome: ended?.result,
     through: settled?.ledger ?? 0,
-    isPending: Boolean(trade && !trade.settled),
+    isPending,
   };
 }

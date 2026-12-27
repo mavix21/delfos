@@ -63,8 +63,8 @@ function check(fixing: Prices, source: "redstone" | "chainlink") {
   };
 }
 
-function direction({ opening, closing }: Round): Direction | null {
-  if (!closing) return null;
+function direction({ opening, closing, final }: Round): Direction | null {
+  if (!closing || final?.result === "Void") return null;
 
   if (closing.primary.price === opening.primary.price) return "flat";
 

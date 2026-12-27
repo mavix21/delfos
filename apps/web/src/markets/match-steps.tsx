@@ -34,9 +34,12 @@ function finalText({ final }: Receipt) {
   if (final.reason === "Deadline") return m.step_timeout();
   const outcome = resultLabels[final.result]();
 
-  return final.reason === "Arbitrated"
-    ? m.step_arbitrated({ outcome })
-    : m.step_unchallenged({ outcome });
+  const decision =
+    final.reason === "Arbitrated"
+      ? m.step_arbitrated({ outcome })
+      : m.step_unchallenged({ outcome });
+
+  return final.result === "Void" ? `${decision} ${m.void_payout()}` : decision;
 }
 
 function Moments({ receipt, now }: { receipt: Receipt; now: bigint }) {
@@ -73,39 +76,43 @@ function Moments({ receipt, now }: { receipt: Receipt; now: bigint }) {
       >
         {m.step_kickoff_text()}
       </Step>
-      <Step
-        icon={<Flag size={20} />}
-        title={m.step_report()}
-        time={proposal && moment(proposal.at)}
-        moment={proposal && iso(proposal.at)}
-        status={status(1)}
-      >
-        {proposal
-          ? m.step_reported({
-              outcome: resultLabels[proposal.result[0]](),
-              bond,
-            })
-          : m.step_report_text({ bond })}
-      </Step>
-      <Step
-        icon={<Scale size={20} />}
-        title={m.step_challenge()}
-        time={
-          proposal &&
-          (dispute
-            ? moment(dispute.at)
-            : m.until({ time: moment(proposal.until) }))
-        }
-        moment={proposal && iso(dispute ? dispute.at : proposal.until)}
-        status={status(2)}
-      >
-        {dispute
-          ? m.step_challenged()
-          : m.step_challenge_text({
-              minutes: String(rules.window / 60n),
-              bond,
-            })}
-      </Step>
+      {(proposal || !final) && (
+        <>
+          <Step
+            icon={<Flag size={20} />}
+            title={m.step_report()}
+            time={proposal && moment(proposal.at)}
+            moment={proposal && iso(proposal.at)}
+            status={status(1)}
+          >
+            {proposal
+              ? m.step_reported({
+                  outcome: resultLabels[proposal.result[0]](),
+                  bond,
+                })
+              : m.step_report_text({ bond })}
+          </Step>
+          <Step
+            icon={<Scale size={20} />}
+            title={m.step_challenge()}
+            time={
+              proposal &&
+              (dispute
+                ? moment(dispute.at)
+                : m.until({ time: moment(proposal.until) }))
+            }
+            moment={proposal && iso(dispute ? dispute.at : proposal.until)}
+            status={status(2)}
+          >
+            {dispute
+              ? m.step_challenged()
+              : m.step_challenge_text({
+                  minutes: String(rules.window / 60n),
+                  bond,
+                })}
+          </Step>
+        </>
+      )}
       <Step
         icon={<Trophy size={20} />}
         title={m.step_final()}

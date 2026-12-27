@@ -20,6 +20,10 @@ export function useTradePlace() {
   const match = useOpenMatch();
   const action = useLocation({ select: ({ state }) => state.action });
 
+  const isOpen = useLocation({
+    select: ({ pathname }) => Boolean(match) || pathname === "/",
+  });
+
   const remember = useCallback(
     (action: Pick["action"]) =>
       void navigate({
@@ -32,21 +36,15 @@ export function useTradePlace() {
     [navigate],
   );
 
-  function open(match?: Match, action?: Pick["action"]) {
-    const hash = location.hash.slice(1);
-
-    const arrival = {
-      hash,
-      replace: hash !== "",
-      state: action ? { action } : {},
-    };
+  function open(match?: Match, action?: Pick["action"], replace = false) {
+    const arrival = { replace, state: action ? { action } : {} };
 
     return match
       ? navigate({ to: "/markets/$match", params: { match }, ...arrival })
       : navigate({ to: "/", ...arrival });
   }
 
-  return { match, action, remember, open };
+  return { match, action, isOpen, remember, open };
 }
 
 declare module "@tanstack/react-router" {

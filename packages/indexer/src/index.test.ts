@@ -223,7 +223,7 @@ it.effect(
       });
 
       const pooled = (
-        kind: "seeded" | "bought",
+        kind: "seeded" | "bought" | "split",
         id: number,
         value: xdr.ScVal,
       ) => ({
@@ -254,6 +254,7 @@ it.effect(
             shares_out: 2000000000n,
           }),
         ),
+        pooled("split", 7, nativeToScVal({ amount: 100000000n })),
         finalized(eventPlan.resolver, first, 3),
         finalized(
           "CAEF7J4ZAOAU76R5BO2ABY73XPDUPWFMQ5ORO6C7RS3DEWZ4ZYBJDEW5",

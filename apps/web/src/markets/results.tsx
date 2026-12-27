@@ -91,6 +91,8 @@ export function Results({
   const rounds = useIndex(indexes.rounds, "rounds");
   const football = useIndex(indexes.football, "football");
 
+  const hasFailed = Boolean(rounds.error || football.error);
+
   const isLoading = [rounds, football].some(
     ({ data, error }) => !data && !error,
   );
@@ -100,11 +102,12 @@ export function Results({
     ...(football.data?.matches ?? []),
   ].filter(({ final, cutoff }) => final || cutoff <= live.now);
 
-  const shown = ended
-    .filter(
-      ({ final, cutoff }) =>
-        cutoff <= openedAt && (filter === "all" || final?.result === filter),
-    )
+  const matching = ended.filter(
+    ({ final }) => filter === "all" || final?.result === filter,
+  );
+
+  const shown = matching
+    .filter(({ cutoff }) => cutoff <= openedAt)
     .sort((one, other) => Number(other.cutoff - one.cutoff));
 
   return (
@@ -125,9 +128,7 @@ export function Results({
         />
       }
     >
-      {(rounds.error || football.error) && (
-        <p role="status">{m.index_error()}</p>
-      )}
+      {hasFailed && <p role="status">{m.index_error()}</p>}
       <MarketGrid list={false}>
         {isLoading
           ? ["a", "b", "c", "d", "e", "f"].map((key) => (
@@ -137,7 +138,7 @@ export function Results({
               .slice(0, limit)
               .map((entry) => <Result key={entry.market} ended={entry} />)}
       </MarketGrid>
-      {ended.some(({ cutoff }) => cutoff > openedAt) && (
+      {matching.length > shown.length && (
         <Button
           tone="outline"
           className="justify-self-center"
@@ -156,9 +157,10 @@ export function Results({
         </Button>
       )}
       {!isLoading &&
+        !hasFailed &&
         shown.length === 0 &&
         (filter === "all" ? (
-          !rounds.error && <p>{m.no_results()}</p>
+          <p>{m.no_results()}</p>
         ) : (
           <EmptyState message={m.empty()}>
             <Button tone="outline" onClick={() => setFilter("all")}>

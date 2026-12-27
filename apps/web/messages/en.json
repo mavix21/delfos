@@ -238,7 +238,7 @@
   "step_reported": "{outcome} was reported with a {bond} deposit.",
   "step_challenge": "Time to challenge",
   "step_challenge_text": "Anyone who disagrees has {minutes} minutes to say so, also with a {bond} deposit.",
-  "step_challenged": "Someone disagreed. Marcelo decides who is right.",
+  "step_challenged": "Someone disagreed, so it went to Marcelo.",
   "step_final": "Final result",
   "step_final_text": "If nobody disagrees, the report stands. If someone does, Marcelo decides. With no decision by then, the market is canceled and each $1 of possible payout pays $0.50.",
   "step_unchallenged": "{outcome}. Nobody disagreed.",

@@ -34,9 +34,12 @@ function RoundCard({ list }: { list: boolean }) {
   const latest = open && chart.chart?.points.at(-1);
 
   const opening =
-    next && ("error" in next || next.isOpening)
-      ? m.round_opening()
-      : next && m.opens_in({ time: countdown(next.start - now) });
+    next &&
+    ("error" in next
+      ? m.index_error()
+      : next.isOpening
+        ? m.round_opening()
+        : m.opens_in({ time: countdown(next.start - now) }));
 
   return (
     <MarketCard
@@ -108,7 +111,6 @@ function OpenMarkets() {
   return (
     <PageSection
       title={m.markets()}
-      heading="h2"
       toolbar={
         <MarketToolbar
           search={isSearching}

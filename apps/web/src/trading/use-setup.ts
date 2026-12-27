@@ -12,9 +12,9 @@ const crediting = new Set<Setup>(["funding", "funded", "unfunded"]);
 
 export const isCredit = (setup: Setup) => crediting.has(setup);
 
-const readSetup = () =>
+const readSetup = (arrival?: string) =>
   import("./passkey").then(({ openSetup, setupFailure }) =>
-    openSetup().catch(setupFailure),
+    openSetup(arrival).catch(setupFailure),
   );
 
 export function useSetup(onChange: () => void) {
@@ -23,7 +23,7 @@ export function useSetup(onChange: () => void) {
   useEffect(() => {
     let current = true;
 
-    void readSetup().then((result) => {
+    void readSetup(location.hash).then((result) => {
       if (!current) return;
       setSetup((chosen) => chosen ?? result);
 

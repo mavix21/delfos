@@ -112,6 +112,8 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
 
   await page.getByRole("tab", { name: "Cash out" }).click();
   await expect(amount).toHaveValue("6.94");
+  await page.getByRole("link", { name: "Portfolio" }).click();
+  await page.getByRole("link", { name: "Live 5m" }).click();
   await page.reload();
   await expect(page.getByRole("tab", { name: "Cash out" })).toHaveAttribute(
     "aria-selected",
@@ -296,9 +298,14 @@ test("switching from BTC hides the old position and Portfolio can reopen live", 
   );
   await openMatch(page);
   await expect(position).toBeHidden();
+  await page.getByRole("tab", { name: "Cash out" }).click();
   await page.getByRole("link", { name: "Portfolio" }).click();
   await page.getByRole("button", { name: "Go to live round" }).click();
   await expect(page).toHaveURL(origin + "/");
+  await expect(page.getByRole("tab", { name: "Buy" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 test("a guest sees a price and keeps the pick through account creation", async ({

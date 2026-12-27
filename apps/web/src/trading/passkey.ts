@@ -116,8 +116,8 @@ async function resume(request: typeof Resume.Type): Promise<Setup> {
   return setup === "provider" ? "saved" : "funding";
 }
 
-export async function openSetup(): Promise<Setup> {
-  const params = new URLSearchParams(location.hash.slice(1));
+export async function openSetup(arrival = ""): Promise<Setup> {
+  const params = new URLSearchParams(arrival.slice(1));
   const registrationId = params.get("registrationId");
   const token = params.get("token");
 
