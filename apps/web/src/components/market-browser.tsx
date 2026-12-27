@@ -4,6 +4,7 @@ import { Segments } from "@delfos/ui/components/segments";
 import { LayoutGrid, List, Search, X } from "lucide-react";
 import { m } from "../paraglide/messages.js";
 import type { ReactNode } from "react";
+import type { Layout } from "../preferences";
 
 export function MarketGrid({
   list,
@@ -31,16 +32,19 @@ export function MarketToolbar({
   toggleSearch,
   layout,
   setLayout,
+  children,
 }: {
   filters: ReactNode;
   search: boolean;
   toggleSearch: () => void;
-  layout: string;
-  setLayout: (value: string) => void;
+  layout: Layout;
+  setLayout: (value: Layout) => void;
+  children?: ReactNode;
 }) {
   return (
     <>
       <div className="max-nav:order-last max-nav:w-full">{filters}</div>
+      {children}
       <Button
         size="icon"
         tone="ghost"

@@ -1,106 +1,83 @@
-import { VisuallyHidden } from "@delfos/ui/components/layout";
-
 import { Button } from "@delfos/ui/components/button";
+import { VisuallyHidden } from "@delfos/ui/components/layout";
+import type { ReactElement, ReactNode } from "react";
 
 import bitcoin from "../assets/bitcoin.svg";
-import football from "../assets/football.svg";
 import ethereum from "../assets/ethereum.svg";
+import football from "../assets/football.svg";
 import music from "../assets/music.svg";
-import type { ReactNode } from "react";
-
 import panorama from "../assets/panorama.png";
 import sunrise from "../assets/sunrise.png";
 
 export const symbols = { bitcoin, football, ethereum, music };
 
-export type Market = {
-  symbol: "football" | "bitcoin" | "ethereum" | "music";
-  question: string;
-  yes: number;
-  end: string;
-  volume: string;
-};
-
 export type Outcome = "yes" | "no";
 
 export function MarketCard({
-  market,
-  yesLabel,
-  noLabel,
+  symbol,
+  question,
+  title,
+  chance,
+  ends,
+  aside,
   list = false,
-  onChoose,
+  children,
 }: {
-  market: Market;
-  yesLabel: string;
-  noLabel: string;
+  symbol: keyof typeof symbols;
+  question: string;
+  title: ReactElement;
+  chance: ReactNode;
+  ends: ReactNode;
+  aside?: ReactNode;
   list?: boolean;
-  onChoose: (outcome: Outcome) => void;
+  children: ReactNode;
 }) {
   return (
     <article
       className={
         list
-          ? "flex items-center gap-3 border-b border-hairline py-3"
+          ? "flex min-h-24 items-center gap-3 py-3"
           : "flex min-h-44 flex-col justify-between gap-3 rounded-lg bg-surface p-4 mobile:min-h-52"
       }
     >
       <div className="flex w-full min-w-0 items-center gap-3">
         <img
           className="size-11 shrink-0"
-          src={symbols[market.symbol]}
+          src={symbols[symbol]}
           width="44"
           height="44"
           alt=""
         />
         <div className="min-w-0 flex-1">
-          <h2 className="flex">
+          <h3 className="flex">
             <Button
               tone="plain"
               size="text"
-              className="max-w-48 text-balance text-button"
-              onClick={() => onChoose("yes")}
+              className="max-w-60 text-balance text-button wrap-anywhere"
+              render={title}
             >
-              {market.question}
+              {question}
             </Button>
-          </h2>
+          </h3>
           {list && (
-            <span className="text-caption text-secondary mobile:hidden">
-              {market.end}
+            <span className="text-caption text-secondary tabular-nums mobile:hidden">
+              {ends}
             </span>
           )}
         </div>
-        <div className="grid justify-items-end gap-1 text-subtitle tabular-nums">
-          {market.yes}%
-          <svg
-            aria-hidden="true"
-            width="48"
-            height="4"
-            viewBox="0 0 50 5"
-            preserveAspectRatio="none"
-            className="rounded-full bg-hairline"
-          >
-            <rect
-              width={market.yes / 2}
-              height="5"
-              rx="2.5"
-              fill="currentColor"
-            />
-          </svg>
-        </div>
+        {chance}
       </div>
       <div
         className={
           list
-            ? "hidden w-48 shrink-0 justify-between mobile:flex"
+            ? "hidden w-64 shrink-0 justify-between gap-3 mobile:flex"
             : "flex justify-between"
         }
       >
-        <span className="text-caption whitespace-nowrap text-secondary">
-          {market.end}
+        <span className="text-caption whitespace-nowrap text-secondary tabular-nums">
+          {ends}
         </span>
-        <span className="font-mono text-mono text-secondary">
-          Vol. {market.volume}
-        </span>
+        {aside}
       </div>
       <div
         className={
@@ -109,18 +86,52 @@ export function MarketCard({
             : "grid grid-cols-2 gap-2"
         }
       >
-        <Button size="block" tone="peach" onClick={() => onChoose("yes")}>
-          {yesLabel}
-          {!list && <span>{market.yes}¢</span>}
-          <VisuallyHidden> · {market.question}</VisuallyHidden>
-        </Button>
-        <Button size="block" tone="iris" onClick={() => onChoose("no")}>
-          {noLabel}
-          {!list && <span>{100 - market.yes}¢</span>}
-          <VisuallyHidden> · {market.question}</VisuallyHidden>
-        </Button>
+        {children}
       </div>
     </article>
+  );
+}
+
+export function Chance({ value }: { value: number }) {
+  return (
+    <div className="grid shrink-0 justify-items-end gap-1 text-subtitle tabular-nums">
+      {Math.round(value)}%
+      <svg
+        aria-hidden="true"
+        width="48"
+        height="4"
+        viewBox="0 0 50 5"
+        preserveAspectRatio="none"
+        className="rounded-full bg-hairline"
+      >
+        <rect width={value / 2} height="5" rx="2.5" fill="currentColor" />
+      </svg>
+    </div>
+  );
+}
+
+export function OutcomeButtons({
+  question,
+  yes,
+  no,
+  onChoose,
+}: {
+  question: string;
+  yes: ReactNode;
+  no: ReactNode;
+  onChoose: (outcome: Outcome) => void;
+}) {
+  return (
+    <>
+      <Button size="block" tone="peach" onClick={() => onChoose("yes")}>
+        {yes}
+        <VisuallyHidden> · {question}</VisuallyHidden>
+      </Button>
+      <Button size="block" tone="iris" onClick={() => onChoose("no")}>
+        {no}
+        <VisuallyHidden> · {question}</VisuallyHidden>
+      </Button>
+    </>
   );
 }
 

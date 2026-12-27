@@ -27,6 +27,7 @@ import {
 } from "./passkey";
 import type { Pick } from "./pick";
 import { signIn } from "./sign-in";
+import { isCredit } from "./use-setup";
 
 const feedback = {
   funding: m.credit_pending,
@@ -41,12 +42,6 @@ const feedback = {
   guest: m.test_disclaimer,
 };
 
-const checkAgainAfter = new Map<Setup, number>([
-  ["pending", 5000],
-  ["funding", 5000],
-  ["unfunded", 15000],
-]);
-
 const canStart = new Set<Setup>([
   "guest",
   "provider",
@@ -54,8 +49,6 @@ const canStart = new Set<Setup>([
   "unrecognized",
   "cancelled",
 ]);
-
-const crediting = new Set<Setup>(["funding", "funded", "unfunded"]);
 
 function AboutPasskeys({ trigger }: { trigger: ReactElement }) {
   return (
@@ -91,49 +84,6 @@ export default function Onboarding({
 }) {
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let current = true;
-
-    void openSetup()
-      .catch(setupFailure)
-      .then((result) => {
-        if (!current) return;
-        setSetup((chosen) => chosen ?? result);
-
-        if (crediting.has(result)) onChange();
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [onChange, setSetup]);
-
-  useEffect(() => {
-    const wait = setup && checkAgainAfter.get(setup);
-
-    if (!wait) return;
-    let current = true;
-
-    async function check() {
-      const result = await openSetup().catch(setupFailure);
-
-      if (!current) return;
-
-      if (result === setup) timer = window.setTimeout(check, wait);
-      else {
-        setSetup(result);
-        onChange();
-      }
-    }
-
-    let timer = window.setTimeout(check, wait);
-
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [setup, onChange, setSetup]);
-
   async function proceed(work: Promise<Setup>) {
     setBusy(true);
     setSetup(await work.catch(setupFailure));
@@ -149,7 +99,7 @@ export default function Onboarding({
 
   if (account) {
     const credit =
-      setup && setup !== "saved" && !isChallenge(setup) && crediting.has(setup)
+      setup && setup !== "saved" && !isChallenge(setup) && isCredit(setup)
         ? feedback[setup]()
         : undefined;
 
