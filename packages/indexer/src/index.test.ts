@@ -222,9 +222,38 @@ it.effect(
         value: nativeToScVal({ result: ["No"], reason: ["Arbitrated"] }),
       });
 
+      const pooled = (
+        kind: "seeded" | "bought",
+        id: number,
+        value: xdr.ScVal,
+      ) => ({
+        ...stamp,
+        id: "0000000000000000042-000000000" + id,
+        contractId: new Contract(second),
+        topic: [
+          xdr.ScVal.scvSymbol(kind),
+          Address.fromString(provider).toScVal(),
+        ],
+        value,
+      });
+
       yield* record(42, 42, [
         listing(first, 1),
         listing(second, 2),
+        pooled("seeded", 5, nativeToScVal({ amount: 2500000000n })),
+        pooled(
+          "bought",
+          6,
+          nativeToScVal({
+            outcome: ["Yes"],
+            yes: 1000000000n,
+            no: 3000000000n,
+            fee: 0n,
+            usdc_in: 500000000n,
+            net: 500000000n,
+            shares_out: 2000000000n,
+          }),
+        ),
         finalized(eventPlan.resolver, first, 3),
         finalized(
           "CAEF7J4ZAOAU76R5BO2ABY73XPDUPWFMQ5ORO6C7RS3DEWZ4ZYBJDEW5",
@@ -234,14 +263,15 @@ it.effect(
       ]);
       assert.deepStrictEqual((yield* recent).rounds, []);
       assert.deepStrictEqual(
-        (yield* football).matches.map(({ fixture, final }) => [
+        (yield* football).matches.map(({ fixture, final, probabilityBps }) => [
           fixture.id,
           fixture.kickoff,
           final?.result,
+          probabilityBps,
         ]),
         [
-          [2, 1798297200n, undefined],
-          [1, 1798297200n, "No"],
+          [2, 1798297200n, undefined, 7500],
+          [1, 1798297200n, "No", null],
         ],
       );
     }).pipe(Effect.provide(database.connection())),
