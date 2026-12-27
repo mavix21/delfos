@@ -101,7 +101,7 @@ export function AppShell({
           <Account balance={balance} />
         </div>
       </header>
-      <main>{children}</main>
+      <main id="content">{children}</main>
       {footer}
     </div>
   );

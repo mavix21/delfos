@@ -14,6 +14,9 @@ import { m } from "../paraglide/messages.js";
 import { ProductProvider } from "../product";
 
 export const Route = createFileRoute("/_product")({
+  head: () => ({
+    links: [{ rel: "expect", href: "#content", blocking: "render" }],
+  }),
   component: Product,
 });
 

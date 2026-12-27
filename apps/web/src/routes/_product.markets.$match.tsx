@@ -8,7 +8,6 @@ export const Route = createFileRoute("/_product/markets/$match")({
   params: { parse: ({ match }) => ({ match: contract(match) }) },
   head: () => ({
     meta: [{ title: "Premier League · Delfos" }],
-    links: [{ rel: "expect", href: "#trade", blocking: "render" }],
   }),
   notFoundComponent: NotFound,
   component: MatchPage,

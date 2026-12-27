@@ -227,6 +227,7 @@ export function useTrading(
     if (!isPending) setReceiptOpen(false);
 
     if (opened === "sell") remember("buy");
+    visited.current = undefined;
     onLeave();
   }, [isPending, onLeave, opened, remember]);
 

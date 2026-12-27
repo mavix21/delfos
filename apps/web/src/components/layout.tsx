@@ -48,10 +48,7 @@ export function EmptyState({
 export function TradePage({ children }: { children: ReactNode }) {
   return (
     <div className="px-4 mobile:px-8">
-      <div
-        id="trade"
-        className="mx-auto flex max-w-page flex-col gap-4 nav:grid nav:grid-cols-12 nav:items-start nav:gap-8 nav:pb-10 wide:gap-10"
-      >
+      <div className="mx-auto flex max-w-page flex-col gap-4 nav:grid nav:grid-cols-12 nav:items-start nav:gap-8 nav:pb-10 wide:gap-10">
         {children}
       </div>
     </div>

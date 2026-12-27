@@ -7,7 +7,7 @@ export const Route = createFileRoute("/preview")({
   validateSearch: marketSearch,
   head: () => ({
     meta: [{ title: "Preview · Delfos" }],
-    links: [{ rel: "expect", href: "#preview-end", blocking: "render" }],
+    links: [{ rel: "expect", href: "#content", blocking: "render" }],
   }),
   component: Preview,
 });

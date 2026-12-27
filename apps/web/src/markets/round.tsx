@@ -1,7 +1,7 @@
 import type { Fixing, Receipt } from "@delfos/indexer/responses";
 import { Button } from "@delfos/ui/components/button";
 import { type Direction, Slope } from "@delfos/ui/components/illustrations";
-import { SkeletonBlock } from "@delfos/ui/components/loading";
+import { SkeletonBlock, SkeletonText } from "@delfos/ui/components/loading";
 import { RecordLink, RecordList } from "@delfos/ui/components/record";
 import { Card } from "@delfos/ui/components/surface";
 import { Link } from "@tanstack/react-router";
@@ -244,9 +244,11 @@ export function RoundPage({ market }: { market: MarketId }) {
               <img src={bitcoin} width="28" height="28" alt="" />
               {m.five_minutes()}
             </Button>
-            {round && (
-              <span className="tabular-nums">{moment(round.start)}</span>
-            )}
+            <span className="shrink-0 tabular-nums">
+              <SkeletonText tone="hero" filler="Dec 00, 00:00 PM">
+                {round && moment(round.start)}
+              </SkeletonText>
+            </span>
           </div>
           <div className="grid min-h-64 content-center">
             {round ? (

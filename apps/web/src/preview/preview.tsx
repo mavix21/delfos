@@ -74,10 +74,7 @@ export function Preview() {
         </>
       }
       footer={
-        <footer
-          id="preview-end"
-          className="mx-auto max-w-page px-4 pb-6 text-caption text-secondary mobile:px-8"
-        >
+        <footer className="mx-auto max-w-page px-4 pb-6 text-caption text-secondary mobile:px-8">
           {m.sample()}
         </footer>
       }
