@@ -244,7 +244,7 @@ export function RoundPage({ market }: { market: MarketId }) {
               <img src={bitcoin} width="28" height="28" alt="" />
               {m.five_minutes()}
             </Button>
-            <span className="shrink-0 tabular-nums">
+            <span className="w-32 shrink-0 text-right tabular-nums">
               <SkeletonText tone="hero" filler="Dec 00, 00:00 PM">
                 {round && moment(round.start)}
               </SkeletonText>
