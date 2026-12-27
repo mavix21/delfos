@@ -1,162 +1,150 @@
-import { useNavigation } from "../components/navigation";
-import type { Rounds } from "@delfos/indexer/responses";
 import { Button } from "@delfos/ui/components/button";
 import { Input } from "@delfos/ui/components/fields";
 import { SkeletonBlock, SkeletonText } from "@delfos/ui/components/loading";
 import { Segments } from "@delfos/ui/components/segments";
+import { Link } from "@tanstack/react-router";
+import { ArrowDownRight, ArrowUpRight, History } from "lucide-react";
 import { useState } from "react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  ChevronRight,
-  Minus,
-} from "lucide-react";
 
 import { EmptyState, PageSection } from "../components/layout";
-import { RoundBanner } from "../components/market";
+import {
+  Chance,
+  MarketCard,
+  OutcomeButtons,
+  RoundBanner,
+} from "../components/market";
 import { MarketGrid, MarketToolbar } from "../components/market-browser";
+import { useMarketSearch } from "../components/market-search";
 import { m } from "../paraglide/messages.js";
-import { resultLabels } from "../trading/round-result";
+import { usePreferences } from "../preferences";
+import { useProduct } from "../product";
 import { countdown, Dial } from "../trading/round-wait";
-import { seconds, type useRound } from "../trading/use-round";
-import { Football } from "./football";
 import { dollarPrice, moment } from "./format";
 import { indexes, useIndex } from "./indexed";
-import { Probability, type useChart } from "./probability";
-import { RoundDetails } from "./round-details";
+import { Probability } from "./probability";
 
-type Round = (typeof Rounds.Type.rounds)[number];
+const PAGE = 6;
 
-const marks = { Yes: ArrowUpRight, No: ArrowDownRight, Void: Minus };
+const outcomes = { yes: "Yes", no: "No" } as const;
 
-const tones = {
-  Yes: "bg-market-up text-on-color",
-  No: "bg-market-down text-on-color",
-  Void: "bg-elevated text-secondary",
-};
+function RoundCard({ list }: { list: boolean }) {
+  const { live, chart, trade } = useProduct();
+  const { round, now, isClosed, next } = live;
+  const open = round?.market && !isClosed ? round : null;
+  const latest = open && chart.chart?.points.at(-1);
 
-function PastRound({
-  round,
-  now,
-  list,
-}: {
-  round: Round;
-  now: bigint;
-  list: boolean;
-}) {
-  const { market, final, start } = round;
-
-  const Mark = final ? marks[final.result] : null;
+  const opening =
+    next &&
+    ("error" in next
+      ? m.index_error()
+      : next.isOpening
+        ? m.round_opening()
+        : m.opens_in({ time: countdown(next.start - now) }));
 
   return (
-    <article className={list ? "" : "rounded-lg bg-surface"}>
-      <RoundDetails
-        market={market}
-        now={now}
-        trigger={
-          <Button
-            size="row"
-            tone="plain"
-            className={
-              list ? "min-h-15 py-3" : "min-h-17 p-4 mobile:min-h-19 mobile:p-5"
-            }
-          >
-            {!final || !Mark ? (
-              <SkeletonBlock className="size-9 shrink-0 rounded-full" />
-            ) : (
-              <span
-                className={`grid size-9 shrink-0 place-items-center rounded-full ${tones[final.result]}`}
-              >
-                <Mark size={20} />
-              </span>
-            )}
-            <span className="flex grow flex-wrap items-center justify-between gap-x-3 gap-y-1 text-button">
-              <span>{moment(start)}</span>
-              <span key={final?.result} className="text-caption text-secondary">
-                {final ? resultLabels[final.result]() : m.pending_result()}
-              </span>
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-secondary" />
-          </Button>
-        }
-      />
-    </article>
+    <MarketCard
+      list={list}
+      symbol="bitcoin"
+      question={m.btc_question()}
+      title={<Link to="/" />}
+      chance={latest && <Chance value={latest.probabilityBps / 100} />}
+      ends={
+        <SkeletonText filler={m.opens_in({ time: "00:00" })}>
+          {open ? m.closes_in({ time: countdown(open.end - now) }) : opening}
+        </SkeletonText>
+      }
+      aside={
+        <span className="text-caption text-secondary">{m.five_minutes()}</span>
+      }
+    >
+      {open ? (
+        <OutcomeButtons
+          question={m.btc_question()}
+          yes={m.yes()}
+          no={m.no()}
+          onChoose={(outcome) => trade("buy", outcomes[outcome])}
+        />
+      ) : opening ? (
+        <Button
+          size="block"
+          tone="neutral"
+          className="col-span-2"
+          render={<Link to="/" />}
+        >
+          {m.open_live()}
+        </Button>
+      ) : (
+        <SkeletonBlock className="col-span-2 h-11 rounded-full" />
+      )}
+    </MarketCard>
   );
 }
 
-function Recent({
-  now,
-  onOpen,
-}: {
-  now: bigint;
-  onOpen: (market: string) => void;
-}) {
-  const [openedAt, setOpenedAt] = useState(seconds);
-  const { data, error } = useIndex(indexes.rounds, "rounds");
-  const football = useIndex(indexes.football, "football");
+function OpenMarkets() {
+  const { live, choose, trade } = useProduct();
+  const { layout, setLayout } = usePreferences();
+  const { data, error } = useIndex(indexes.football, "football");
+  const [limit, setLimit] = useState(PAGE);
 
   const {
-    layout,
-    setLayout,
+    category,
+    setCategory,
     query,
     setQuery,
-    search,
+    isSearching,
     toggleSearch,
     reset,
-    result: filter,
-    setResult: setFilter,
-  } = useNavigation();
+  } = useMarketSearch();
 
   const list = layout === "list";
-  const [expanded, setExpanded] = useState(false);
-  const limit = 6;
+  const term = query.trim().toLowerCase();
+  const finds = (question: string) => question.toLowerCase().includes(term);
+  const shows = (group: string) => category === "all" || category === group;
+  const showsRound = shows("prices") && finds(m.btc_question());
+  const showsMatches = shows("football");
 
-  const hasNewRounds = data?.rounds.some((round) => round.cutoff > openedAt);
-
-  const searchTerm = query.trim().toLowerCase();
-
-  const matches = football.data?.matches.filter(
-    ({ fixture, final }) =>
-      (filter === "all" || final?.result === filter) &&
-      m.home_win(fixture).toLowerCase().includes(searchTerm),
+  const matches = data?.matches.filter(
+    ({ fixture, final, cutoff }) =>
+      !final && live.now < cutoff && finds(m.home_win(fixture)),
   );
 
-  const rounds = data?.rounds.filter(
-    ({ final, start, cutoff }) =>
-      cutoff <= openedAt &&
-      (filter === "all" || final?.result === filter) &&
-      ("BTC " + m.btc_question() + " " + moment(start))
-        .toLowerCase()
-        .includes(searchTerm),
-  );
-
-  const recent = (
+  return (
     <PageSection
-      title={m.previous_rounds()}
+      title={m.markets()}
       toolbar={
         <MarketToolbar
-          search={search}
+          search={isSearching}
           toggleSearch={toggleSearch}
           layout={layout}
           setLayout={setLayout}
           filters={
             <Segments
               variant="filters"
-              label={m.result()}
-              value={filter}
-              onChange={setFilter}
+              label={m.category()}
+              value={category}
+              onChange={setCategory}
               options={[
                 { value: "all", label: m.all() },
-                { value: "Yes", label: m.yes() },
-                { value: "No", label: m.no() },
-                { value: "Void", label: m.canceled() },
+                { value: "prices", label: m.prices() },
+                { value: "football", label: m.football() },
               ]}
             />
           }
-        />
+        >
+          <Button
+            size="small"
+            tone="ghost"
+            render={<Link to="/results" />}
+            className="max-nav:w-11"
+            aria-label={m.results()}
+          >
+            <History size={20} />
+            <span className="max-nav:hidden">{m.results()}</span>
+          </Button>
+        </MarketToolbar>
       }
     >
-      {search && (
+      {isSearching && (
         <Input
           type="search"
           autoFocus
@@ -166,85 +154,88 @@ function Recent({
           onValueChange={setQuery}
         />
       )}
-      {error ? (
-        <p role="status">{m.index_error()}</p>
-      ) : (
-        <MarketGrid list={list}>
-          {rounds
-            ? rounds
-                .slice(0, expanded ? rounds.length : limit)
-                .map((round) => (
-                  <PastRound
-                    key={round.market}
-                    round={round}
+      <MarketGrid list={list}>
+        {showsRound && <RoundCard list={list} />}
+        {showsMatches &&
+          (matches
+            ? matches.slice(0, limit).map((match) => {
+                const question = m.home_win(match.fixture);
+
+                return (
+                  <MarketCard
+                    key={match.market}
                     list={list}
-                    now={now}
-                  />
-                ))
-            : ["a", "b", "c", "d", "e", "f"].map((key) => (
+                    symbol="football"
+                    question={question}
+                    title={
+                      <Link
+                        to="/markets/$match"
+                        params={{ match: match.market }}
+                        state={{ action: "buy" }}
+                        onClick={() => choose("buy", "Yes")}
+                      />
+                    }
+                    chance={
+                      match.probabilityBps !== null && (
+                        <Chance value={match.probabilityBps / 100} />
+                      )
+                    }
+                    ends={moment(match.cutoff)}
+                    aside={
+                      <span className="text-caption text-secondary">
+                        Premier League
+                      </span>
+                    }
+                  >
+                    <OutcomeButtons
+                      question={question}
+                      yes={m.yes()}
+                      no={m.no()}
+                      onChoose={(outcome) =>
+                        trade("buy", outcomes[outcome], match.market)
+                      }
+                    />
+                  </MarketCard>
+                );
+              })
+            : !error && (
                 <SkeletonBlock
-                  key={key}
-                  className={list ? "h-15" : "h-17 rounded-lg mobile:h-19"}
+                  className={list ? "h-24" : "h-44 rounded-lg mobile:h-52"}
                 />
               ))}
-        </MarketGrid>
-      )}
-      {rounds && rounds.length > limit && !expanded && (
+      </MarketGrid>
+      {showsMatches && error && <p role="status">{m.index_error()}</p>}
+      {showsMatches && matches && matches.length > limit && (
         <Button
-          className="justify-self-center"
           tone="ghost"
-          onClick={() => setExpanded(true)}
+          className="justify-self-center"
+          onClick={() => setLimit(limit + PAGE)}
         >
           {m.show_more()}
         </Button>
       )}
-      {hasNewRounds && (
-        <Button
-          tone="outline"
-          className="justify-self-center"
-          onClick={() => setOpenedAt(seconds())}
-        >
-          {m.new_rounds()}
-        </Button>
-      )}
-      {rounds?.length === 0 &&
-        !hasNewRounds &&
-        (matches?.length === 0 || football.error) &&
-        (data?.rounds.length || football.data?.matches.length ? (
+      {!showsRound &&
+        !error &&
+        (!showsMatches || matches?.length === 0) &&
+        (term ? (
           <EmptyState message={m.empty()}>
             <Button tone="outline" onClick={reset}>
               {m.reset()}
             </Button>
           </EmptyState>
         ) : (
-          <p>{m.no_rounds()}</p>
+          <EmptyState message={m.no_open_markets()}>
+            <Button tone="outline" render={<Link to="/results" />}>
+              {m.results()}
+            </Button>
+          </EmptyState>
         ))}
     </PageSection>
   );
-
-  return (
-    <>
-      {recent}
-      {matches && matches.length > 0 && (
-        <Football now={now} list={list} matches={matches} onOpen={onOpen} />
-      )}
-    </>
-  );
 }
 
-export function Markets({
-  live,
-  chart,
-  onLive,
-  onBuy,
-  onOpen,
-}: {
-  chart: ReturnType<typeof useChart>;
-  live: ReturnType<typeof useRound>;
-  onLive: () => void;
-  onOpen: (market: string) => void;
-  onBuy: (outcome: "Yes" | "No") => void;
-}) {
+export function Markets() {
+  const { live, chart, trade } = useProduct();
   const { round, now, isClosed, next, hasLeft } = live;
   const open = round?.market && !isClosed ? round : null;
   const waiting = !open && Boolean(next || isClosed);
@@ -297,7 +288,7 @@ export function Markets({
                 size="choice"
                 className="focus-visible:outline-on-hero"
                 tone="orange"
-                onClick={() => onBuy("Yes")}
+                onClick={() => trade("buy", "Yes")}
               >
                 <ArrowUpRight size={20} className="max-compact:hidden" />
                 {m.buy_outcome({ outcome: m.yes() })}
@@ -306,7 +297,7 @@ export function Markets({
                 size="choice"
                 className="focus-visible:outline-on-hero"
                 tone="lavender"
-                onClick={() => onBuy("No")}
+                onClick={() => trade("buy", "No")}
               >
                 <ArrowDownRight size={20} className="max-compact:hidden" />
                 {m.buy_outcome({ outcome: m.no() })}
@@ -317,14 +308,14 @@ export function Markets({
               className="col-span-2 focus-visible:outline-on-hero"
               size="choice"
               tone="lavender"
-              onClick={onLive}
+              render={<Link to="/" />}
             >
               {isClosed && !hasLeft ? m.see_result() : m.open_live()}
             </Button>
           )
         }
       />
-      <Recent now={now} onOpen={onOpen} />
+      <OpenMarkets />
     </>
   );
 }

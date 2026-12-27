@@ -41,7 +41,7 @@ Stack: Bun, Turborepo, TanStack Start, Cloudflare Workers, Neon Postgres, Effect
 
 ## Status
 
-The TanStack Start app in `apps/web` opens on the live BTC round. Markets shows recent rounds and their price evidence, plus Premier League markets when listed. Portfolio shows Cash, positions, cash-out quotes and settled activity. Only `/preview` uses sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
+The TanStack Start app in `apps/web` opens on the live BTC round at `/`. `/markets` lists what is open to trade: the BTC round and Premier League matches before kickoff. Each match page shows the question, prices, the trade form and how the result is decided. `/results` lists finished markets, and `/rounds/<market>` shows how a round ended and how its price was checked. `/portfolio` shows Cash, positions, cash-out quotes and settled activity. Only `/preview` uses sample data. It uses Paraglide for English and Spanish. The shared `@delfos/ui` package provides UI SDK components, fonts and the Tailwind v4 theme.
 
 The `Market` contract in `contracts/market` holds complete sets, the FPMM pool with its single house seed, resolution and redemption. The `Resolver` contract in `contracts/resolver` resolves BTC price rounds from Reflector, checked by RedStone and Chainlink ([0017](docs/decisions/0017-price-round-resolution.md)). The BTC `MarketFactory` in `contracts/factory` creates, binds, seeds and registers each round's Market in one call, and `bun run list:round` in `contracts` signs a listing for the house only after checking the release and the transaction ([0018](docs/decisions/0018-one-factory-per-market-mode.md)). `bun run keep:rounds` in `contracts` keeps the rounds running: it captures every fixing a round needs, lists each round while the feeds match the release, resolves it after its end, pays every winner and returns its pool to the house. It reads its work from the ledger, so a restart picks up rounds that ended while it was away, newest first. It finds winners in the last seven days of testnet events; an owner it cannot find can still redeem alone. `bun run release:testnet` in `contracts` deploys the BTC Factory and Resolver as a pair, checks them against the live feeds and renews their shared storage lifetimes. The BTC Factory and Resolver are deployed on testnet and recorded in [`contracts/deployments/testnet-btc.json`](contracts/deployments/testnet-btc.json).
 
@@ -54,7 +54,7 @@ The `@delfos/indexer` package follows both factories, their Markets and their Re
 The Worker serves read-only JSON under `/api/index/`. Successful responses include the first and last indexed ledgers. Share and USDC amounts are decimal strings in stroops. Round times are Unix seconds. Feed readings retain their original units.
 
 - `GET rounds` returns the 12 most recent BTC rounds past cutoff, including those still awaiting a result.
-- `GET football` returns up to 50 Premier League markets, unresolved matches first.
+- `GET football` returns up to 50 Premier League markets with their latest chance of Yes, unresolved matches first.
 - `GET chart/<market>` returns YES probability in basis points at the seed and after each trade.
 - `GET portfolio/<owner>` returns settled shares, a live sell quote per held outcome when available and the payout after resolution.
 - `GET history/<owner>` returns the latest 50 owner events. Pass the returned `before` as `?before=...` for older entries.
@@ -103,7 +103,7 @@ bun run football list <match-id> <house-alias> <marcelo-public-account>
 bun run football keep <match-id> <house-alias> <payer-alias>
 ```
 
-The event Resolver exposes `receipt(market)`, `propose(market, proposer, result)`, `dispute(market, challenger)`, `arbitrate(market, result)` and `resolve(market)`. The proposer, challenger and arbiter each authorize their own call. Open Markets and select a fixture for the question, prices, trades and Match details.
+The event Resolver exposes `receipt(market)`, `propose(market, proposer, result)`, `dispute(market, challenger)`, `arbitrate(market, result)` and `resolve(market)`. The proposer, challenger and arbiter each authorize their own call. Open a match from Markets for its question, prices and each step of the decision.
 
 ### Rehearsal
 
@@ -111,7 +111,7 @@ The event Resolver exposes `receipt(market)`, `propose(market, proposer, result)
 
 For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `RELYING_PARTY_ID` to the signing hostname with no subdomains, wildcards, alternate services, related origins or app associations. Set `TURNSTILE_HOST` to a separate hostname outside that scope and configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for it. The widget runs only on that host and returns to the signing host’s root. Once it is served, `bun run rehearse --host <signing hostname>` probes its headers, association files, common alternate ports and wildcard DNS for anything that would share its passkeys. Confirm in the DNS zone that no child host exists.
 
-Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes, or open `/preview?theme=dark`. The avatar opens language and appearance settings.
+Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes. The avatar opens language and appearance settings. A cookie remembers the theme.
 
 | Command                | What it does                                                              |
 | ---------------------- | ------------------------------------------------------------------------- |

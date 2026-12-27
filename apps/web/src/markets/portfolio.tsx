@@ -4,28 +4,28 @@ import { Columns, Stack } from "@delfos/ui/components/layout";
 import { SkeletonBlock, SkeletonText } from "@delfos/ui/components/loading";
 import { Detail } from "@delfos/ui/components/stage";
 import { Card } from "@delfos/ui/components/surface";
-import { ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { useNavigation } from "../components/navigation";
 import { Activity } from "../components/activity";
 import { PageSection } from "../components/layout";
 import { symbols } from "../components/market";
 import { m } from "../paraglide/messages.js";
+import { useProduct } from "../product";
 import { dollars, outcomeLabels } from "../trading/amounts";
+import { failures } from "../trading/failures";
 import type { AccountView } from "../trading/offer";
 import { resultLabels } from "../trading/round-result";
+import { transactionUrl } from "../trading/explorer";
 import { moment, timestamp } from "./format";
 import { indexes, useIndex } from "./indexed";
-import { RoundDetails } from "./round-details";
+import { MarketLink } from "./market-link";
 
 type Entry = (typeof History.Type.entries)[number];
 
 type Position = (typeof Holdings.Type.positions)[number];
 
-type Owner = { owner: AccountView["account"]; now: bigint; through: number };
-
-type Exit = (outcome: "Yes" | "No", match?: string) => void;
+type Owner = { owner: AccountView["account"]; through: number };
 
 function activity(entry: Entry) {
   switch (entry.kind) {
@@ -51,7 +51,54 @@ function activity(entry: Entry) {
   }
 }
 
-function Timeline({ owner, through, now }: Owner) {
+function Event({ entry }: { entry: Entry }) {
+  const { market, fixture, transaction } = entry;
+  const { title, amount } = activity(entry);
+
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        size="row"
+        tone="plain"
+        render={<MarketLink market={market} isMatch={Boolean(fixture)} />}
+      >
+        <Activity
+          title={title}
+          amount={amount}
+          icon={
+            <img
+              src={fixture ? symbols.football : symbols.bitcoin}
+              alt=""
+              width="36"
+              height="36"
+            />
+          }
+          subtitle={
+            fixture
+              ? m.match_name(fixture)
+              : timestamp(Date.parse(entry.closedAt))
+          }
+        />
+      </Button>
+      <Button
+        size="icon"
+        tone="ghost"
+        aria-label={m.view_transaction_of({ title })}
+        render={
+          <a
+            href={transactionUrl(transaction)}
+            target="_blank"
+            rel="noreferrer"
+          />
+        }
+      >
+        <ArrowUpRight size={18} />
+      </Button>
+    </div>
+  );
+}
+
+function Timeline({ owner, through }: Owner) {
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
   const [limit, setLimit] = useState(5);
@@ -68,36 +115,9 @@ function Timeline({ owner, through, now }: Owner) {
       ) : !data ? (
         <SkeletonBlock className="h-16 rounded-md" />
       ) : (
-        data.entries.slice(0, limit).map((entry) => (
-          <RoundDetails
-            key={entry.id}
-            football={Boolean(entry.fixture)}
-            market={entry.market}
-            now={now}
-            transaction={entry.transaction}
-            trigger={
-              <Button size="row" tone="plain">
-                <Activity
-                  {...activity(entry)}
-                  icon={
-                    <img
-                      src={entry.fixture ? symbols.football : symbols.bitcoin}
-                      alt=""
-                      width="36"
-                      height="36"
-                    />
-                  }
-                  subtitle={
-                    entry.fixture
-                      ? m.match_name(entry.fixture)
-                      : timestamp(Date.parse(entry.closedAt))
-                  }
-                />
-                <ChevronRight size={18} className="shrink-0 text-secondary" />
-              </Button>
-            }
-          />
-        ))
+        data.entries
+          .slice(0, limit)
+          .map((entry) => <Event key={entry.id} entry={entry} />)
       )}
       {data && data.entries.length > limit && (
         <Button tone="ghost" onClick={() => setLimit(limit + 5)}>
@@ -130,44 +150,30 @@ function Timeline({ owner, through, now }: Owner) {
   );
 }
 
-function Holding({
-  position,
-  now,
-  view,
-  onSell,
-}: {
-  position: Position;
-  now: bigint;
-  view: AccountView | undefined;
-  onSell: Exit;
-}) {
-  const { match } = useNavigation();
-  const { market, cutoff, final, cashOut, payout } = position;
+function Holding({ position }: { position: Position }) {
+  const { live, view, trade } = useProduct();
+  const { now } = live;
+  const { market, fixture, cutoff, final, cashOut, payout } = position;
   const outcomes = ["Yes", "No"] as const;
 
   return (
     <section className="grid gap-2 text-caption tabular-nums">
-      <RoundDetails
-        market={market}
-        football={Boolean(position.fixture)}
-        now={now}
-        trigger={
-          <Button tone="plain" size="row">
-            <img
-              src={position.fixture ? symbols.football : symbols.bitcoin}
-              width="32"
-              height="32"
-              alt={position.fixture ? "" : "Bitcoin"}
-            />
-            <span className="mr-auto text-button">
-              {position.fixture
-                ? m.home_win(position.fixture)
-                : moment(position.start)}
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-secondary" />
-          </Button>
-        }
-      />
+      <Button
+        tone="plain"
+        size="row"
+        render={<MarketLink market={market} isMatch={Boolean(fixture)} />}
+      >
+        <img
+          src={fixture ? symbols.football : symbols.bitcoin}
+          width="32"
+          height="32"
+          alt={fixture ? "" : "Bitcoin"}
+        />
+        <span className="mr-auto text-button">
+          {fixture ? m.home_win(fixture) : moment(position.start)}
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-secondary" />
+      </Button>
       {final && payout !== null ? (
         <dl>
           <Detail label={m.result()}>{resultLabels[final.result]()}</Detail>
@@ -187,7 +193,7 @@ function Holding({
               !view.unsettled &&
               (view.market === market
                 ? view.balances[outcome] === amount
-                : Boolean(position.fixture || match));
+                : Boolean(fixture));
 
             return (
               <div key={outcome} className="grid gap-2">
@@ -204,7 +210,7 @@ function Holding({
                       size="block"
                       tone="neutral"
                       onClick={() =>
-                        onSell(outcome, position.fixture ? market : undefined)
+                        trade("sell", outcome, fixture ? market : undefined)
                       }
                     >
                       {view.market === market &&
@@ -229,28 +235,20 @@ function Holding({
   );
 }
 
-export function Portfolio({
-  account,
-  view,
-  now,
-  through,
-  onLive,
-  onSell,
-  isPending,
-  unread,
-}: {
-  account: AccountView["account"] | null | undefined;
-  view: AccountView | undefined;
-  now: bigint;
-  through: number;
-  onLive: () => void;
-  onSell: Exit;
-  isPending: boolean;
-  unread: string | undefined;
-}) {
+export function Portfolio() {
+  const { account, view, through, isPending, unread, openPending } =
+    useProduct();
+
+  const isBusy = isPending || Boolean(view?.unsettled);
   const owner = account && !isPending ? account : null;
   const guest = account === null;
   const [limit, setLimit] = useState(3);
+
+  async function start() {
+    await openPending();
+
+    if (guest) document.getElementById("account")?.focus();
+  }
 
   const { data, error } = useIndex(
     indexes.portfolio,
@@ -274,12 +272,12 @@ export function Portfolio({
                 </SkeletonText>
               </p>
             )}
-            {unread && <p role="status">{unread}</p>}
+            {unread && <p role="status">{failures[unread]()}</p>}
             {account === undefined ? (
               <SkeletonBlock className="h-12 rounded-full" />
             ) : (
-              <Button tone="orange" onClick={onLive}>
-                {isPending || view?.unsettled
+              <Button tone="orange" onClick={() => void start()}>
+                {isBusy
                   ? m.view_trade()
                   : guest
                     ? m.get_started()
@@ -298,13 +296,7 @@ export function Portfolio({
                   data.positions
                     .slice(0, limit)
                     .map((position) => (
-                      <Holding
-                        key={position.market}
-                        position={position}
-                        now={now}
-                        view={view}
-                        onSell={onSell}
-                      />
+                      <Holding key={position.market} position={position} />
                     ))
                 )}
               </div>
@@ -318,7 +310,7 @@ export function Portfolio({
         </Stack>
         {owner && (
           <div className={data || error ? "" : "max-nav:invisible"}>
-            <Timeline key={owner} owner={owner} through={through} now={now} />
+            <Timeline key={owner} owner={owner} through={through} />
           </div>
         )}
       </Columns>

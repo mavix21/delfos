@@ -96,11 +96,10 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
   await passUntil(page, () => Promise.resolve(sent.length));
   await expect(done).toBeDisabled();
   await expect(receipt).toHaveCount(0);
-  await page.getByRole("tab", { name: "Portfolio" }).click();
-  const portfolio = page.getByRole("tabpanel", { name: "Portfolio" });
-  await expect(portfolio).toBeVisible();
-  await expect(portfolio).not.toContainText("$10.00");
-  await page.getByRole("tab", { name: "Live 5m" }).click();
+  await page.getByRole("link", { name: "Portfolio" }).click();
+  await page.getByRole("heading", { name: "Portfolio" }).waitFor();
+  await expect(page.getByRole("main")).not.toContainText("$10.00");
+  await page.getByRole("link", { name: "Live 5m" }).click();
   await expect(done).toBeDisabled();
 
   const [hash = ""] = sent.map((signed) => land(signed, 200_000n));
@@ -113,6 +112,8 @@ test("each buy and cash-out takes one confirmation and settles from the ledger",
 
   await page.getByRole("tab", { name: "Cash out" }).click();
   await expect(amount).toHaveValue("6.94");
+  await page.getByRole("link", { name: "Portfolio" }).click();
+  await page.getByRole("link", { name: "Live 5m" }).click();
   await page.reload();
   await expect(page.getByRole("tab", { name: "Cash out" })).toHaveAttribute(
     "aria-selected",
@@ -215,6 +216,7 @@ async function openMatch(page: Page) {
     start: String(NOW),
     cutoff: kickoff,
     final: null,
+    probabilityBps: 5000,
   };
 
   await page.route(origin + "/api/index/rounds", (route) =>
@@ -259,10 +261,10 @@ async function openMatch(page: Page) {
     }),
   );
 
-  await page.getByRole("tab", { name: "Markets" }).click();
+  await page.getByRole("link", { name: "Markets" }).click();
   await page.getByRole("button", { name: "Search" }).click();
   await page.getByRole("searchbox").fill("Everton");
-  const match = page.getByRole("button", { name: /Everton/ });
+  const match = page.getByRole("link", { name: /Everton/ });
   await match.waitFor();
   await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(
     0,
@@ -296,9 +298,11 @@ test("switching from BTC hides the old position and Portfolio can reopen live", 
   );
   await openMatch(page);
   await expect(position).toBeHidden();
-  await page.getByRole("tab", { name: "Portfolio" }).click();
+  await page.getByRole("tab", { name: "Cash out" }).click();
+  await page.getByRole("link", { name: "Portfolio" }).click();
   await page.getByRole("button", { name: "Go to live round" }).click();
-  await expect(page.getByRole("tab", { name: "Live 5m" })).toHaveAttribute(
+  await expect(page).toHaveURL(origin + "/");
+  await expect(page.getByRole("tab", { name: "Buy" })).toHaveAttribute(
     "aria-selected",
     "true",
   );

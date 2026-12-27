@@ -14,9 +14,12 @@ import {
   SkeletonText,
   Spinner,
 } from "@delfos/ui/components/loading";
+import { Crest, Pitch, Slope } from "@delfos/ui/components/illustrations";
+import { Step, Timeline } from "@delfos/ui/components/timeline";
 import { Dialog, Popover } from "@delfos/ui/components/overlays";
 import { Badge, Card, NumberDisplay } from "@delfos/ui/components/surface";
 import { Toaster, useToast } from "@delfos/ui/components/toast";
+import { Flag, Scale, Trophy } from "lucide-react";
 import { useState } from "react";
 import { m } from "../paraglide/messages.js";
 import { PageSection } from "../components/layout";
@@ -72,6 +75,48 @@ function Examples() {
             </span>
             <SkeletonBlock className="h-11 w-24 rounded-full" />
           </Row>
+        </Card>
+        <div className="grid gap-4 rounded-xl bg-hero-surface p-4 text-on-hero mobile:p-8">
+          <Pitch>
+            <div className="flex h-44 w-full items-center justify-around">
+              <div className="h-24">
+                <Crest initials="ARS" tone="orange" />
+              </div>
+              <div className="h-24">
+                <Crest initials="CHE" tone="lavender" />
+              </div>
+            </div>
+          </Pitch>
+          <div className="grid grid-cols-2 gap-4">
+            <Slope direction="up" />
+            <Slope direction="down" />
+          </div>
+        </div>
+        <Card title={m.how_decided()}>
+          <Timeline label={m.how_decided()}>
+            <Step
+              icon={<Flag size={20} />}
+              title={m.step_kickoff()}
+              time={m.dec26()}
+              status="complete"
+            >
+              {m.step_kickoff_text()}
+            </Step>
+            <Step
+              icon={<Scale size={20} />}
+              title={m.step_challenge()}
+              status="current"
+            >
+              {m.step_challenge_text({ minutes: "60", bond: "$10.00" })}
+            </Step>
+            <Step
+              icon={<Trophy size={20} />}
+              title={m.step_final()}
+              status="upcoming"
+            >
+              {m.step_final_text()}
+            </Step>
+          </Timeline>
         </Card>
       </Stack>
       <Card>

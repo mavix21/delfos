@@ -10,7 +10,7 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
 import { type EventId, Fixture, type Owner } from "./events.ts";
-import { Point, roundFields, stamp } from "./responses.ts";
+import { Point, ProbabilityBps, roundFields, stamp } from "./responses.ts";
 
 const pageSize = 50;
 
@@ -64,13 +64,22 @@ export const recent = Effect.gen(function* () {
   return { rounds };
 });
 
-const Match = Schema.Struct({ ...roundFields, fixture: storedFixture });
+const Match = Schema.Struct({
+  ...roundFields,
+  fixture: storedFixture,
+  probabilityBps: Schema.NullOr(ProbabilityBps),
+});
 
 export const football = Effect.gen(function* () {
   const sql = yield* SqlClient;
 
   const matches = yield* sql`
-    select ${columns(sql)} from listed_market r ${finalization(sql)}
+    select ${columns(sql)}, (
+      select p.probability_bps from market_event p
+      where p.market = r.market and p.probability_bps is not null
+      order by p.id desc limit 1
+    ) as "probabilityBps"
+    from listed_market r ${finalization(sql)}
     where r.factory=${eventPlan.factory}
     order by (f.id is null) desc, case when f.id is null then r.cutoff end, r.cutoff desc, r.market
     limit 50

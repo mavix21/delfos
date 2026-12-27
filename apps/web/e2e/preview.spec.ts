@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
     document.addEventListener("transitionstart", (event) => {
       if (
         event.target instanceof HTMLElement &&
-        event.target.dataset["slot"] === "tabs-indicator" &&
+        event.target.dataset["slot"] === "navigation-menu-indicator" &&
         event.propertyName === "translate"
       )
         performance.mark("indicator");
@@ -84,9 +84,17 @@ function observeSheet() {
 }
 
 async function openPreview(page: Page, dark = false) {
-  await page.goto(dark ? "/preview?theme=dark" : "/preview");
+  await page.goto("/preview");
+
+  if (dark) {
+    await page.getByRole("button", { name: "Dark", exact: true }).click();
+    await expect(page).toHaveURL(/\/preview$/);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  }
+
   await page
-    .locator("[data-slot=tabs-indicator][data-visible]")
+    .locator("[data-slot=navigation-menu-indicator][data-visible]")
     .waitFor({ state: "attached" });
   await settle(page);
 }
@@ -184,15 +192,14 @@ test("keyboard navigation is immediate and pointer navigation moves the indicato
   page,
 }) => {
   await openPreview(page);
-  await page.getByRole("tab", { name: "Markets" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Live 5m" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  const live = page.getByRole("link", { name: "Live 5m" });
+  await live.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/preview\/live$/);
+  await expect(live).toHaveAttribute("aria-current", "page");
   await settle(page);
   expect(await marks(page, "movement")).toBe(0);
-  await page.getByRole("tab", { name: "Styles" }).click();
+  await page.getByRole("link", { name: "Styles" }).click();
   await settle(page);
   expect(await marks(page, "indicator")).toBeGreaterThan(0);
 });
@@ -205,7 +212,7 @@ test("reduced motion keeps sheet and tab changes stationary", async ({
   await openPreview(page);
   await page.getByRole("button", { name: "Up 58¢" }).click();
   await page.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("tab", { name: "Styles" }).click();
+  await page.getByRole("link", { name: "Styles" }).click();
   await settle(page);
   expect(await marks(page, "movement")).toBe(0);
 });
@@ -248,7 +255,7 @@ for (const dark of [false, true]) {
       await audit(page);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toBeHidden();
-      await page.getByRole("tab", { name: "Styles" }).click();
+      await page.getByRole("link", { name: "Styles" }).click();
       await expect(page.getByRole("combobox")).toBeVisible();
       await audit(page);
       expect(warnings).toEqual([]);

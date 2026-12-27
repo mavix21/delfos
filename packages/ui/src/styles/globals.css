@@ -4,7 +4,6 @@
 
 @source "../components";
 
-@custom-variant keyboard-tabs (&:where(:root:has([role="tab"]:focus-visible) *));
 @custom-variant entering (&:is([data-starting-style],[data-ending-style]));
 @custom-variant dark (&:where([data-theme="dark"],[data-theme="dark"] *));
 
@@ -42,8 +41,18 @@
   transform-origin: var(--transform-origin);
 }
 
-@utility tab-position {
-  translate: calc(var(--active-tab-left) + (var(--active-tab-width) - 100%) / 2)
+@utility grid-cols-step {
+  grid-template-columns: --spacing(11) minmax(0, 1fr);
+}
+
+@utility grid-cols-versus {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+@utility navigation-position {
+  translate: calc(
+      var(--active-item-left) + (var(--active-item-width) - 100%) / 2
+    )
     0;
 }
 

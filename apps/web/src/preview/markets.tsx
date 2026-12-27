@@ -1,13 +1,16 @@
-import { useNavigation } from "../components/navigation";
+import { useMarketSearch } from "../components/market-search";
+import { usePreferences } from "../preferences";
 import { Button } from "@delfos/ui/components/button";
 import { Input } from "@delfos/ui/components/fields";
 import { Sheet } from "@delfos/ui/components/overlays";
 import { Segments } from "@delfos/ui/components/segments";
 import {
+  Chance,
   MarketCard,
+  OutcomeButtons,
   RoundBanner,
-  type Market,
   type Outcome,
+  type symbols,
 } from "../components/market";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
@@ -17,6 +20,14 @@ import { MarketGrid, MarketToolbar } from "../components/market-browser";
 import { Badge, Card, NumberDisplay } from "@delfos/ui/components/surface";
 import { TradePanel } from "../components/panels";
 import { PriceChart } from "../components/price-chart";
+
+type Market = {
+  symbol: keyof typeof symbols;
+  question: string;
+  yes: number;
+  end: string;
+  volume: string;
+};
 
 function sampleMarkets(): Market[] {
   return [
@@ -72,18 +83,20 @@ type Selection = {
   round: boolean;
 };
 
+export const Live = () => <Markets live />;
+
 export function Markets({ live = false }: { live?: boolean }) {
+  const { layout, setLayout } = usePreferences();
+
   const {
-    layout,
-    setLayout,
     query,
     setQuery,
-    search,
+    isSearching,
     toggleSearch,
     reset,
     category,
     setCategory,
-  } = useNavigation();
+  } = useMarketSearch();
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [open, setOpen] = useState(false);
@@ -173,7 +186,7 @@ export function Markets({ live = false }: { live?: boolean }) {
           title={m.markets()}
           toolbar={
             <MarketToolbar
-              search={search}
+              search={isSearching}
               toggleSearch={toggleSearch}
               layout={layout}
               setLayout={setLayout}
@@ -194,7 +207,7 @@ export function Markets({ live = false }: { live?: boolean }) {
             />
           }
         >
-          {search && (
+          {isSearching && (
             <Input
               type="search"
               autoFocus
@@ -205,23 +218,42 @@ export function Markets({ live = false }: { live?: boolean }) {
             />
           )}
           <MarketGrid list={layout === "list"}>
-            {markets.map((market) => (
-              <MarketCard
-                list={layout === "list"}
-                yesLabel={m.yes()}
-                noLabel={m.no()}
-                key={market.question}
-                market={market}
-                onChoose={(outcome) =>
-                  choose({
-                    question: market.question,
-                    yes: market.yes,
-                    outcome,
-                    round: false,
-                  })
-                }
-              />
-            ))}
+            {markets.map(({ symbol, question, yes, end, volume }) => {
+              const trade = (outcome: Outcome) =>
+                choose({ question, yes, outcome, round: false });
+
+              return (
+                <MarketCard
+                  key={question}
+                  list={layout === "list"}
+                  symbol={symbol}
+                  question={question}
+                  title={<button type="button" onClick={() => trade("yes")} />}
+                  chance={<Chance value={yes} />}
+                  ends={end}
+                  aside={
+                    <span className="font-mono text-mono text-secondary">
+                      Vol. {volume}
+                    </span>
+                  }
+                >
+                  <OutcomeButtons
+                    question={question}
+                    yes={
+                      <>
+                        {m.yes()} <span>{yes}¢</span>
+                      </>
+                    }
+                    no={
+                      <>
+                        {m.no()} <span>{100 - yes}¢</span>
+                      </>
+                    }
+                    onChoose={trade}
+                  />
+                </MarketCard>
+              );
+            })}
           </MarketGrid>
           {markets.length === 0 && (
             <EmptyState message={m.empty()}>

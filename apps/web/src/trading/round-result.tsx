@@ -27,7 +27,7 @@ function headline(result: NonNullable<Result>, payout: bigint) {
   return payout > 0n ? m.you_won() : m.not_won();
 }
 
-function ResultDial({ result }: { result: Result }) {
+export function ResultDial({ result }: { result: Result }) {
   if (result === null || result === "Void")
     return (
       <Orbit size="medium" isMoving={result === null}>

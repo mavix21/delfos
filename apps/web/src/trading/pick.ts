@@ -1,9 +1,10 @@
+import { ContractId } from "@delfos/account/release";
 import { Option, Schema } from "effect";
 
 const RETURNING = "return-pick";
 
 const Pick = Schema.Struct({
-  match: Schema.optional(Schema.String),
+  match: Schema.optional(ContractId),
   market: Schema.NullOr(Schema.String),
   action: Schema.Literals(["buy", "sell"]),
   outcome: Schema.Literals(["Yes", "No"]),

@@ -1,20 +1,15 @@
+import { preloadFonts } from "@delfos/ui/fonts";
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+
+import { NotFound } from "../components/not-found";
 import { getLocale } from "../paraglide/runtime.js";
+import { readPreferences } from "../preferences";
 import stylesheet from "../styles.css?url";
-import { preloadFonts } from "@delfos/ui/fonts";
-import type { Theme } from "../components/app-shell";
-
-import { preferences } from "../components/navigation";
-
-type AppSearch = { theme?: Theme } & Partial<ReturnType<typeof preferences>>;
 
 export const Route = createRootRoute({
-  validateSearch: (search): AppSearch => {
-    return search["theme"] === "dark"
-      ? { ...preferences(search), theme: "dark" }
-      : preferences(search);
-  },
+  loader: readPreferences,
+  staleTime: Infinity,
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -27,10 +22,11 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: Document,
+  notFoundComponent: NotFound,
 });
 
 function Document({ children }: { children: ReactNode }) {
-  const { theme = "light" } = Route.useSearch();
+  const { theme } = Route.useLoaderData();
 
   preloadFonts();
 

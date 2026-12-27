@@ -37,11 +37,13 @@ export const stamp = {
   transaction: Schema.String,
 };
 
+export const ProbabilityBps = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: 10000 }),
+);
+
 export const Point = Schema.Struct({
   ...stamp,
-  probabilityBps: Schema.Int.check(
-    Schema.isBetween({ minimum: 0, maximum: 10000 }),
-  ),
+  probabilityBps: ProbabilityBps,
 });
 
 const Verdict = Schema.Tuple([
@@ -161,7 +163,13 @@ export const History = Schema.Struct({
 
 export const Football = Schema.Struct({
   ...covered,
-  matches: Schema.Array(Schema.Struct({ ...roundFields, fixture: Fixture })),
+  matches: Schema.Array(
+    Schema.Struct({
+      ...roundFields,
+      fixture: Fixture,
+      probabilityBps: Schema.NullOr(ProbabilityBps),
+    }),
+  ),
 });
 
 const proposal = Schema.Struct({

@@ -4,6 +4,7 @@ import { Button } from "@delfos/ui/components/button";
 import { VisuallyHidden } from "@delfos/ui/components/layout";
 import { SkeletonBlock } from "@delfos/ui/components/loading";
 import { Layer, Stage } from "@delfos/ui/components/stage";
+import { Link } from "@tanstack/react-router";
 import { Fingerprint } from "lucide-react";
 import {
   lazy,
@@ -15,8 +16,7 @@ import {
 } from "react";
 
 import type { MatchReceipt } from "@delfos/indexer/responses";
-import { MatchResult } from "../markets/football";
-import { useNavigation } from "../components/navigation";
+import { MatchResult } from "../markets/match";
 import { m } from "../paraglide/messages.js";
 import { useAccount } from "./account";
 import { AccountSkeleton } from "./account-skeleton";
@@ -25,7 +25,6 @@ import { type Failure, failures, type Problem } from "./failures";
 import { FormSkeleton } from "./form-skeleton";
 import { LastRound } from "./last-round";
 import type { Offer } from "./offer";
-import type { Setup } from "./passkey";
 import { type Pick, takePick } from "./pick";
 import { PickForm } from "./pick-form";
 import { scrolling } from "./scrolling";
@@ -34,8 +33,10 @@ import { Terms } from "./terms";
 import { Receipt, type ReceiptTrade } from "./receipt";
 import { RoundResult } from "./round-result";
 import { RoundWait } from "./round-wait";
+import { type Match, useTradePlace } from "./trade-place";
 import { useLastRound } from "./use-result";
 import { type useRound, seconds } from "./use-round";
+import { useSetup } from "./use-setup";
 
 const Onboarding = lazy(() => import("./onboarding"));
 
@@ -57,7 +58,8 @@ export function useTrading(
   live: ReturnType<typeof useRound>,
   receipt?: typeof MatchReceipt.Type,
 ) {
-  const { sell, setSell, match, show, openTrade } = useNavigation();
+  const { match, action: opened, isOpen, remember, open } = useTradePlace();
+  const [busyMatch, setBusyMatch] = useState<Match>();
   const [closedMatch, setClosedMatch] = useState<string>();
   const { now, leave: onLeave } = live;
   const market = match ? (receipt?.market ?? null) : live.market;
@@ -71,24 +73,30 @@ export function useTrading(
   const onClosed = match ? () => setClosedMatch(match) : live.close;
   const next = match ? undefined : live.next;
   const hasLeft = live.hasLeft;
-  const previousSell = useRef(sell);
+
+  const visited = useRef<{
+    match: Match | undefined;
+    opened: Pick["action"] | undefined;
+  }>(undefined);
 
   const [pick, setPick] = useState<Pick>({
     market: null,
-    action: sell ? "sell" : "buy",
+    action: "buy",
     outcome: "Yes",
-    input: sell ? null : "2",
+    input: "2",
   });
 
   const [priced, setPriced] = useState<Priced>();
-  const [problem, setProblem] = useState<Failure>();
+  const [failed, setFailed] = useState<{ market: Match; failure: Failure }>();
   const [work, setWork] = useState<"pricing" | "signing">();
   const [trade, setTrade] = useState<ReceiptTrade>();
   const [settled, setSettled] = useState<Settled>();
   const [isReceiptOpen, setReceiptOpen] = useState(false);
   const { account, view, unread, refresh } = useAccount(market, settled);
+  const problem = failed?.market === market ? failed?.failure : undefined;
+  const isPending = Boolean(trade && !trade.settled);
 
-  const [setup, setSetup] = useState<Setup>();
+  const [setup, setSetup] = useSetup(refresh);
   const summary = useRef<HTMLDivElement>(null);
 
   const lastRound = useLastRound(
@@ -179,8 +187,7 @@ export function useTrading(
     if (returning) {
       setPick(returning);
 
-      if (returning.match)
-        openTrade(returning.match, returning.action === "sell");
+      if (returning.match) void open(returning.match, returning.action, true);
     }
   }, []);
 
@@ -215,40 +222,50 @@ export function useTrading(
       left.action === "buy" ? left : { ...left, action: "buy", input: "2" },
     );
     setPriced(undefined);
-    setProblem(undefined);
-    setReceiptOpen(false);
+    setFailed(undefined);
 
-    if (sell) setSell(false);
+    if (!isPending) setReceiptOpen(false);
+
+    if (opened === "sell") remember("buy");
+    else visited.current = undefined;
+
     onLeave();
-  }, [onLeave, sell, setSell]);
+  }, [isPending, onLeave, opened, remember]);
 
   useEffect(() => {
     if (isDone) leave();
   }, [isDone, leave]);
 
   useEffect(() => {
-    if (work || previousSell.current === sell) return;
-    previousSell.current = sell;
+    if (work || !isOpen) return;
+    const last = visited.current;
+    const isSameMarket = !last || last.match === match;
 
-    if (Boolean(sell) === (pick.action === "sell")) return;
+    if (last && isSameMarket && last.opened === opened) return;
+    visited.current = { match, opened };
+    const action = opened ?? (isSameMarket ? pick.action : "buy");
+
+    if (!opened && action === "sell") remember(action);
+
+    if (action === pick.action) return;
 
     setPick((current) => ({
       ...current,
-      action: sell ? "sell" : "buy",
-      input: sell ? null : "2",
+      action,
+      input: action === "sell" ? null : "2",
     }));
     setPriced(undefined);
-    setProblem(undefined);
-  }, [sell, work, pick.action]);
+    setFailed(undefined);
+  }, [isOpen, match, opened, pick.action, remember, work]);
 
   function change(chosen: Pick) {
     setPick({ ...chosen, market: null });
     setPriced(undefined);
-    setProblem(undefined);
+    setFailed(undefined);
   }
 
   function choose(action: Pick["action"], outcome: Pick["outcome"]) {
-    if (work || (isReceiptOpen && !trade?.settled)) return false;
+    if (work || isPending) return false;
     setReceiptOpen(false);
     change({ action, outcome, market, input: action === "buy" ? "2" : null });
 
@@ -258,10 +275,11 @@ export function useTrading(
   async function price(order: TradeOrder, note?: Failure) {
     if (account === undefined) return;
     setPriced(undefined);
-    setProblem(undefined);
+    setFailed(undefined);
 
     if (seconds() >= end) return onClosed();
     setWork("pricing");
+    setBusyMatch(match);
 
     try {
       const [{ requestOffer }] = await Promise.all([
@@ -273,11 +291,11 @@ export function useTrading(
 
       if (!("error" in result)) {
         setPriced({ account, offer: result });
-        setProblem(note);
+        setFailed(note && { market: order.market, failure: note });
       } else if (result.error === "closed") onClosed();
-      else setProblem(result.error);
+      else setFailed({ market: order.market, failure: result.error });
     } catch {
-      setProblem("LedgerUnavailable");
+      setFailed({ market: order.market, failure: "LedgerUnavailable" });
     } finally {
       setWork(undefined);
     }
@@ -288,7 +306,7 @@ export function useTrading(
 
     if (balances && amount > (buy ? balances.cash : held)) {
       setPriced(undefined);
-      setProblem(buy ? "cash" : "holding");
+      setFailed({ market, failure: buy ? "cash" : "holding" });
 
       return;
     }
@@ -305,7 +323,7 @@ export function useTrading(
     const note = requoted.get(failure);
 
     if (!note) {
-      setProblem(failure);
+      setFailed({ market: intent.market, failure });
 
       return;
     }
@@ -320,8 +338,9 @@ export function useTrading(
   async function confirm(confirmed: Offer) {
     if (!confirmed.confirm || !account) return;
     const { intent } = confirmed;
-    setProblem(undefined);
+    setFailed(undefined);
     setWork("signing");
+    setBusyMatch(match);
 
     const signed = await confirmed
       .confirm()
@@ -376,7 +395,7 @@ export function useTrading(
   const idle = lastRound ? <LastRound round={lastRound} /> : null;
 
   const action = matchResult ? (
-    <Button className="min-h-14 grow" onClick={() => show("portfolio")}>
+    <Button className="min-h-14 grow" render={<Link to="/portfolio" />}>
       {m.portfolio()}
     </Button>
   ) : !canTrade ? (
@@ -424,7 +443,7 @@ export function useTrading(
   );
 
   const panel = (
-    <div className="contents nav:col-span-5 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
+    <div className="contents nav:col-span-5 nav:row-span-2 nav:grid nav:grid-cols-1 nav:gap-6 nav:rounded-lg nav:bg-surface nav:p-6 wide:p-8">
       <div className="grid grid-cols-1 gap-4 max-nav:rounded-lg max-nav:bg-surface max-nav:p-4 compact:max-nav:px-5">
         <Stage>
           <Layer isShown={showsForm}>
@@ -436,8 +455,7 @@ export function useTrading(
                 invalid={invalid}
                 hasHolding={held > 0n}
                 onChange={(chosen) => {
-                  if (chosen.action !== pick.action)
-                    setSell(chosen.action === "sell");
+                  if (chosen.action !== pick.action) remember(chosen.action);
                   change(chosen);
                 }}
               />
@@ -523,11 +541,14 @@ export function useTrading(
   return {
     panel,
     choose,
+    trade: (action: Pick["action"], outcome: Pick["outcome"], match?: Match) =>
+      choose(action, outcome) ? open(match, action) : open(busyMatch),
+    openPending: () => open(isPending ? busyMatch : undefined),
     account,
     view,
     unread,
     outcome: ended?.result,
     through: settled?.ledger ?? 0,
-    isPending: Boolean(trade && !trade.settled),
+    isPending,
   };
 }

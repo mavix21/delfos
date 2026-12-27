@@ -1,29 +1,57 @@
-import { useNavigation } from "../components/navigation";
 import { Button } from "@delfos/ui/components/button";
-import { VisuallyHidden } from "@delfos/ui/components/layout";
+import { Page, VisuallyHidden } from "@delfos/ui/components/layout";
+import { NavigationLink } from "@delfos/ui/components/navigation";
 import { Sheet } from "@delfos/ui/components/overlays";
+import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Activity, LayoutGrid, Palette, Wallet } from "lucide-react";
+
+import { AppShell } from "../components/app-shell";
 import { CashPanel } from "../components/panels";
 import { m } from "../paraglide/messages.js";
-import { TabPanel } from "@delfos/ui/components/tabs";
-import { AppShell, type Theme } from "../components/app-shell";
-import { Markets } from "./markets";
-import { Portfolio } from "./portfolio";
-import { Styles } from "./styles";
 
-export type { Theme };
+function Links({ pathname }: { pathname: string }) {
+  return (
+    <>
+      <NavigationLink
+        link={<Link to="/preview" activeOptions={{ exact: true }} />}
+        icon={<LayoutGrid />}
+        isCurrent={pathname === "/preview"}
+      >
+        {m.markets()}
+      </NavigationLink>
+      <NavigationLink
+        dot
+        link={<Link to="/preview/live" />}
+        icon={<Activity />}
+        isCurrent={pathname === "/preview/live"}
+      >
+        {m.live()}
+      </NavigationLink>
+      <NavigationLink
+        link={<Link to="/preview/portfolio" />}
+        icon={<Wallet />}
+        isCurrent={pathname === "/preview/portfolio"}
+      >
+        {m.portfolio()}
+      </NavigationLink>
+      <NavigationLink
+        link={<Link to="/preview/styles" />}
+        icon={<Palette />}
+        isCurrent={pathname === "/preview/styles"}
+      >
+        {m.styles()}
+      </NavigationLink>
+    </>
+  );
+}
 
-export function Preview(props: {
-  theme: Theme;
-  changeTheme: (theme: Theme) => void;
-}) {
-  const { section = "markets", show } = useNavigation();
+export function Preview() {
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
     <AppShell
-      {...props}
-      isPreview
-      section={section}
-      onSection={show}
+      label={m.navigation()}
+      links={<Links pathname={pathname} />}
       balance={
         <>
           <span className="hidden border-l border-hairline py-1 pr-2 pl-8 text-subtitle tabular-nums desktop:block">
@@ -45,19 +73,15 @@ export function Preview(props: {
           </Sheet>
         </>
       }
+      footer={
+        <footer className="mx-auto max-w-page px-4 pb-6 text-caption text-secondary mobile:px-8">
+          {m.sample()}
+        </footer>
+      }
     >
-      <TabPanel value="markets">
-        <Markets />
-      </TabPanel>
-      <TabPanel value="live">
-        <Markets live />
-      </TabPanel>
-      <TabPanel value="portfolio">
-        <Portfolio />
-      </TabPanel>
-      <TabPanel value="styles">
-        <Styles />
-      </TabPanel>
+      <Page key={pathname}>
+        <Outlet />
+      </Page>
     </AppShell>
   );
 }

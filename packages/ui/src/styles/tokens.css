@@ -145,12 +145,19 @@
   --ease-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
   --ease-vaul: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-drawer-height: cubic-bezier(0.25, 1, 0.5, 1);
+  --animate-draw: draw var(--transition-duration-sheet) var(--ease-out-quint)
+    both;
   --animate-update: update var(--transition-duration-press) var(--ease-out-expo);
   --animate-shimmer: shimmer 1.6s var(--ease-in-out-cubic) infinite;
   --animate-spinner: orbit 0.8s linear infinite;
   --animate-orbit: orbit 2.4s linear infinite;
   --animate-drift: orbit 40s linear infinite reverse;
   --animate-breathe: breathe 2.4s ease-in-out infinite;
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
   @keyframes update {
     from {
       opacity: 0.45;
