@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Schema } from "effect";
 
 import { TestnetRpc } from "../btc/rpc.ts";
 import {
@@ -16,12 +16,22 @@ import {
 } from "../house/discovery.ts";
 import { OPENING_WINDOW, ROUND_LENGTH, type Release } from "../house/terms.ts";
 import { send } from "./errand.ts";
-import { Report, Reports, retryable } from "./reports.ts";
+import { Report, Reports, retryable, roundAt, timeOfDay } from "./reports.ts";
 
 const CAPTURE_GRACE = 900;
+const PRIMARY_UNAVAILABLE = 205;
 const CONCURRENT_READS = 8;
 const SHORTEST_REST = 30_000;
 const LONGEST_REST = 900_000;
+
+class PriceUnpublished extends Schema.TaggedError<PriceUnpublished>()(
+  "PriceUnpublished",
+  {},
+) {
+  override get message() {
+    return "Reflector has not published it yet";
+  }
+}
 
 type Result = Exclude<Finality, "Open">;
 
@@ -77,7 +87,13 @@ const captureOrMiss = Effect.fn("captureOrMiss")(function* (
     contract: release.resolver,
     call: ["fix", "--t", String(at)],
     args: [{ u64: String(at) }],
-  });
+  }).pipe(
+    Effect.catchTag("CallRefused", (error) =>
+      Effect.fail(
+        error.code === PRIMARY_UNAVAILABLE ? new PriceUnpublished() : error,
+      ),
+    ),
+  );
 
   const captured = yield* chain.fixing(release.resolver, at);
 
@@ -260,7 +276,7 @@ export const roundKeeper = (release: Release, payer: string) => {
       listed.toReversed(),
       (round) =>
         Effect.map(
-          attempt(`resolve ${round.start}`, isOpenOrUnpaid(round)),
+          attempt(`settle ${roundAt(round.start)}`, isOpenOrUnpaid(round)),
           (pending) => {
             if (pending !== false) unresolved.add(round);
           },
@@ -281,7 +297,7 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     for (const at of [...awaited].toReversed()) {
       yield* attempt(
-        `capture ${at}`,
+        `record the ${timeOfDay(at)} BTC price`,
         captureOrMiss(release, payer, at, now).pipe(
           Effect.andThen(Effect.sync(() => awaited.delete(at))),
         ),
@@ -347,7 +363,7 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     yield* takeNext(
       unresolved,
-      ({ start }) => `resolve ${start}`,
+      ({ start }) => `settle ${roundAt(start)}`,
       (ended) =>
         Effect.map(resolveRound(release, payer, ended), (round) => {
           unsearched.add(round);
@@ -358,7 +374,7 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     yield* takeNext(
       unsearched,
-      ({ start }) => `find the winners of ${start}`,
+      ({ start }) => `find the winners of ${roundAt(start)}`,
       (round) =>
         Effect.map(findClaims(round), (found) => {
           for (const claim of found) claims.add(claim);
@@ -367,13 +383,13 @@ export const roundKeeper = (release: Release, payer: string) => {
 
     yield* takeNext(
       claims,
-      ({ owner, start }) => `pay ${owner} for ${start}`,
+      ({ owner, start }) => `pay ${owner} for ${roundAt(start)}`,
       (claim) => payWinner(payer, claim),
     );
 
     yield* takeNext(
       unreturned,
-      ({ start }) => `return the pool of ${start}`,
+      ({ start }) => `return the pool of ${roundAt(start)}`,
       (round) => returnPool(payer, round),
     );
   });

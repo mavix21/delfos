@@ -9,7 +9,7 @@ import {
   ListingOutcome,
 } from "../house/listing.ts";
 import { OPENING_WINDOW, ROUND_LENGTH, type Release } from "../house/terms.ts";
-import { Report, Reports, retryable } from "./reports.ts";
+import { Report, Reports, retryable, roundAt } from "./reports.ts";
 
 const LISTING_LIMIT = "2 minutes";
 
@@ -54,7 +54,7 @@ export const listingKeeper = (
     }
 
     const outcome = yield* attempt(
-      `list ${start}`,
+      `open ${roundAt(start)}`,
       listBtcRound(release, start, house).pipe(
         Effect.provideService(ListingAllowed, allowed),
       ),

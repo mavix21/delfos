@@ -46,41 +46,17 @@ export const fixtureOf = ({ id, homeTeam, awayTeam, utcDate }: Match) => ({
   kickoff: Date.parse(utcDate) / 1000,
 });
 
-const sameFixture = Schema.toEquivalence(Fixture);
-
-export function outcome(fixture: typeof Fixture.Type, match: Match) {
-  const { home, away } = match.score.fullTime;
-
-  if (
-    match.status !== "FINISHED" ||
-    !sameFixture(fixture, fixtureOf(match)) ||
-    home === null ||
-    away === null
-  )
-    return null;
-
-  const winner =
-    home > away ? "HOME_TEAM" : home === away ? "DRAW" : "AWAY_TEAM";
-
-  if (match.score.winner !== winner) return null;
-
-  return home > away ? "Yes" : "No";
-}
-
-const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
-  path: string,
+export const readJson = Effect.fn("readJson")(function* <S extends Schema.Top>(
+  source: string,
+  url: string,
   schema: S,
+  headers: Readonly<Record<string, string>> = {},
 ) {
-  const token = yield* Config.Redacted("FOOTBALL_DATA_TOKEN");
-  const failed = new ChainUnavailable({ operation: "read football-data.org" });
+  const failed = new ChainUnavailable({ operation: `read ${source}` });
 
   const response = yield* Effect.tryPromise({
     try: async (signal) => {
-      const result = await fetch("https://api.football-data.org/v4/" + path, {
-        signal,
-        redirect: "error",
-        headers: { "X-Auth-Token": Redacted.value(token) },
-      });
+      const result = await fetch(url, { signal, redirect: "error", headers });
 
       if (!result.ok) throw failed;
 
@@ -91,6 +67,20 @@ const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
 
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(
     response,
+  );
+});
+
+const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
+  path: string,
+  schema: S,
+) {
+  const token = yield* Config.Redacted("FOOTBALL_DATA_TOKEN");
+
+  return yield* readJson(
+    "football-data.org",
+    "https://api.football-data.org/v4/" + path,
+    schema,
+    { "X-Auth-Token": Redacted.value(token) },
   );
 });
 

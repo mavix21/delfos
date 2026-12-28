@@ -16,6 +16,7 @@ import { Attempts, type Attempt } from "../house/journal.ts";
 import { ListingOutcome } from "../house/listing.ts";
 import { BTC_SEED, roundOf } from "../house/terms.ts";
 import { SignerAlias } from "../release-schema.ts";
+import { announceSpending } from "./announce.ts";
 import { keepRounds } from "./keeper.ts";
 import { ReleaseWatch, type ReleaseHealth } from "./release-watch.ts";
 import { Report, Reports } from "./reports.ts";
@@ -61,22 +62,26 @@ const keep = Effect.fn("keep")(function* (
 ) {
   const reports: Array<Report> = [];
 
+  const collected = Layer.succeed(
+    Reports,
+    Reports.of({
+      publish: (report) => Effect.sync(() => void reports.push(report)),
+    }),
+  );
+
   const fiber = yield* keepRounds(RELEASE, {
     house: SignerAlias.make("house"),
     payer: SignerAlias.make("payer"),
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        fakeHouseChain(RELEASE, ledger),
+        announceSpending.pipe(
+          Layer.provide(fakeHouseChain(RELEASE, ledger)),
+          Layer.provideMerge(collected),
+        ),
         fakeTestnetRpc(RELEASE, ledger),
         journal,
         Layer.succeed(ReleaseWatch, ReleaseWatch.of({ inspect })),
-        Layer.succeed(
-          Reports,
-          Reports.of({
-            publish: (report) => Effect.sync(() => void reports.push(report)),
-          }),
-        ),
       ),
     ),
     Effect.forkChild,
@@ -104,7 +109,7 @@ const coverage = (reports: ReadonlyArray<Report>, time: number) => {
 
 describe("round keeper", () => {
   it.effect(
-    "captures each grid time once published, lists the round, resolves it and recovers its seed",
+    "captures each grid time once published, lists the round, resolves it, recovers its seed and says what each signature spends",
     () =>
       Effect.gen(function* () {
         const ledger = testnet(START - 5);
@@ -122,6 +127,17 @@ describe("round keeper", () => {
           START + 340,
         );
         assert.deepStrictEqual(coverage(reports, START), AGREEING);
+        assert.deepStrictEqual(
+          reports
+            .filter(Report.$is("Signed"))
+            .map(({ signer, name, usdc }) => [signer, name, usdc])
+            .slice(0, 3),
+          [
+            ["payer", "fix", 0n],
+            ["house", "list_round", BTC_SEED],
+            ["payer", "fix", 0n],
+          ],
+        );
       }),
   );
 

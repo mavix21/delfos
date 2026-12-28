@@ -70,6 +70,11 @@ export interface MarketState {
 
 export type TransactionStatus = "success" | "failed" | "missing";
 
+export interface Charge {
+  readonly succeeded: boolean;
+  readonly fee: number;
+}
+
 export interface SignedTransaction {
   readonly transaction: string;
   readonly xdr: string;
@@ -127,6 +132,7 @@ export class HouseChain extends Context.Service<
       envelope: Schema.Json,
     ): Effect.Effect<SignedTransaction, ChainUnavailable>;
     submit(signed: SignedTransaction): Effect.Effect<void, SubmissionUnknown>;
+    charge(transaction: string): Effect.Effect<Charge | null, ChainUnavailable>;
     status(
       transaction: string,
     ): Effect.Effect<TransactionStatus, ChainUnavailable>;
@@ -225,7 +231,37 @@ export class HouseChain extends Context.Service<
               }),
             );
 
+        const charge = (transaction: string) => {
+          const operation = `read transaction ${transaction}`;
+
+          return run(operation, [
+            "tx",
+            "fetch",
+            "result",
+            "--hash",
+            transaction,
+            "--output",
+            "json",
+            ...TESTNET_FLAGS,
+          ]).pipe(
+            Effect.flatMap((output) => {
+              if (output === "") return Effect.succeed(null);
+
+              return decode(
+                operation,
+                TransactionResult,
+              )(output).pipe(
+                Effect.map(({ fee_charged, result }): Charge => ({
+                  succeeded: Schema.is(Succeeded)(result),
+                  fee: fee_charged,
+                })),
+              );
+            }),
+          );
+        };
+
         return HouseChain.of({
+          charge,
           ledgerTime: Effect.gen(function* () {
             const latest = yield* read(
               "read the latest ledger",
@@ -378,35 +414,14 @@ export class HouseChain extends Context.Service<
               Effect.asVoid,
               Effect.mapError(() => new SubmissionUnknown({ transaction })),
             ),
-          status: (transaction) => {
-            const operation = `read transaction ${transaction}`;
+          status: (transaction) =>
+            charge(transaction).pipe(
+              Effect.map((charged): TransactionStatus => {
+                if (charged === null) return "missing";
 
-            return run(operation, [
-              "tx",
-              "fetch",
-              "result",
-              "--hash",
-              transaction,
-              "--output",
-              "json",
-              ...TESTNET_FLAGS,
-            ]).pipe(
-              Effect.flatMap((output) => {
-                if (output === "") {
-                  return Effect.succeed<TransactionStatus>("missing");
-                }
-
-                return decode(
-                  operation,
-                  TransactionResult,
-                )(output).pipe(
-                  Effect.map(({ result }): TransactionStatus =>
-                    Schema.is(Succeeded)(result) ? "success" : "failed",
-                  ),
-                );
+                return charged.succeeded ? "success" : "failed";
               }),
-            );
-          },
+            ),
         });
       }),
     );
@@ -475,4 +490,7 @@ const PoolJson = Schema.Union([Schema.Literals(["Empty", "Paid"]), FundedPool]);
 
 const Succeeded = Schema.Struct({ tx_success: Schema.Json });
 
-const TransactionResult = Schema.Struct({ result: Schema.Json });
+const TransactionResult = Schema.Struct({
+  fee_charged: Schema.FiniteFromString,
+  result: Schema.Json,
+});

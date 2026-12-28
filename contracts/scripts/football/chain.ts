@@ -7,10 +7,11 @@ import { fixtureMarket } from "../house/identity.ts";
 import { HouseAccount } from "../house/terms.ts";
 import { ReleaseDrift } from "../house/listing.ts";
 import { ContractId, TESTNET_FLAGS, TESTNET_USDC } from "../release-schema.ts";
+import { inTurn } from "../house/turns.ts";
 import { StellarCli } from "../stellar-cli.ts";
 import { Fixture } from "./feed.ts";
 
-const factory = ContractId.make(plan.factory);
+export const factory = ContractId.make(plan.factory);
 export const resolver = ContractId.make(plan.resolver);
 const provider = btc.provider;
 const bond = "100000000";
@@ -66,7 +67,7 @@ const read = Effect.fn("footballRead")(function* <S extends Schema.Top>(
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(raw);
 });
 
-export const checkedMarket = Effect.fn("checkedMarket")(function* (id: number) {
+export const verifyEventCode = Effect.gen(function* () {
   const chain = yield* HouseChain;
 
   if (
@@ -74,6 +75,10 @@ export const checkedMarket = Effect.fn("checkedMarket")(function* (id: number) {
     (yield* chain.directCode(resolver)) !== plan.resolverHash
   )
     return yield* new ReleaseDrift({ field: "event code" });
+});
+
+export const checkedMarket = Effect.fn("checkedMarket")(function* (id: number) {
+  yield* verifyEventCode;
   const { arbiter } = yield* read(factory, Terms, ["terms"]);
 
   return { market: ContractId.make(fixtureMarket(factory, id)), arbiter };
@@ -92,7 +97,7 @@ export const listing = (market: ContractId) =>
     market,
   ]);
 
-const signed = Effect.fn("signed")(function* (
+const signAndSubmit = Effect.fn("signAndSubmit")(function* (
   invocation: Invocation,
   args: ReadonlyArray<Schema.Json>,
   children: ReadonlyArray<Schema.Json>,
@@ -122,6 +127,12 @@ const signed = Effect.fn("signed")(function* (
 
   return transaction.transaction;
 });
+
+const signed = (
+  invocation: Invocation,
+  args: ReadonlyArray<Schema.Json>,
+  children: ReadonlyArray<Schema.Json>,
+) => signAndSubmit(invocation, args, children).pipe(inTurn(invocation.signer));
 
 const transfer = (to: ContractId, amount: string) =>
   call(
