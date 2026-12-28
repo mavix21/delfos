@@ -222,7 +222,7 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
   const listing = listMatches(
     signers.house,
     {
-      unsettled: () => [...tracked.keys()],
+      tracked: () => [...tracked.keys()],
       has: (market) => found.has(market),
       add: track,
     },

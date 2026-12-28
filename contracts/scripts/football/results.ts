@@ -247,7 +247,7 @@ export function kickoffProblem(
 
   const second = readPremierLeague(fixtureOf(match), premierLeague);
 
-  return Reading.$is("Unfinished")(second)
+  return Reading.$is("Unfinished")(second) && second.status === "PreMatch"
     ? null
     : `the Premier League says ${describe(second)}`;
 }

@@ -82,8 +82,8 @@ export function chooseMatches({
         one.kickoff - other.kickoff || one.id - other.id,
     );
 
-  const deposits = BigInt(unresolved + 1) * MATCH_BOND;
-  const isFunded = funds >= KEPT_FOR_ROUNDS + MATCH_SEED + deposits;
+  const bonds = BigInt(unresolved + 1) * MATCH_BOND;
+  const isFunded = funds >= KEPT_FOR_ROUNDS + MATCH_SEED + bonds;
 
   for (const { match, fixture } of upcoming) {
     const problem = kickoffProblem(match, premierLeague);
@@ -103,22 +103,20 @@ export function chooseMatches({
   return choices;
 }
 
-const fundsWithOpenRounds = Effect.fn("fundsWithOpenRounds")(function* (
+const fundsWithOpenRound = Effect.fn("fundsWithOpenRound")(function* (
   now: number,
 ) {
   const chain = yield* HouseChain;
-  const current = now - (now % ROUND_LENGTH);
-  let funds = 0n;
 
-  for (const start of [current - ROUND_LENGTH, current]) {
-    const round = yield* chain.marketAt(ContractId.make(btc.factory), start);
-
-    if (round !== null && (yield* chain.isPoolFunded(round))) funds += BTC_SEED;
-  }
-
-  return (
-    funds + (yield* chain.balance(ContractId.make(btc.usdc), btc.provider))
+  const round = yield* chain.marketAt(
+    ContractId.make(btc.factory),
+    now - (now % ROUND_LENGTH),
   );
+
+  const isOpen = round !== null && (yield* chain.isPoolFunded(round));
+  const held = yield* chain.balance(ContractId.make(btc.usdc), btc.provider);
+
+  return isOpen ? held + BTC_SEED : held;
 });
 
 const isUnresolved = Effect.fn("isUnresolved")(function* (market: ContractId) {
@@ -126,7 +124,7 @@ const isUnresolved = Effect.fn("isUnresolved")(function* (market: ContractId) {
 });
 
 export interface KnownMatches {
-  readonly unsettled: () => ReadonlyArray<ContractId>;
+  readonly tracked: () => ReadonlyArray<ContractId>;
   has(market: ContractId): boolean;
   add(market: ContractId): void;
 }
@@ -179,9 +177,8 @@ export const listMatches = Effect.fn("listMatches")(function* <
       now,
       matches: matches.filter((match) => !known.has(marketOf(match))),
       premierLeague,
-      unresolved: (yield* Effect.filter(known.unsettled(), isUnresolved))
-        .length,
-      funds: yield* fundsWithOpenRounds(now),
+      unresolved: (yield* Effect.filter(known.tracked(), isUnresolved)).length,
+      funds: yield* fundsWithOpenRound(now),
     });
 
     for (const choice of choices) {
