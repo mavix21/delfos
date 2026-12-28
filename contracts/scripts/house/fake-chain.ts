@@ -481,6 +481,15 @@ export const fakeHouseChain = (release: Release, ledger: Ledger) => {
             return yield* new SubmissionUnknown({ transaction });
           }
         }),
+      charge: (transaction) =>
+        Effect.sync(() =>
+          ledger.transactions.has(transaction)
+            ? {
+                succeeded: ledger.transactions.get(transaction) === "success",
+                fee: ledger.fee,
+              }
+            : null,
+        ),
       status: (transaction) =>
         Effect.sync(() => ledger.transactions.get(transaction) ?? "missing"),
     }),

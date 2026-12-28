@@ -8,6 +8,7 @@
     "./api": "./src/api.ts"
   },
   "scripts": {
+    "dev": "bun --env-file=../../apps/web/.dev.vars src/run.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

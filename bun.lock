@@ -58,6 +58,7 @@
       "name": "@delfos/contracts",
       "version": "0.0.0",
       "dependencies": {
+        "@delfos/relayer": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {

@@ -18,6 +18,8 @@ export const Fixture = Schema.Struct({
   kickoff: Schema.Int,
 });
 
+export type Fixture = typeof Fixture.Type;
+
 const Match = Schema.Struct({
   competition: Schema.Struct({ code: Schema.Literal("PL") }),
   id: MatchId,
@@ -46,41 +48,17 @@ export const fixtureOf = ({ id, homeTeam, awayTeam, utcDate }: Match) => ({
   kickoff: Date.parse(utcDate) / 1000,
 });
 
-const sameFixture = Schema.toEquivalence(Fixture);
-
-export function outcome(fixture: typeof Fixture.Type, match: Match) {
-  const { home, away } = match.score.fullTime;
-
-  if (
-    match.status !== "FINISHED" ||
-    !sameFixture(fixture, fixtureOf(match)) ||
-    home === null ||
-    away === null
-  )
-    return null;
-
-  const winner =
-    home > away ? "HOME_TEAM" : home === away ? "DRAW" : "AWAY_TEAM";
-
-  if (match.score.winner !== winner) return null;
-
-  return home > away ? "Yes" : "No";
-}
-
-const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
-  path: string,
+export const readJson = Effect.fn("readJson")(function* <S extends Schema.Top>(
+  source: string,
+  url: string,
   schema: S,
+  headers: Readonly<Record<string, string>> = {},
 ) {
-  const token = yield* Config.Redacted("FOOTBALL_DATA_TOKEN");
-  const failed = new ChainUnavailable({ operation: "read football-data.org" });
+  const failed = new ChainUnavailable({ operation: `read ${source}` });
 
   const response = yield* Effect.tryPromise({
     try: async (signal) => {
-      const result = await fetch("https://api.football-data.org/v4/" + path, {
-        signal,
-        redirect: "error",
-        headers: { "X-Auth-Token": Redacted.value(token) },
-      });
+      const result = await fetch(url, { signal, redirect: "error", headers });
 
       if (!result.ok) throw failed;
 
@@ -94,6 +72,20 @@ const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
   );
 });
 
+const request = Effect.fn("footballData")(function* <S extends Schema.Top>(
+  path: string,
+  schema: S,
+) {
+  const token = yield* Config.Redacted("FOOTBALL_DATA_TOKEN");
+
+  return yield* readJson(
+    "football-data.org",
+    "https://api.football-data.org/v4/" + path,
+    schema,
+    { "X-Auth-Token": Redacted.value(token) },
+  );
+});
+
 export const readMatch = (id: number) =>
   request("matches/" + id, Match).pipe(
     Effect.filterOrFail(
@@ -102,16 +94,27 @@ export const readMatch = (id: number) =>
     ),
   );
 
-export function fixtures(date: string) {
-  const until = new Date(Date.parse(date) + 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+const DAY = 86_400;
 
-  return request(
-    "competitions/PL/matches?dateFrom=" + date + "&dateTo=" + until,
+const dateOf = (time: number) =>
+  new Date(time * 1000).toISOString().slice(0, 10);
+
+export const datesAround = (from: number, until: number) => ({
+  date: dateOf(from),
+  nextDate: dateOf(until + DAY),
+});
+
+export const matchesBetween = (date: string, nextDate: string) =>
+  request(
+    "competitions/PL/matches?dateFrom=" + date + "&dateTo=" + nextDate,
     Schema.Struct({ matches: Schema.Array(Match) }),
-  ).pipe(
-    Effect.map(({ matches }) =>
+  ).pipe(Effect.map(({ matches }) => matches));
+
+export function fixtures(date: string) {
+  const day = Date.parse(date) / 1000;
+
+  return matchesBetween(date, dateOf(day + DAY)).pipe(
+    Effect.map((matches) =>
       matches.flatMap((match) =>
         match.utcDate.startsWith(date) ? [fixtureOf(match)] : [],
       ),

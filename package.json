@@ -18,6 +18,7 @@
     "prepare": "git config core.hooksPath .githooks && effect-tsgo patch --typescript",
     "setup": "bun tools/setup.ts",
     "db:migrate": "bun --env-file=apps/web/.dev.vars packages/relayer/scripts/migrate.ts",
+    "restock:house": "bun run --cwd contracts restock:house",
     "rehearse": "bun packages/relayer/scripts/rehearse.ts",
     "sponsorship": "bun --env-file=apps/web/.dev.vars packages/relayer/scripts/operate.ts",
     "lint": "bun tools/comments/check.ts && bun tools/check-utilities.ts && oxlint",
@@ -27,9 +28,9 @@
     "check": "bun run format:check && bun run lint && bun run typecheck",
     "build": "turbo build",
     "test": "turbo test",
-    "dev": "turbo dev",
+    "dev": "turbo dev --continue=always",
     "e2e": "bun run --cwd apps/web e2e",
-    "index:rounds": "bun packages/indexer/src/run.ts"
+    "index:rounds": "bun run --cwd packages/indexer dev"
   },
   "dependencies": {
     "effect": "catalog:"

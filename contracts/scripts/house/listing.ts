@@ -19,6 +19,7 @@ import {
   type ListingRequest,
   type Round,
 } from "./terms.ts";
+import { inTurn } from "./turns.ts";
 
 const CAPTURE_POLL = "3 seconds";
 
@@ -230,6 +231,40 @@ const broadcast = Effect.fn("broadcast")(function* (
   );
 });
 
+const signListing = Effect.fn("signListing")(function* (
+  release: Release,
+  round: Round,
+  signer: string,
+) {
+  const chain = yield* HouseChain;
+
+  const envelope = yield* chain.prepare({
+    contract: release.factory,
+    signer,
+    call: [
+      "list_round",
+      "--start",
+      String(round.start),
+      "--amount",
+      String(round.listing.amount),
+    ],
+  });
+
+  const approved = yield* approve(release, round, envelope);
+
+  if (!(yield* listingAllowed)) return skipped("paused");
+
+  const signed = yield* chain.sign(signer, approved);
+
+  yield* (yield* Attempts).record({
+    factory: release.factory,
+    start: round.start,
+    ...signed,
+  });
+
+  return yield* broadcast(release, round, signed);
+});
+
 const attempt = Effect.fn("attempt")(function* (
   release: Release,
   round: Round,
@@ -261,31 +296,7 @@ const attempt = Effect.fn("attempt")(function* (
     return skipped("unfunded");
   }
 
-  const envelope = yield* chain.prepare({
-    contract: release.factory,
-    signer,
-    call: [
-      "list_round",
-      "--start",
-      String(round.start),
-      "--amount",
-      String(round.listing.amount),
-    ],
-  });
-
-  const approved = yield* approve(release, round, envelope);
-
-  if (!(yield* listingAllowed)) return skipped("paused");
-
-  const signed = yield* chain.sign(signer, approved);
-
-  yield* (yield* Attempts).record({
-    factory: release.factory,
-    start: round.start,
-    ...signed,
-  });
-
-  return yield* broadcast(release, round, signed);
+  return yield* signListing(release, round, signer).pipe(inTurn(signer));
 });
 
 const resume = Effect.fn("resume")(function* (
@@ -312,7 +323,7 @@ const resume = Effect.fn("resume")(function* (
   const expired = (yield* chain.ledgerTime) >= round.start + OPENING_WINDOW;
 
   if (status === "missing" && !expired)
-    return yield* broadcast(release, round, previous);
+    return yield* broadcast(release, round, previous).pipe(inTurn(signer));
 
   yield* attempts.forget(round.start, release.factory);
 

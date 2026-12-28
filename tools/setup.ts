@@ -64,4 +64,4 @@ run("install");
 
 run("run", "--cwd", "packages/relayer", "provision");
 
-report("done. Start the app with `bun run dev`.");
+report("done. Start the app, the indexer and the keeper with `bun run dev`.");

@@ -15,7 +15,14 @@
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "FOOTBALL_DATA_TOKEN",
+        "LIST_MATCHES",
+        "STELLAR_*",
+        "XDG_CONFIG_HOME"
+      ]
     },
     "@delfos/relayer#test": {
       "cache": false

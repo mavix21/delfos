@@ -9,6 +9,7 @@
     "./database": "./src/database.ts",
     "./gate": "./src/gate/gate.ts",
     "./onboarding": "./src/onboarding.ts",
+    "./restock": "./scripts/restock.ts",
     "./settings": "./src/gate/settings.ts",
     "./test/database": "./src/test/database.ts"
   },
