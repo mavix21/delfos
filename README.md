@@ -94,19 +94,9 @@ On `/`, choose **Try with test money**, then **Save a passkey**. Local developme
 
 Add `--filter=@delfos/web`, or another job's name, to run one alone.
 
-The keeper signs with two [Stellar CLI](https://developers.stellar.org/docs/tools/cli) keys. `delfos-testnet-house` must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `delfos-testnet-deployer` pays the fees of captures, resolutions and payouts and needs only test XLM. Without both keys the keeper says so and stops, and the app and the indexer follow the markets the house keeps elsewhere.
+The keeper signs with two [Stellar CLI](https://developers.stellar.org/docs/tools/cli) keys. `delfos-testnet-house` must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `delfos-testnet-deployer` pays the fees of captures, resolutions and payouts and needs only test XLM. `bun run restock:house` tops the house up to $500 outside its open pools, or to the amount you add, such as `bun run restock:house 800`. It buys $100 at a time with the house's own test XLM, for at most 80 test XLM a purchase and 800 a day, and prints a link to each one. It is safe while the keeper runs: it buys only after a round's opening window has passed, so it can wait up to three minutes. Without both keys the keeper says so and stops, and the app and the indexer follow the markets the house keeps elsewhere.
 
-The keeper prints one line per event, starting with what happened:
-
-| Line                        | Meaning                                                                                        |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `SIGNED`                    | Which key signed which contract call, the test USDC it moves and the most its fee can be       |
-| `SENT`, `FAILED`, `UNKNOWN` | The transaction, with the fee it was charged and the fees since the keeper started             |
-| `PRICE`, `ROUND`, `RESULT`  | A recorded BTC price, a round opened or why not, and a result                                  |
-| `MATCH`                     | What a match waits for, with what each score source says                                       |
-| `PAID`, `POOL`, `DEPOSIT`   | A winner paid, or a pool or a deposit back with the house                                      |
-| `FEEDS`                     | Feed problems, upgraded feeds and storage to renew with `bun run release:testnet --mode renew` |
-| `RETRYING`, `PROBLEM`       | What it could not do yet, and a payout a contract refused                                      |
+The keeper prints one plain line per event. `SIGNED` names the key, the contract call, the test USDC it moves and the most its fee can be; `SENT` gives the fee charged, the fees since the keeper started and a link to the transaction. `MATCH` says what a match waits for and what each score source says. `FEEDS` lists feed problems, upgraded feeds and storage to renew with `bun run release:testnet --mode renew`.
 
 ### Football on testnet
 
@@ -130,21 +120,22 @@ For hosted registration, serve the Worker on two exclusive HTTPS hosts. Set `REL
 
 Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes. The avatar opens language and appearance settings. A cookie remembers the theme.
 
-| Command                | What it does                                                              |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `bun run setup`        | Prepare this machine; safe to run again                                   |
-| `bun run db:migrate`   | Apply pending migrations to `DATABASE_URL`                                |
-| `bun run index:rounds` | Run the indexer alone                                                     |
-| `bun run sponsorship`  | Show capacity; pause or resume sponsorship or funding; restock test money |
-| `bun run rehearse`     | Rehearse accounts, credits and trades on testnet with throwaway keys      |
-| `bun run dev`          | Start the app, the indexer and the keeper                                 |
-| `bun run build`        | Build the UI package, Worker and contract Wasm                            |
-| `bun run test`         | Build, then run the package, contract and script tests                    |
-| `bun run check`        | Format check, lint and typecheck                                          |
-| `bun run format`       | Format with `oxfmt`                                                       |
-| `bun run format:check` | Verify formatting                                                         |
-| `bun run lint`         | Check comments, Tailwind utilities and run Oxlint                         |
-| `bun run typecheck`    | `tsc` on the root project, then `turbo typecheck`                         |
+| Command                 | What it does                                                              |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `bun run setup`         | Prepare this machine; safe to run again                                   |
+| `bun run db:migrate`    | Apply pending migrations to `DATABASE_URL`                                |
+| `bun run index:rounds`  | Run the indexer alone                                                     |
+| `bun run sponsorship`   | Show capacity; pause or resume sponsorship or funding; restock test money |
+| `bun run restock:house` | Buy test USDC for the house until it holds $500                           |
+| `bun run rehearse`      | Rehearse accounts, credits and trades on testnet with throwaway keys      |
+| `bun run dev`           | Start the app, the indexer and the keeper                                 |
+| `bun run build`         | Build the UI package, Worker and contract Wasm                            |
+| `bun run test`          | Build, then run the package, contract and script tests                    |
+| `bun run check`         | Format check, lint and typecheck                                          |
+| `bun run format`        | Format with `oxfmt`                                                       |
+| `bun run format:check`  | Verify formatting                                                         |
+| `bun run lint`          | Check comments, Tailwind utilities and run Oxlint                         |
+| `bun run typecheck`     | `tsc` on the root project, then `turbo typecheck`                         |
 
 Run the browser checks against a fresh build. Install the Chromium shell once.
 

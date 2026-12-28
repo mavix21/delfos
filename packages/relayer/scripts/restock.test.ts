@@ -3,14 +3,14 @@ import {
   Asset,
   Keypair,
   Networks,
-  type Transaction,
+  Transaction,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, vi } from "vitest";
 
-import { restock, RestockRefused } from "./restock.ts";
+import { buyLot, restock, RestockRefused } from "./restock.ts";
 
 const TODAY = "2027-01-15T08:00:00Z";
 
@@ -35,7 +35,7 @@ const testnet = () => ({
   lumens: "1000.0000000",
   payments: [[purchase("49.0000000", "2027-01-14T23:59:59Z")]],
   offers: [
-    { source_amount: "60.0000000", path: [] as const },
+    { source_amount: "60.0000000", path: [] },
     {
       source_amount: "49.3360709",
       path: [{ asset_code: hop.getCode(), asset_issuer: hop.getIssuer() }],
@@ -133,8 +133,46 @@ it.effect.each([
 
     assert.deepStrictEqual(
       yield* Effect.flip(restock(treasury)),
-      new RestockRefused({ reason }),
+      new RestockRefused({ buyer: "treasury", reason }),
     );
+    assert.deepStrictEqual(submitted, []);
+  }),
+);
+
+const house = (signed: (purchase: Transaction) => Transaction) => ({
+  name: "house" as const,
+  address,
+  sign: (envelope: string) =>
+    Effect.sync(() =>
+      signed(new Transaction(envelope, Networks.TESTNET)).toXdr(),
+    ),
+});
+
+it.effect("buys for the house above the treasury's price limit", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(TODAY));
+    world.offers = [{ source_amount: "62.1488136", path: [] }];
+
+    yield* buyLot(house((purchase) => purchase));
+
+    const [, bought] = submitted;
+
+    assert(bought?.type === "pathPaymentStrictReceive");
+    assert.strictEqual(bought.sendMax, "80.0000000");
+  }),
+);
+
+it.effect("sends nothing when the signer returns another purchase", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(TODAY));
+
+    const another = house((purchase) =>
+      TransactionBuilder.cloneFrom(purchase, { fee: "20000" }).build(),
+    );
+
+    const refused = yield* Effect.flip(buyLot(another));
+
+    assert.strictEqual(refused._tag, "SetupFailed");
     assert.deepStrictEqual(submitted, []);
   }),
 );

@@ -118,7 +118,8 @@ const SKIPS: Record<SkipReason, string> = {
   window_closed: "it was too late to open it",
   no_opening: "no opening price was recorded in time",
   divergent_opening: "the opening prices disagree",
-  unfunded: "the house does not hold the $250 it needs",
+  unfunded:
+    "the house does not hold the $250 it needs, and `bun run restock:house` buys more",
 };
 
 const describeListing = ListingOutcome.$match({
