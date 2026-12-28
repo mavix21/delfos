@@ -5,7 +5,9 @@ import { Config, Console, Effect, Layer, Schema } from "effect";
 
 import { TestnetRpc } from "./btc/rpc.ts";
 import { Manifest } from "./btc/schema.ts";
+import { MATCH_SEED } from "./football/chain.ts";
 import { keepMatches } from "./football/keeper.ts";
+import { MOST_UNRESOLVED } from "./football/listings.ts";
 import { HouseChain } from "./house/chain.ts";
 import { Attempts } from "./house/journal.ts";
 import { InvalidRelease } from "./house/listing.ts";
@@ -114,14 +116,31 @@ const announceSigners = Effect.fn("announceSigners")(function* (
     yield* Console.log(
       `${payer} pays the fees of prices, results and payouts with ${lumens(yield* chain.balance(TESTNET_LUMENS, payerAddress))}.`,
     );
+});
 
-  yield* Config.Redacted("FOOTBALL_DATA_TOKEN").pipe(
-    Effect.catch(() =>
-      Console.log(
-        "FOOTBALL_DATA_TOKEN is not set, so a match result needs both the Premier League and TheSportsDB.",
-      ),
+const shouldListMatches = Effect.gen(function* () {
+  const isAllowed = yield* Config.Boolean("LIST_MATCHES").pipe(
+    Config.withDefault(true),
+    Effect.mapError(
+      () => new InvalidRequest({ problem: "LIST_MATCHES must be on or off" }),
     ),
   );
+
+  if (!(yield* Effect.isSuccess(Config.Redacted("FOOTBALL_DATA_TOKEN")))) {
+    yield* Console.log(
+      "FOOTBALL_DATA_TOKEN is not set, so no new match is listed and a match result needs both the Premier League and TheSportsDB.",
+    );
+
+    return false;
+  }
+
+  yield* Console.log(
+    isAllowed
+      ? `Upcoming matches are listed on their own with ${dollars(MATCH_SEED)} each, up to ${MOST_UNRESOLVED} unresolved at once. LIST_MATCHES=off stops that.`
+      : "LIST_MATCHES is off, so no new match is listed.",
+  );
+
+  return isAllowed;
 });
 
 const main = Effect.gen(function* () {
@@ -144,10 +163,12 @@ const main = Effect.gen(function* () {
       Effect.catch(({ message }) => Console.log(message)),
     );
 
-    yield* Effect.all([keepRounds(manifest, request), keepMatches(request)], {
-      concurrency: "unbounded",
-      discard: true,
-    });
+    const listsMatches = yield* shouldListMatches;
+
+    yield* Effect.all(
+      [keepRounds(manifest, request), keepMatches(request, listsMatches)],
+      { concurrency: "unbounded", discard: true },
+    );
   }).pipe(
     Effect.provide(
       Layer.mergeAll(

@@ -17,6 +17,7 @@ import {
   resolver,
   verifyEventCode,
 } from "./chain.ts";
+import { listMatches } from "./listings.ts";
 import { readVerdict, Verdict } from "./results.ts";
 
 const POLL = "1 minute";
@@ -165,12 +166,20 @@ export const tendMatch = Effect.fn("tendMatch")(function* (
 
 export const keepMatches = Effect.fn("keepMatches")(function* (
   signers: Signers,
+  listsMatches: boolean,
 ) {
   const attempt = retryable();
   const { publish } = yield* Reports;
   const found = new Set<ContractId>();
   const tracked = new Map<ContractId, string | null>();
   let searchedThrough = 0;
+
+  const track = (market: ContractId) => {
+    if (found.has(market)) return;
+
+    found.add(market);
+    tracked.set(market, null);
+  };
 
   const findListed = Effect.gen(function* () {
     const rpc = yield* TestnetRpc;
@@ -185,10 +194,7 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
 
       const [, { address: market }] = topicJson;
 
-      if (found.has(market)) continue;
-
-      found.add(market);
-      tracked.set(market, null);
+      track(market);
     }
 
     searchedThrough = closeTime;
@@ -213,5 +219,18 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
     yield* Effect.sleep(POLL);
   });
 
-  return yield* Effect.forever(pass);
+  const listing = listMatches(
+    signers.house,
+    {
+      unsettled: () => [...tracked.keys()],
+      has: (market) => found.has(market),
+      add: track,
+    },
+    findListed,
+  );
+
+  return yield* Effect.all(
+    [Effect.forever(pass), listsMatches ? listing : Effect.void],
+    { concurrency: "unbounded", discard: true },
+  );
 });

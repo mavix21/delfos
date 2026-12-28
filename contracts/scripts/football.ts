@@ -1,9 +1,9 @@
 import { Console, Effect, Layer, Schema } from "effect";
 import { TestnetRpc } from "./btc/rpc.ts";
-import { checkedMarket, list, listed } from "./football/chain.ts";
+import { checkedMarket, list } from "./football/chain.ts";
 import { fixtures, fixtureOf, MatchId, readMatch } from "./football/feed.ts";
 import { tendMatch } from "./football/keeper.ts";
-import { HouseChain, SubmissionUnknown } from "./house/chain.ts";
+import { HouseChain } from "./house/chain.ts";
 import { ReleaseDrift } from "./house/listing.ts";
 import { HouseAccount } from "./house/terms.ts";
 import { announceSpending } from "./keeper/announce.ts";
@@ -53,9 +53,6 @@ const main = Effect.gen(function* () {
     if (match.status !== "TIMED")
       return yield* new InvalidRequest({ problem: "Kickoff is not confirmed" });
     const transaction = yield* list(house, market, fixtureOf(match));
-
-    if (!(yield* listed(market)))
-      return yield* new SubmissionUnknown({ transaction });
     yield* Console.log({ market, transaction });
   });
 

@@ -19,6 +19,7 @@
       "passThroughEnv": [
         "DATABASE_URL",
         "FOOTBALL_DATA_TOKEN",
+        "LIST_MATCHES",
         "STELLAR_*",
         "XDG_CONFIG_HOME"
       ]

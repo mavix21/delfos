@@ -1,8 +1,13 @@
 import { Data, Effect, Schema } from "effect";
 
-import { Fixture, fixtureOf, type Match, readJson, readMatch } from "./feed.ts";
-
-type Listed = typeof Fixture.Type;
+import {
+  datesAround,
+  Fixture,
+  fixtureOf,
+  type Match,
+  readJson,
+  readMatch,
+} from "./feed.ts";
 
 type Reading = Data.TaggedEnum<{
   FullTime: { readonly home: number; readonly away: number };
@@ -110,7 +115,7 @@ const seconds = (date: string) => Date.parse(date) / 1000;
 
 const anotherKickoff = Reading.Unexpected({ problem: "another kickoff" });
 
-function readFootballData(fixture: Listed, match: Match): Reading {
+function readFootballData(fixture: Fixture, match: Match): Reading {
   const { status, score } = match;
   const { home, away } = score.fullTime;
 
@@ -131,7 +136,7 @@ function readFootballData(fixture: Listed, match: Match): Reading {
 }
 
 function readPremierLeague(
-  { home, away, kickoff }: Listed,
+  { home, away, kickoff }: Fixture,
   { data }: typeof PremierLeagueMatches.Type,
 ): Reading {
   const match = data.find(
@@ -160,7 +165,7 @@ function readPremierLeague(
 }
 
 function readSportsDb(
-  { home, away, kickoff }: Listed,
+  { home, away, kickoff }: Fixture,
   { event }: typeof SportsDbEvents.Type,
 ): Reading {
   const match = event?.find(
@@ -192,7 +197,7 @@ const describe = Reading.$match({
 });
 
 export function decide(
-  fixture: Listed,
+  fixture: Fixture,
   { footballData, premierLeague, sportsDb }: Responses,
 ): Verdict {
   const silent = Reading.Unanswered();
@@ -233,16 +238,30 @@ export function decide(
   });
 }
 
+export function kickoffProblem(
+  match: Match,
+  premierLeague: typeof PremierLeagueMatches.Type,
+) {
+  if (match.status !== "TIMED")
+    return `football-data.org says ${match.status}, not a confirmed kickoff`;
+
+  const second = readPremierLeague(fixtureOf(match), premierLeague);
+
+  return Reading.$is("Unfinished")(second)
+    ? null
+    : `the Premier League says ${describe(second)}`;
+}
+
 const orSilence = Effect.orElseSucceed(() => null);
 
-const premierLeagueMatches = (date: string, nextDate: string) =>
+export const premierLeagueMatches = (date: string, nextDate: string) =>
   readJson(
     "the Premier League",
     `https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/matches?competition=8&_limit=50&kickoff%3E=${date}&kickoff%3C=${nextDate}`,
     PremierLeagueMatches,
   );
 
-const sportsDbEvents = ({ home, away }: Listed, date: string) => {
+const sportsDbEvents = ({ home, away }: Fixture, date: string) => {
   const [homeClub, awayClub] = [CLUB_NAMES.get(home), CLUB_NAMES.get(away)];
 
   if (homeClub === undefined || awayClub === undefined)
@@ -257,16 +276,10 @@ const sportsDbEvents = ({ home, away }: Listed, date: string) => {
   );
 };
 
-const DAY = 86_400;
-
-const dateOf = (time: number) =>
-  new Date(time * 1000).toISOString().slice(0, 10);
-
 export const readVerdict = Effect.fn("readVerdict")(function* (
-  fixture: Listed,
+  fixture: Fixture,
 ) {
-  const date = dateOf(fixture.kickoff);
-  const nextDate = dateOf(fixture.kickoff + DAY);
+  const { date, nextDate } = datesAround(fixture.kickoff, fixture.kickoff);
 
   const responses = yield* Effect.all(
     {

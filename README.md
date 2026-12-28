@@ -86,11 +86,11 @@ On `/`, choose **Try with test money**, then **Save a passkey**. Local developme
 
 `bun run dev` starts three jobs, each in its own pane. Pick one with the arrow keys, and stop them all with Ctrl+C. A job that fails leaves the others running.
 
-| Job                 | What it does                                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `@delfos/web`       | Serves the app at `http://localhost:5173`                                                                   |
-| `@delfos/indexer`   | Copies new markets, trades and results from testnet into Postgres                                           |
-| `@delfos/contracts` | Keeps the markets: opens and settles BTC rounds, reports and finalizes matches, pays winners, returns pools |
+| Job                 | What it does                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `@delfos/web`       | Serves the app at `http://localhost:5173`                                                               |
+| `@delfos/indexer`   | Copies new markets, trades and results from testnet into Postgres                                       |
+| `@delfos/contracts` | Keeps the markets: opens and settles BTC rounds, lists and settles matches, pays winners, returns pools |
 
 Add `--filter=@delfos/web`, or another job's name, to run one alone.
 
@@ -102,7 +102,9 @@ The keeper prints one plain line per event. `SIGNED` names the key, the contract
 
 [`contracts/event-plan.json`](contracts/event-plan.json) contains the planned addresses, salts and code hashes. For release, use its deployer and the BTC release’s provider and Market hash. The event factory takes the reserved event Resolver address and hash, 100 basis points and Marcelo’s separate public account. The event Resolver takes the deployed event factory address. Maintain both instances, their code and the shared Market reference independently of BTC. Migrate the database before listing.
 
-Put `FOOTBALL_DATA_TOKEN` in `contracts/.env`. The house needs $250 per match plus $10 for each proposal. From `contracts`, choose a confirmed fixture with the first command and list it with the second. The keeper finds each listed match within a minute, checks it every minute and carries it through finalization and payouts. It finds matches listed in the last seven days of testnet events; for an older one, run the last command until the match is settled.
+Put `FOOTBALL_DATA_TOKEN` in `contracts/.env`. Every five minutes the keeper lists the nearest match that kicks off within 48 hours, if football-data.org confirms the kickoff and the Premier League shows the same clubs and time. It stops at three unresolved matches. Each takes $250 plus $10 for its proposal, and the house keeps $500 for BTC rounds, counting open ones: `bun run restock:house 1280` covers three. `LIST_MATCHES=off bun run dev` lists none.
+
+The keeper checks each listed match every minute, through finalization and payouts. It must run between 90 minutes and 23 hours after kickoff, or the match voids. It finds matches listed in the last seven days; for an older one, run the last command until it settles. To list a match by hand, use the first two from `contracts`.
 
 ```sh
 bun run football fixtures 2026-12-26

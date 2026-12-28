@@ -48,6 +48,13 @@ export type Report = Data.TaggedEnum<{
   Listing: { readonly start: number; readonly outcome: ListingOutcome };
   ListingPaused: { readonly start: number; readonly problem: string };
   Watched: ReleaseHealth;
+  MatchListed: {
+    readonly match: string;
+    readonly market: ContractId;
+    readonly kickoff: number;
+    readonly transaction: string;
+  };
+  MatchNotListed: { readonly match: string; readonly reason: string };
   MatchWatched: {
     readonly match: string;
     readonly market: ContractId;
@@ -159,6 +166,10 @@ const describe = Report.$match({
       ),
     ].join("; "),
   Retrying: ({ task, problem }) => `RETRYING  to ${task}: ${problem}`,
+  MatchListed: ({ match, market, kickoff }) =>
+    `MATCH     ${match} is open for trading at ${short(market)} until ${dayAndTime(kickoff)}`,
+  MatchNotListed: ({ match, reason }) =>
+    `MATCH     ${match} was not listed: ${reason}`,
   MatchWatched: ({ match, note }) => `MATCH     ${match}: ${note}`,
   Proposed: ({ match, result, seen }) =>
     `RESULT    ${match}: ${result} was reported (${seen})`,

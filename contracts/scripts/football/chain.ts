@@ -1,7 +1,11 @@
 import { Effect, Schema } from "effect";
 import plan from "../../event-plan.json" with { type: "json" };
 import btc from "../../deployments/testnet-btc.json" with { type: "json" };
-import { HouseChain, type Invocation } from "../house/chain.ts";
+import {
+  HouseChain,
+  type Invocation,
+  SubmissionUnknown,
+} from "../house/chain.ts";
 import { approveCall, call, EnvelopeRejected } from "../house/envelope.ts";
 import { fixtureMarket } from "../house/identity.ts";
 import { HouseAccount } from "../house/terms.ts";
@@ -14,8 +18,9 @@ import { Fixture } from "./feed.ts";
 export const factory = ContractId.make(plan.factory);
 export const resolver = ContractId.make(plan.resolver);
 const provider = btc.provider;
-const bond = "100000000";
-const seed = "2500000000";
+export const MATCH_BOND = 100_000_000n;
+export const MATCH_SEED = 2_500_000_000n;
+const seed = String(MATCH_SEED);
 
 const Terms = Schema.Struct({
   arbiter: HouseAccount,
@@ -142,10 +147,10 @@ const transfer = (to: ContractId, amount: string) =>
     [],
   );
 
-export function list(
+export const list = Effect.fn("listMatch")(function* (
   signer: string,
   market: ContractId,
-  fixture: typeof Fixture.Type,
+  fixture: Fixture,
 ) {
   const amount = { i128: seed };
 
@@ -161,7 +166,7 @@ export function list(
     amount,
   ];
 
-  return signed(
+  const transaction = yield* signed(
     {
       signer,
       contract: factory,
@@ -176,7 +181,12 @@ export function list(
     args,
     [call(market, "seed", [amount], [transfer(market, seed)])],
   );
-}
+
+  if (!(yield* listed(market)))
+    return yield* new SubmissionUnknown({ transaction });
+
+  return transaction;
+});
 
 export const finish = (signer: string, market: ContractId) =>
   signed(
@@ -205,5 +215,5 @@ export const propose = (
       ],
     },
     [{ address: market }, { address: provider }, { vec: [{ symbol: result }] }],
-    [transfer(resolver, bond)],
+    [transfer(resolver, String(MATCH_BOND))],
   );

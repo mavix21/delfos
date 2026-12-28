@@ -18,6 +18,8 @@ export const Fixture = Schema.Struct({
   kickoff: Schema.Int,
 });
 
+export type Fixture = typeof Fixture.Type;
+
 const Match = Schema.Struct({
   competition: Schema.Struct({ code: Schema.Literal("PL") }),
   id: MatchId,
@@ -92,16 +94,27 @@ export const readMatch = (id: number) =>
     ),
   );
 
-export function fixtures(date: string) {
-  const until = new Date(Date.parse(date) + 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+const DAY = 86_400;
 
-  return request(
-    "competitions/PL/matches?dateFrom=" + date + "&dateTo=" + until,
+const dateOf = (time: number) =>
+  new Date(time * 1000).toISOString().slice(0, 10);
+
+export const datesAround = (from: number, until: number) => ({
+  date: dateOf(from),
+  nextDate: dateOf(until + DAY),
+});
+
+export const matchesBetween = (date: string, nextDate: string) =>
+  request(
+    "competitions/PL/matches?dateFrom=" + date + "&dateTo=" + nextDate,
     Schema.Struct({ matches: Schema.Array(Match) }),
-  ).pipe(
-    Effect.map(({ matches }) =>
+  ).pipe(Effect.map(({ matches }) => matches));
+
+export function fixtures(date: string) {
+  const day = Date.parse(date) / 1000;
+
+  return matchesBetween(date, dateOf(day + DAY)).pipe(
+    Effect.map((matches) =>
       matches.flatMap((match) =>
         match.utcDate.startsWith(date) ? [fixtureOf(match)] : [],
       ),
