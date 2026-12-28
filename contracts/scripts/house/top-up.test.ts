@@ -24,6 +24,6 @@ it.effect(
       yield* TestClock.adjust("15 minutes");
       yield* Fiber.join(topping);
 
-      assert.deepStrictEqual(purchases, [90, 190, 390]);
+      assert.deepStrictEqual(purchases, [105, 205, 405]);
     }),
 );

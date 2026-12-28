@@ -5,14 +5,13 @@ import {
   holdings,
   LOT,
 } from "@delfos/relayer/restock";
-import { SetupFailed } from "@delfos/relayer/setup-failed";
 import { Console, Effect, Schema } from "effect";
 
 import btc from "../deployments/testnet-btc.json" with { type: "json" };
 import { topUp } from "./house/top-up.ts";
 import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { SignerAlias, TESTNET_FLAGS } from "./release-schema.ts";
-import { StellarCli } from "./stellar-cli.ts";
+import { StellarCli, type StellarCliError } from "./stellar-cli.ts";
 
 const ENOUGH_FOR_TWO_ROUNDS = "500";
 
@@ -58,20 +57,14 @@ const main = Effect.gen(function* () {
       problem: `${alias} is not the key of the house ${house}`,
     });
 
-  const buyer: Buyer = {
+  const buyer: Buyer<StellarCliError> = {
     name: "house",
     address: house,
     sign: Effect.fn("signPurchase")(function* (envelope) {
-      const signed = yield* stellar
-        .run(
-          ["tx", "sign", "--sign-with-key", alias, ...TESTNET_FLAGS],
-          envelope,
-        )
-        .pipe(
-          Effect.mapError(
-            ({ message }) => new SetupFailed({ problem: message }),
-          ),
-        );
+      const signed = yield* stellar.run(
+        ["tx", "sign", "--sign-with-key", alias, ...TESTNET_FLAGS],
+        envelope,
+      );
 
       yield* Console.log(
         `${alias} signed a purchase of $${LOT} in test USDC for at most ${COST_LIMITS.house.lot} test XLM.`,

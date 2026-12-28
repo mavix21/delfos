@@ -10,7 +10,6 @@
     "./gate": "./src/gate/gate.ts",
     "./onboarding": "./src/onboarding.ts",
     "./restock": "./scripts/restock.ts",
-    "./setup-failed": "./scripts/setup-failed.ts",
     "./settings": "./src/gate/settings.ts",
     "./test/database": "./src/test/database.ts"
   },

@@ -1,16 +1,19 @@
+import { PURCHASE_SECONDS } from "@delfos/relayer/restock";
 import { Clock, Console, Effect } from "effect";
 
 import { OPENING_WINDOW, ROUND_LENGTH } from "./terms.ts";
 
-const LAST_SAFE_SECOND = ROUND_LENGTH - 60;
+const MARGIN = 15;
+const FIRST_SAFE_SECOND = OPENING_WINDOW + MARGIN;
+const LAST_SAFE_SECOND = ROUND_LENGTH - PURCHASE_SECONDS - MARGIN;
 
 const awaitListingsDone = Effect.gen(function* () {
   const second =
     Math.floor((yield* Clock.currentTimeMillis) / 1000) % ROUND_LENGTH;
 
-  if (second >= OPENING_WINDOW && second < LAST_SAFE_SECOND) return;
+  if (second >= FIRST_SAFE_SECOND && second < LAST_SAFE_SECOND) return;
 
-  const wait = (OPENING_WINDOW - second + ROUND_LENGTH) % ROUND_LENGTH;
+  const wait = (FIRST_SAFE_SECOND - second + ROUND_LENGTH) % ROUND_LENGTH;
 
   yield* Console.log(
     `Waiting ${wait} seconds, so the keeper can open the next BTC round first.`,

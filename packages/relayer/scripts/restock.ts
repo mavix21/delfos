@@ -25,10 +25,12 @@ export const COST_LIMITS = {
   house: { lot: 80, day: 800 },
 };
 
-export interface Buyer {
+export const PURCHASE_SECONDS = 60;
+
+export interface Buyer<E = never> {
   readonly name: keyof typeof COST_LIMITS;
   readonly address: string;
-  sign(envelope: string): Effect.Effect<string, SetupFailed>;
+  sign(envelope: string): Effect.Effect<string, E>;
 }
 
 const KEPT_LUMENS = 100;
@@ -102,7 +104,7 @@ export const restock = (treasury: Keypair) =>
       }),
   });
 
-export const buyLot = Effect.fn("buyLot")(function* (buyer: Buyer) {
+export const buyLot = Effect.fn("buyLot")(function* <E>(buyer: Buyer<E>) {
   const { name, address } = buyer;
   const limits = COST_LIMITS[name];
   const account = yield* openAccount(name, address);
@@ -133,7 +135,7 @@ export const buyLot = Effect.fn("buyLot")(function* (buyer: Buyer) {
         path: yield* fairPath(name),
       }),
     )
-    .setTimeout(60)
+    .setTimeout(PURCHASE_SECONDS)
     .build();
 
   const envelope = yield* buyer.sign(purchase.toXdr());
