@@ -14,7 +14,7 @@ it.effect(
 
       const buy = Effect.gen(function* () {
         purchases.push((yield* Clock.currentTimeMillis) / 1000 - 1_798_427_100);
-        yield* Effect.sleep("100 seconds");
+        yield* Effect.sleep("60 seconds");
       });
 
       const topping = yield* topUp(500, 100, Effect.succeed(240), buy).pipe(
@@ -24,6 +24,6 @@ it.effect(
       yield* TestClock.adjust("15 minutes");
       yield* Fiber.join(topping);
 
-      assert.deepStrictEqual(purchases, [105, 205, 405]);
+      assert.deepStrictEqual(purchases, [105, 165, 405]);
     }),
 );
