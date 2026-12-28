@@ -21,7 +21,7 @@ const ONE_CREDIT = 10;
 export const LOT = 100;
 
 export const COST_LIMITS = {
-  treasury: { lot: 60, day: 600 },
+  treasury: { lot: 80, day: 600 },
   house: { lot: 80, day: 800 },
 };
 
