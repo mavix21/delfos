@@ -3,11 +3,7 @@ import type { ReactNode } from "react";
 type Content = { children: ReactNode };
 
 export function Page({ children }: Content) {
-  return (
-    <div className="min-w-0 transition-opacity duration-move ease-out-quint starting:opacity-0 motion-reduce:transition-none">
-      {children}
-    </div>
-  );
+  return <div className="min-w-0">{children}</div>;
 }
 
 export function Columns({ children }: Content) {
