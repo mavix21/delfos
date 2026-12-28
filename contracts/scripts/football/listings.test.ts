@@ -101,7 +101,7 @@ const cases: ReadonlyArray<{
     ],
   },
   {
-    name: "a third match with its money and every deposit",
+    name: "a third match with its money and every bond",
     change: { unresolved: 2, funds: 780n * DOLLAR },
     choices: [[1, "List"]],
   },
