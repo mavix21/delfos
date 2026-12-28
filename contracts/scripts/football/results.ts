@@ -44,10 +44,12 @@ const PremierLeagueMatches = Schema.Struct({
 });
 
 const SportsDbGoals = Schema.NullOr(
-  Schema.FiniteFromString.pipe(Schema.decodeTo(Goals)),
+  Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
+    Schema.decodeTo(Schema.FiniteFromString.pipe(Schema.decodeTo(Goals))),
+  ),
 );
 
-const SportsDbEvents = Schema.Struct({
+export const SportsDbEvents = Schema.Struct({
   event: Schema.NullOr(
     Schema.Array(
       Schema.Struct({
@@ -241,7 +243,12 @@ const premierLeagueMatches = (date: string, nextDate: string) =>
   );
 
 const sportsDbEvents = ({ home, away }: Listed, date: string) => {
-  const name = `${CLUB_NAMES.get(home)}_vs_${CLUB_NAMES.get(away)}`;
+  const [homeClub, awayClub] = [CLUB_NAMES.get(home), CLUB_NAMES.get(away)];
+
+  if (homeClub === undefined || awayClub === undefined)
+    return Effect.succeed(null);
+
+  const name = `${homeClub}_vs_${awayClub}`;
 
   return readJson(
     "TheSportsDB",

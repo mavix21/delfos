@@ -39,11 +39,11 @@ const payOut = Effect.fn("payOut")(function* (
 ) {
   const chain = yield* HouseChain;
   const { start } = yield* listing(market);
-  const settled = { market, start, result };
+  const resolved = { market, start, result };
 
-  for (const claim of yield* findClaims(settled))
+  for (const claim of yield* findClaims(resolved))
     yield* payWinner(payer, claim);
-  yield* returnPool(payer, settled);
+  yield* returnPool(payer, resolved);
 
   const transaction = yield* send(payer, {
     contract: resolver,
@@ -146,6 +146,8 @@ export const tendMatch = Effect.fn("tendMatch")(function* (
 
   const { result, seen } = verdict;
 
+  yield* verifyEventCode;
+
   if (finished === null) yield* finish(house, market);
   const transaction = yield* propose(house, market, result);
 
@@ -167,13 +169,11 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
   const attempt = retryable();
   const { publish } = yield* Reports;
   const found = new Set<ContractId>();
-  const unsettled = new Map<ContractId, string | null>();
+  const tracked = new Map<ContractId, string | null>();
   let searchedThrough = 0;
 
   const findListed = Effect.gen(function* () {
     const rpc = yield* TestnetRpc;
-
-    yield* verifyEventCode;
 
     const { closeTime } = yield* rpc.latestLedger;
 
@@ -188,7 +188,7 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
       if (found.has(market)) continue;
 
       found.add(market);
-      unsettled.set(market, null);
+      tracked.set(market, null);
     }
 
     searchedThrough = closeTime;
@@ -197,17 +197,17 @@ export const keepMatches = Effect.fn("keepMatches")(function* (
   const tend = Effect.fn("tend")(function* (market: ContractId) {
     const watched = yield* tendMatch(market, signers);
 
-    if (watched === null) return unsettled.delete(market);
+    if (watched === null) return tracked.delete(market);
 
-    if (unsettled.get(market) !== watched.note) yield* publish(watched);
+    if (tracked.get(market) !== watched.note) yield* publish(watched);
 
-    return unsettled.set(market, watched.note);
+    return tracked.set(market, watched.note);
   });
 
   const pass = Effect.gen(function* () {
     yield* attempt("find listed matches", findListed, MATCH_LIMIT);
 
-    for (const market of unsettled.keys())
+    for (const market of tracked.keys())
       yield* attempt(`tend the match ${market}`, tend(market), MATCH_LIMIT);
 
     yield* Effect.sleep(POLL);

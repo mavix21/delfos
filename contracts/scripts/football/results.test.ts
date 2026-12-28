@@ -1,7 +1,9 @@
 import { assert, it } from "@effect/vitest";
 
+import { Effect, Schema } from "effect";
+
 import type { Match } from "./feed.ts";
-import { decide, type Responses, Verdict } from "./results.ts";
+import { decide, type Responses, SportsDbEvents, Verdict } from "./results.ts";
 
 const fixture = {
   id: 321,
@@ -173,4 +175,16 @@ it.each(cases)(
       verdict,
     );
   },
+);
+
+it.effect("rejects a full time whose score is blank", () =>
+  Effect.gen(function* () {
+    const blank = JSON.stringify(sportsDb("FT")).replaceAll(":0,", ':"",');
+
+    const rejected = yield* Effect.flip(
+      Schema.decodeEffect(Schema.fromJsonString(SportsDbEvents))(blank),
+    );
+
+    assert.strictEqual(rejected._tag, "SchemaError");
+  }),
 );

@@ -45,11 +45,11 @@ export const announceSpending = Layer.effect(
         });
 
         return chain.submit(signed).pipe(
+          Effect.tap(() => announceCharge),
+          Effect.tapError(() => announceCharge),
           Effect.onInterrupt(() =>
             publish(Report.Unconfirmed({ transaction })),
           ),
-          Effect.tap(() => announceCharge),
-          Effect.tapError(() => announceCharge),
         );
       },
     });
