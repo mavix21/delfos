@@ -1,5 +1,5 @@
 import {
-  AnchorSignedOut,
+  type AnchorSignedOut,
   type AnchorTransfer,
   type Direction,
   openSession,
@@ -15,7 +15,7 @@ import {
   type Withdrawal,
 } from "@delfos/account/withdrawal";
 import { WithdrawalBody } from "@delfos/relayer/answer";
-import { Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 
 import { getLocale } from "../paraglide/runtime.js";
 import { connectAhead } from "../trading/offer";
@@ -24,7 +24,6 @@ import {
   type Account,
   clearSession,
   dropSigned,
-  keepFormSent,
   keepHash,
   keepSigned,
   storedSession,
@@ -63,7 +62,7 @@ const reasons = new Map<string | undefined, TransferFailure>([
 type Fault = { readonly _tag: string; readonly reason?: string };
 
 const failureOf = ({ _tag, reason }: Fault): TransferFailure =>
-  _tag === "AnchorSignedOut"
+  _tag === "SessionEnded"
     ? "signed-out"
     : (reasons.get(reason) ?? "unreachable");
 
@@ -99,6 +98,8 @@ const openAnchorSession = Effect.fn("openAnchorSession")(function* (
   return token;
 });
 
+class SessionEnded extends Data.TaggedError("SessionEnded")<{}> {}
+
 const withSession = <A, E, R>(
   account: Account,
   use: (token: string) => Effect.Effect<A, E | AnchorSignedOut, R>,
@@ -106,10 +107,13 @@ const withSession = <A, E, R>(
   Effect.gen(function* () {
     const token = yield* session(account);
 
-    return token ? yield* use(token) : yield* new AnchorSignedOut();
+    return token ? yield* use(token) : yield* new SessionEnded();
   }).pipe(
-    Effect.tapErrorTag("AnchorSignedOut", () =>
-      Effect.promise(() => clearSession(account)),
+    Effect.catchTag("AnchorSignedOut", () =>
+      Effect.andThen(
+        Effect.promise(() => clearSession(account)),
+        Effect.fail(new SessionEnded()),
+      ),
     ),
   );
 
@@ -160,16 +164,13 @@ const arrival = (account: Account, hash: string) =>
 
 export const lookUpTransfer = (
   account: Account,
-  { direction, id, formSentAt }: TransferRecord,
+  { direction, id }: TransferRecord,
 ): Promise<Sighting | TransferProblem> =>
   run(
     withSession(account, (token) =>
       Effect.gen(function* () {
         const transfer = yield* readTransfer(token, id);
         const { progress, hash } = transfer;
-
-        if (progress !== "form" && formSentAt === undefined)
-          yield* Effect.promise(() => keepFormSent(account, id));
 
         const arrived =
           direction === "deposit" && progress === "completed" && hash
@@ -244,4 +245,4 @@ export function sendWithdrawal(account: Account, id: string, body: string) {
   return sent;
 }
 
-export { clearTransfer, storedTransfer } from "./record";
+export { clearTransfer, keepFormSent, storedTransfer } from "./record";

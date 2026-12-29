@@ -3,7 +3,7 @@ import { xdr } from "@stellar/stellar-sdk";
 import { Effect } from "effect";
 import { afterEach, vi } from "vitest";
 
-import { readTransfer } from "./anchor.ts";
+import { readTransfer, startTransfer } from "./anchor.ts";
 import fixture from "./fixtures/anchor-challenge.json" with { type: "json" };
 import { otherContract } from "./test/trades.ts";
 import { encodeEntries, readChallenge } from "./web-auth.ts";
@@ -127,5 +127,40 @@ describe("reading what the anchor asks to be paid", () => {
 
         assert.deepStrictEqual(transfer.withdrawal, withdrawal);
       }),
+  );
+});
+
+const pages = [
+  {
+    name: "opens the anchor's own form",
+    url: "https://anchor-ref-ui-testanchor.stellar.org?token=x",
+    opened: "https://anchor-ref-ui-testanchor.stellar.org?token=x",
+  },
+  {
+    name: "refuses a form on another site",
+    url: "https://stellar.org.evil.test/form",
+    opened: "AnchorUnavailable",
+  },
+];
+
+describe("starting a transfer", () => {
+  it.effect.each(pages)("$name", ({ url, opened }) =>
+    Effect.gen(function* () {
+      vi.stubGlobal("fetch", async () => Response.json({ id: "id", url }));
+
+      const started = yield* startTransfer(
+        "token",
+        account,
+        "deposit",
+        "en",
+      ).pipe(
+        Effect.match({
+          onFailure: ({ _tag }): string => _tag,
+          onSuccess: (transfer) => transfer.url,
+        }),
+      );
+
+      assert.strictEqual(started, opened);
+    }),
   );
 });

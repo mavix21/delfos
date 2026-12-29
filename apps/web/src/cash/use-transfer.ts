@@ -41,8 +41,10 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
   const hasMoved = Boolean(record?.hash) || Boolean(sighting?.arrived);
 
   const report = useCallback((problem: TransferFailure) => {
-    if (problem === "signed-out") setSignedOut(true);
-    else setFailure(problem);
+    if (problem === "signed-out") {
+      setSignedOut(true);
+      setFailure(undefined);
+    } else setFailure(problem);
   }, []);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
     let timer: number | undefined;
 
     async function look(owner: Account) {
-      const { lookUpTransfer, storedTransfer } = await load();
+      const { keepFormSent, lookUpTransfer, storedTransfer } = await load();
       const stored = await storedTransfer(owner);
 
       if (!current) return;
@@ -82,7 +84,13 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
 
       const seen = await lookUpTransfer(owner, stored);
 
+      const isNewlySent =
+        "progress" in seen && seen.progress !== "form" && !stored.formSentAt;
+
+      const kept = isNewlySent ? await keepFormSent(owner, stored.id) : stored;
+
       if (!current) return;
+      setRecord(kept);
 
       if ("problem" in seen) report(seen.problem);
       else {
