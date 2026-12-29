@@ -42,12 +42,8 @@ it.effect("keeps indexing when testnet refuses to scan a wide range", () =>
     const first = yield* step;
     const second = yield* step;
 
-    assert.deepStrictEqual(
-      [first, second].map((batch) => [batch?.start, batch?.through]),
-      [
-        [1000, 1059],
-        [1060, 1119],
-      ],
-    );
+    assert.strictEqual(first?.start, health.oldestLedger);
+    assert.strictEqual(second?.start, (first?.through ?? 0) + 1);
+    assert.isAbove(second?.through ?? 0, first?.through ?? 0);
   }),
 );

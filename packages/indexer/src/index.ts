@@ -223,7 +223,7 @@ export const record = Effect.fn("record")(
   (effect) => Effect.flatMap(SqlClient, (sql) => sql.withTransaction(effect)),
 );
 
-const advanceBy = Effect.fn("advanceBy")(function* (windowSize: number) {
+export const advance = Effect.gen(function* () {
   const sql = yield* SqlClient;
   const { oldestLedger, latestLedger } = yield* retained;
 
@@ -239,14 +239,21 @@ const advanceBy = Effect.fn("advanceBy")(function* (windowSize: number) {
 
   if (start > latestLedger) return null;
 
-  const through = Math.min(start + windowSize - 1, latestLedger);
-  const events = yield* scan(start, through);
+  const scanWindow = (windowSize: number) => {
+    const through = Math.min(start + windowSize - 1, latestLedger);
+
+    return Effect.map(scan(start, through), (events) => ({ through, events }));
+  };
+
+  const { through, events } = yield* narrowerWindows
+    .filter((windowSize) => start + windowSize - 1 < latestLedger)
+    .reduce(
+      (attempt, windowSize) =>
+        attempt.pipe(
+          Effect.catchTag("ScanFailed", () => scanWindow(windowSize)),
+        ),
+      scanWindow(widestWindow),
+    );
 
   return yield* record(start, through, events);
 });
-
-export const advance = narrowerWindows.reduce(
-  (attempt, windowSize) =>
-    attempt.pipe(Effect.catchTag("ScanFailed", () => advanceBy(windowSize))),
-  advanceBy(widestWindow),
-);
