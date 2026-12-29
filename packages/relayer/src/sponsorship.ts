@@ -1,3 +1,4 @@
+import { CreationClaim } from "@delfos/account/credential";
 import { Ledger } from "@delfos/account/ledger";
 import {
   FEE_CEILINGS,
@@ -40,6 +41,8 @@ const {
 } = SponsorshipAnswer.cases;
 
 const maybeSent = Pending.make({});
+
+const isSame = Schema.toEquivalence(CreationClaim);
 
 const isFinal = SponsorshipAnswer.isAnyOf(["Settled", "Failed", "Expired"]);
 
@@ -258,10 +261,31 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               ),
             ),
 
-        submit: (
-          request: SponsorshipRequest,
-          expiresAt: Option.Option<bigint>,
-        ) => inLine(request, "trade", expiresAt),
+        trade: (request: SponsorshipRequest, expiresAt: bigint) =>
+          inLine(request, "trade", Option.some(expiresAt)),
+
+        withdraw: Effect.fn("withdraw")(
+          function* (request: SponsorshipRequest, claimed: CreationClaim) {
+            const { account } = yield* submission.identify(request.submission);
+            const creation = yield* onboarding.creation(account);
+
+            if (!Option.exists(creation, (known) => isSame(known, claimed))) {
+              return Rejected.make({ reason: "account" });
+            }
+
+            if (
+              (yield* submission.hasLapsed(request.submission)) &&
+              Option.isNone(yield* sentAnswer(request))
+            ) {
+              return Expired.make({});
+            }
+
+            return yield* inLine(request, "trade", Option.none());
+          },
+          Effect.catchTag(["JournalUnavailable", "LedgerUnavailable"], () =>
+            Effect.succeed(maybeSent),
+          ),
+        ),
 
         create: Effect.fn("create")(function* (registrationId: string) {
           const passkey = yield* onboarding.registration(registrationId);

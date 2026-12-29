@@ -5,6 +5,7 @@ import {
   BASE_FEE,
   Networks,
   Operation,
+  SorobanDataBuilder,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -17,6 +18,7 @@ import {
   assemble,
   derived,
   read,
+  send,
   submission,
   submissionWorld,
   withdrawalSigned,
@@ -79,6 +81,31 @@ describe("withdrawing to the anchor", () => {
       );
 
       assert.deepInclude(refusal, { reason: "authorization" });
+    }).pipe(Effect.provide(submission)),
+  );
+});
+
+describe("paying for a withdrawal", () => {
+  it.effect("never sends one whose fee passes its own ceiling", () =>
+    Effect.gen(function* () {
+      const { transaction } = yield* assemble(
+        yield* withdrawalSigned(withdrawal),
+      );
+
+      const costly = TransactionBuilder.cloneFrom(
+        read(transaction).transaction,
+        { fee: BASE_FEE, networkPassphrase: Networks.TESTNET },
+      )
+        .setSorobanData(
+          new SorobanDataBuilder(read(transaction).data)
+            .setResourceFee(1_500_000)
+            .build(),
+        )
+        .build();
+
+      const refusal = yield* Effect.flip(send(costly.toXdr()));
+
+      assert.deepInclude(refusal, { reason: "fee" });
     }).pipe(Effect.provide(submission)),
   );
 });

@@ -2,11 +2,16 @@ import { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { Submission } from "@delfos/account/submission";
 import { Effect, Option } from "effect";
 
-import { TradeBody, WithdrawalBody } from "../answer.ts";
+import {
+  type SponsorshipAnswer,
+  TradeBody,
+  WithdrawalBody,
+} from "../answer.ts";
+import type { SubmitFailure } from "../answering.ts";
 import { RequestRejected } from "../errors.ts";
 import { openQuote } from "../quote-record.ts";
 import type { SponsorshipRequest } from "../relayer.ts";
-import { requestFor } from "../sponsorship.ts";
+import { requestFor, type Sponsorship } from "../sponsorship.ts";
 import { readBody } from "./body.ts";
 
 const { Trade, Withdrawal } = SubmissionRequest.cases;
@@ -14,7 +19,9 @@ const { Trade, Withdrawal } = SubmissionRequest.cases;
 export interface OwnerRequest {
   readonly request: SponsorshipRequest;
   readonly account: string;
-  readonly expiresAt: Option.Option<bigint>;
+  readonly submit: (
+    sponsorship: Sponsorship["Service"],
+  ) => Effect.Effect<SponsorshipAnswer, SubmitFailure>;
 }
 
 export const verifyTrade = Effect.fn("verifyTrade")(function* (
@@ -29,29 +36,30 @@ export const verifyTrade = Effect.fn("verifyTrade")(function* (
 
   const { requestId, creation, quote } = issued.value;
 
-  return yield* verifyOwned(
-    yield* requestFor(
-      requestId,
-      Trade.make({ creation, quote, intent, authorization }),
-    ),
-    Option.some(intent.expiresAt),
+  const sponsored = yield* requestFor(
+    requestId,
+    Trade.make({ creation, quote, intent, authorization }),
+  );
+
+  return yield* verifyOwned(sponsored, ({ trade }) =>
+    trade(sponsored, intent.expiresAt),
   );
 });
 
 export const verifyWithdrawal = Effect.fn("verifyWithdrawal")(function* (
   request: Request,
 ) {
-  const { requestId, ...withdrawal } = yield* readBody(request, WithdrawalBody);
+  const { requestId, ...signed } = yield* readBody(request, WithdrawalBody);
+  const sponsored = yield* requestFor(requestId, Withdrawal.make(signed));
 
-  return yield* verifyOwned(
-    yield* requestFor(requestId, Withdrawal.make(withdrawal)),
-    Option.none(),
+  return yield* verifyOwned(sponsored, ({ withdraw }) =>
+    withdraw(sponsored, signed.creation),
   );
 });
 
 const verifyOwned = Effect.fn("verifyOwned")(function* (
   request: SponsorshipRequest,
-  expiresAt: OwnerRequest["expiresAt"],
+  submit: OwnerRequest["submit"],
 ) {
   const { identify } = yield* Submission;
 
@@ -65,5 +73,5 @@ const verifyOwned = Effect.fn("verifyOwned")(function* (
     ),
   );
 
-  return { request, account, expiresAt } satisfies OwnerRequest;
+  return { request, account, submit } satisfies OwnerRequest;
 });

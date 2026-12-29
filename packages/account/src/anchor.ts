@@ -20,7 +20,9 @@ export const Direction = Schema.Literals(["deposit", "withdraw"]);
 
 export type Direction = typeof Direction.Type;
 
-export const Page = Schema.String.check(Schema.isPattern(/^https:\/\//));
+export const Page = Schema.String.check(
+  Schema.isPattern(/^https:\/\/([a-z0-9-]+\.)*stellar\.org[/?]/),
+);
 
 const Challenge = Schema.Struct({ authorization_entries: Schema.String });
 

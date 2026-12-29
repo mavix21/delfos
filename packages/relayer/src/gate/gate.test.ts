@@ -285,6 +285,37 @@ describe("gating sponsorship requests", () => {
     }),
   );
 
+  it.effect(
+    "reports an unsent withdrawal expired once its signature lapses, even when paused",
+    () =>
+      Effect.gen(function* () {
+        yield* world.startClock;
+        const owner = yield* world.open().visit();
+
+        const { _tag, ...signed } = yield* withdrawalSigned({
+          memo: 8n,
+          amount: 30_000_000n,
+        });
+
+        const body = JSON.stringify({
+          requestId: crypto.randomUUID(),
+          ...signed,
+        });
+
+        yield* world.setPaused("sponsorship", true);
+        assert.strictEqual(
+          (yield* owner.post("withdrawal", body))._tag,
+          "Unavailable",
+        );
+
+        world.chain.sequence += 60;
+        assert.strictEqual(
+          (yield* owner.post("withdrawal", body))._tag,
+          "Expired",
+        );
+      }),
+  );
+
   it.effect("serves only accounts with a verified creation", () =>
     Effect.gen(function* () {
       yield* world.startClock;
@@ -295,6 +326,25 @@ describe("gating sponsorship requests", () => {
 
       assert.deepStrictEqual(yield* visitor.quote({ account }), refused);
       assert.deepStrictEqual(yield* lookUp("owner", account), refused);
+
+      const { _tag, ...signed } = yield* withdrawalSigned({
+        memo: 9n,
+        amount: 30_000_000n,
+      });
+
+      const creation = { ...signed.creation, transactionHash: "ab".repeat(32) };
+
+      assert.deepStrictEqual(
+        yield* visitor.post(
+          "withdrawal",
+          JSON.stringify({
+            requestId: crypto.randomUUID(),
+            ...signed,
+            creation,
+          }),
+        ),
+        refused,
+      );
     }),
   );
 

@@ -248,7 +248,7 @@ export function Portfolio() {
   async function start() {
     await openPending();
 
-    if (guest) document.getElementById("account")?.focus();
+    document.getElementById("account")?.focus();
   }
 
   const { data, error } = useIndex(
@@ -274,7 +274,11 @@ export function Portfolio() {
               </p>
             )}
             {unread && <p role="status">{failures[unread]()}</p>}
-            {!guest && (
+            {guest ? (
+              <Button tone="orange" onClick={() => void start()}>
+                {m.get_started()}
+              </Button>
+            ) : (
               <CashActions
                 account={account ?? null}
                 cash={owner && view ? view.balances.cash : undefined}
@@ -284,15 +288,8 @@ export function Portfolio() {
             {account === undefined ? (
               <SkeletonBlock className="h-12 rounded-full" />
             ) : (
-              <Button
-                tone={guest ? "orange" : "ghost"}
-                onClick={() => void start()}
-              >
-                {isBusy
-                  ? m.view_trade()
-                  : guest
-                    ? m.get_started()
-                    : m.open_live()}
+              <Button tone="ghost" onClick={() => void openPending()}>
+                {isBusy ? m.view_trade() : m.open_live()}
               </Button>
             )}
           </Card>

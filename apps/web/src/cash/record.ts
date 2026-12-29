@@ -9,7 +9,8 @@ const TransferRecord = Schema.Struct({
   direction: Direction,
   id: Schema.String,
   page: Page,
-  pageOpensUntil: Schema.Finite,
+  startedAt: Schema.Finite,
+  formSentAt: Schema.optionalKey(Schema.Finite),
   signed: Schema.optionalKey(Schema.String),
   hash: Schema.optionalKey(Schema.String),
 });
@@ -26,6 +27,9 @@ export const transferKeys = (account: Account) => [
   recordKey(account),
   sessionKey(account),
 ];
+
+export const whileSending = <A>(account: Account, send: () => Promise<A>) =>
+  navigator.locks.request(recordKey(account), send);
 
 export const storedTransfer = (account: Account) =>
   get(recordKey(account)).then((stored) => Option.getOrNull(decode(stored)));
@@ -59,6 +63,9 @@ export const dropSigned = (account: Account, id: string, signed: string) =>
 
     return kept === signed ? unsigned : record;
   });
+
+export const keepFormSent = (account: Account, id: string) =>
+  revise(account, id, (record) => ({ formSentAt: Date.now(), ...record }));
 
 export const keepHash = (account: Account, id: string, hash: string) =>
   revise(account, id, (record) => ({ ...record, hash }));
