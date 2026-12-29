@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { withSigningLock } from "@delfos/relayer/signing-lock";
 import { Config, Console, Effect, Layer, Schema } from "effect";
 
 import { TestnetRpc } from "./btc/rpc.ts";
@@ -15,7 +16,6 @@ import { announceSpending } from "./keeper/announce.ts";
 import { keepRounds, type Signers } from "./keeper/keeper.ts";
 import { ReleaseWatch } from "./keeper/release-watch.ts";
 import { dollars, lumens, Reports } from "./keeper/reports.ts";
-import { withSigningLock } from "./keeper/signing-lock.ts";
 import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { readBytes, ReleaseDirectory } from "./release-files.ts";
 import { ContractId, SignerAlias } from "./release-schema.ts";

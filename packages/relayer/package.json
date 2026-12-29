@@ -11,6 +11,7 @@
     "./onboarding": "./src/onboarding.ts",
     "./restock": "./scripts/restock.ts",
     "./settings": "./src/gate/settings.ts",
+    "./signing-lock": "./src/signing-lock.ts",
     "./test/database": "./src/test/database.ts"
   },
   "scripts": {

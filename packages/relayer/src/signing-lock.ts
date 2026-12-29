@@ -1,6 +1,7 @@
-import { databaseLayer } from "@delfos/relayer/database";
 import { Config, Console, Effect, Fiber, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
+
+import { databaseLayer } from "./database.ts";
 
 const LOCK_NAME = "delfos-keeper";
 const CHECK_EVERY = "5 seconds";
