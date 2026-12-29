@@ -6,22 +6,28 @@ from pathlib import Path
 import modal
 
 STOP_SECONDS = 20
+SIGNERS = {
+    "delfos-testnet-house": "HOUSE_SECRET",
+    "delfos-testnet-deployer": "PAYER_SECRET",
+}
+
+
+def keeper_image():
+    root = Path(__file__).resolve().parents[2]
+
+    return modal.Image.from_dockerfile(
+        root / "deploy/keeper/Dockerfile",
+        context_dir=root,
+        ignore=modal.FilePatternMatcher.from_file(root / ".dockerignore"),
+        add_python="3.13",
+    )
+
 
 app = modal.App("delfos-keeper")
 
-image = (
-    modal.Image.from_dockerfile(
-        Path(__file__).with_name("Dockerfile"),
-        context_dir=Path(__file__).parents[2],
-        add_python="3.13",
-    )
-    if modal.is_local()
-    else None
-)
-
 
 @app.cls(
-    image=image,
+    image=keeper_image() if modal.is_local() else None,
     secrets=[modal.Secret.from_name("delfos-keeper")],
     cpu=(0.125, 0.5),
     memory=(256, 1024),
@@ -31,6 +37,13 @@ image = (
 class Keeper:
     @modal.enter()
     def start(self):
+        for alias, secret in SIGNERS.items():
+            subprocess.run(
+                ["stellar", "keys", "add", "--overwrite", alias],
+                env={**os.environ, "STELLAR_SECRET_KEY": os.environ.pop(secret)},
+                check=True,
+            )
+
         self.jobs = subprocess.Popen(
             ["bash", "deploy/keeper/start.sh"],
             cwd="/delfos",

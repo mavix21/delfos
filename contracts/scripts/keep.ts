@@ -15,19 +15,21 @@ import { announceSpending } from "./keeper/announce.ts";
 import { keepRounds, type Signers } from "./keeper/keeper.ts";
 import { ReleaseWatch } from "./keeper/release-watch.ts";
 import { dollars, lumens, Reports } from "./keeper/reports.ts";
+import { withSigningLock } from "./keeper/signing-lock.ts";
 import { InvalidRequest, reportFailure } from "./release-errors.ts";
 import { readBytes, ReleaseDirectory } from "./release-files.ts";
 import { ContractId, SignerAlias } from "./release-schema.ts";
 import { StellarCli } from "./stellar-cli.ts";
 
 const USAGE =
-  "keep --release <manifest path> --journal <directory> --house <alias> --payer <another alias>";
+  "keep --release <manifest path> --journal <directory> --house <alias> --payer <another alias> [--exclusive]";
 
 const Request = Schema.Struct({
   release: Schema.NonEmptyString,
   journal: Schema.NonEmptyString,
   house: SignerAlias,
   payer: SignerAlias,
+  exclusive: Schema.Boolean,
 }).check(
   Schema.makeFilter(
     ({ house, payer }: { house: string; payer: string }) => house !== payer,
@@ -49,6 +51,7 @@ const parseRequest = Effect.fn("parseRequest")(function* (
           journal: { type: "string" },
           house: { type: "string" },
           payer: { type: "string" },
+          exclusive: { type: "boolean", default: false },
         },
       }),
     catch: () => invalid,
@@ -158,7 +161,7 @@ const main = Effect.gen(function* () {
     Layer.provideMerge(Reports.console),
   );
 
-  yield* Effect.gen(function* () {
+  const keep = Effect.gen(function* () {
     yield* announceSigners(manifest, request).pipe(
       Effect.catch(({ message }) => Console.log(message)),
     );
@@ -178,6 +181,8 @@ const main = Effect.gen(function* () {
       ).pipe(Layer.provideMerge(TestnetRpc.layer)),
     ),
   );
+
+  yield* request.exclusive ? withSigningLock(keep) : keep;
 });
 
 await Effect.runPromise(
