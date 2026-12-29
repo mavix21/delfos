@@ -54,7 +54,7 @@ export const verifyToken = Effect.fn("verifyToken")(function* (
       const result = await fetch(SERVICE + "/turnstile/v0/siteverify", {
         method: "POST",
         signal,
-        redirect: "error",
+        redirect: "manual",
         body: new URLSearchParams({
           secret: Redacted.value(widget.secret),
           response: token,

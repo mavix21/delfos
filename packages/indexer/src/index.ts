@@ -27,7 +27,8 @@ type ContractEvent = Pick<
   | "contractId"
 >;
 
-const windowSize = 1500;
+const widestWindow = 1500;
+const narrowerWindows = [300, 60];
 const Market = Schema.Struct({ market: ContractId, factory: ContractId });
 const Checkpoint = Schema.Struct({ through: Schema.Int });
 
@@ -222,7 +223,7 @@ export const record = Effect.fn("record")(
   (effect) => Effect.flatMap(SqlClient, (sql) => sql.withTransaction(effect)),
 );
 
-export const advance = Effect.gen(function* () {
+const advanceBy = Effect.fn("advanceBy")(function* (windowSize: number) {
   const sql = yield* SqlClient;
   const { oldestLedger, latestLedger } = yield* retained;
 
@@ -243,3 +244,9 @@ export const advance = Effect.gen(function* () {
 
   return yield* record(start, through, events);
 });
+
+export const advance = narrowerWindows.reduce(
+  (attempt, windowSize) =>
+    attempt.pipe(Effect.catchTag("ScanFailed", () => advanceBy(windowSize))),
+  advanceBy(widestWindow),
+);
