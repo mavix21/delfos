@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./anchor": "./src/anchor.ts",
     "./creation": "./src/creation.ts",
     "./credential": "./src/credential.ts",
     "./dollars": "./src/dollars.ts",
@@ -21,7 +22,8 @@
     "./test/submissions": "./src/test/submissions.ts",
     "./test/testnet-account": "./src/fixtures/testnet-account.json",
     "./test/trades": "./src/test/trades.ts",
-    "./trade": "./src/trade.ts"
+    "./trade": "./src/trade.ts",
+    "./withdrawal": "./src/withdrawal.ts"
   },
   "scripts": {
     "test": "vitest run",

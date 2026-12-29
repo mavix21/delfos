@@ -40,7 +40,6 @@ import {
 } from "./sponsored-operation.ts";
 import {
   isUnsignedOwnerTrade,
-  SIGNATURE_LEDGERS,
   tradeArgs,
   USDC_SAC,
   verifyMarket,
@@ -328,6 +327,7 @@ const verifyOnLedger = Effect.fn("verifyOnLedger")(function* (
     Match.tagsExhaustive({
       AccountCreation: () => verifyVacancy(config, sponsored),
       Trade: (trade) => verifyTrade(config, trade, sponsored),
+      Withdrawal: ({ creation }) => verifyOwner(config.release, creation),
       TreasuryPayment: ({ creation }) =>
         Effect.andThen(
           verifyOwner(config.release, creation),
@@ -417,15 +417,15 @@ const verifyOwner = Effect.fn("verifyOwner")(function* (
 });
 
 function requireLive(
-  { deadline, lastLedger, action }: OwnerAuthorization,
+  { deadline, lastLedger, signatureLedgers }: OwnerAuthorization,
   latest: { readonly sequence: number; readonly closeTime: bigint },
 ) {
-  if (latest.closeTime >= deadline) {
+  if (deadline !== undefined && latest.closeTime >= deadline) {
     return Effect.fail(new SubmissionRejected({ reason: "quote" }));
   }
 
   return lastLedger > latest.sequence &&
-    lastLedger <= latest.sequence + SIGNATURE_LEDGERS[action] + RPC_LEDGER_LAG
+    lastLedger <= latest.sequence + signatureLedgers + RPC_LEDGER_LAG
     ? Effect.void
     : Effect.fail(new SubmissionRejected({ reason: "authorization" }));
 }

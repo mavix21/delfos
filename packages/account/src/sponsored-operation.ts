@@ -1,7 +1,6 @@
 import {
   Address,
   BASE_FEE,
-  nativeToScVal,
   Networks,
   Operation,
   xdr,
@@ -12,22 +11,31 @@ import { signerToScVal } from "smart-account-kit";
 import { deriveAccount } from "./creation.ts";
 import { CreationClaim } from "./credential.ts";
 import { SubmissionRejected } from "./errors.ts";
+import { i128, invocation, isOwnerCall } from "./owner-call.ts";
 import { isOwnerAssertion } from "./owner-proof.ts";
 import { AccountRelease, ContractId, TreasuryId } from "./release.ts";
 import {
   contextRuleIds,
-  invocation,
-  isOwnerTrade,
+  SIGNATURE_LEDGERS,
   tradeArgs,
+  tradeAuthorization,
   TradeIntent,
   USDC_SAC,
 } from "./trade.ts";
+import {
+  Withdrawal,
+  WITHDRAWAL_LEDGERS,
+  WITHDRAWAL_RULES,
+  withdrawalArgs,
+  withdrawalAuthorization,
+} from "./withdrawal.ts";
 
 export const TEST_CREDIT = 100_000_000n;
 
 export const FEE_CEILINGS = {
   AccountCreation: 5_000_000n,
   Trade: 3_000_000n,
+  Withdrawal: 1_500_000n,
   TreasuryPayment: 1_000_000n,
   Restore: 3_000_000n,
 };
@@ -68,6 +76,11 @@ export const SubmissionRequest = Schema.Union([
     intent: TradeIntent,
     authorization: Schema.String,
   }),
+  Schema.TaggedStruct("Withdrawal", {
+    creation: CreationClaim,
+    withdrawal: Withdrawal,
+    authorization: Schema.String,
+  }),
   Schema.TaggedStruct("TreasuryPayment", { creation: CreationClaim }),
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
@@ -84,9 +97,9 @@ export interface SponsoredOperation {
 
 export interface OwnerAuthorization {
   readonly nonce: bigint;
-  readonly deadline: bigint;
+  readonly deadline?: bigint;
   readonly lastLedger: number;
-  readonly action: TradeIntent["action"];
+  readonly signatureLedgers: number;
 }
 
 export function operationOf(
@@ -97,6 +110,7 @@ export function operationOf(
     Match.tagsExhaustive({
       AccountCreation: (creation) => accountCreation(config, creation),
       Trade: (trade) => ownerTrade(config, trade),
+      Withdrawal: (withdrawal) => ownerWithdrawal(config, withdrawal),
       TreasuryPayment: (payment) => treasuryPayment(config, payment),
     }),
   );
@@ -151,7 +165,7 @@ function treasuryPayment(
   const args = [
     Address.fromString(treasury).toScVal(),
     Address.fromString(account).toScVal(),
-    nativeToScVal(TEST_CREDIT, { type: "i128" }),
+    i128(TEST_CREDIT),
   ];
 
   return Effect.succeed<SponsoredOperation>({
@@ -171,48 +185,19 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
   { release }: SubmissionConfig,
   { creation, quote, intent, authorization }: RequestOf<"Trade">,
 ) {
-  const { account, signer } = deriveAccount(release, creation);
+  const { account } = deriveAccount(release, creation);
 
   if (!isQuoted(quote, account, intent)) {
     return yield* new SubmissionRejected({ reason: "terms" });
   }
 
-  const unauthorized = new SubmissionRejected({ reason: "authorization" });
-
-  const entry = yield* Effect.try({
-    try: () => xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
-    catch: () => unauthorized,
-  });
-
-  if (
-    entry.credentials.type !== "sorobanCredentialsAddressV2" ||
-    !isOwnerTrade(entry, account, intent)
-  ) {
-    return yield* unauthorized;
-  }
-
-  const { nonce, signature, signatureExpirationLedger } =
-    entry.credentials.addressV2;
-
-  const assertion = ownerSignature(
-    signature,
-    signerToScVal(signer),
+  const { entry, nonce, lastLedger } = yield* ownerCall(
+    release,
+    creation,
+    authorization,
+    tradeAuthorization(account, intent),
     contextRuleIds(intent.action),
   );
-
-  if (Option.isNone(assertion)) return yield* unauthorized;
-
-  if (
-    !isOwnerAssertion(
-      release,
-      creation,
-      entry,
-      contextRuleIds(intent.action),
-      assertion.value,
-    )
-  ) {
-    return yield* new SubmissionRejected({ reason: "assertion" });
-  }
 
   return {
     payer: release.sponsor,
@@ -223,13 +208,80 @@ const ownerTrade = Effect.fn("ownerTrade")(function* (
       args: tradeArgs(account, intent),
       auth: [entry],
     }),
-    authorization: Option.some({
+    authorization: Option.some<OwnerAuthorization>({
       nonce,
       deadline: intent.expiresAt - 1n,
-      lastLedger: signatureExpirationLedger,
-      action: intent.action,
+      lastLedger,
+      signatureLedgers: SIGNATURE_LEDGERS[intent.action],
     }),
   } satisfies SponsoredOperation;
+});
+
+const ownerWithdrawal = Effect.fn("ownerWithdrawal")(function* (
+  { release }: SubmissionConfig,
+  { creation, withdrawal, authorization }: RequestOf<"Withdrawal">,
+) {
+  const { account } = deriveAccount(release, creation);
+
+  const { entry, nonce, lastLedger } = yield* ownerCall(
+    release,
+    creation,
+    authorization,
+    withdrawalAuthorization(account, withdrawal),
+    WITHDRAWAL_RULES,
+  );
+
+  return {
+    payer: release.sponsor,
+    account,
+    operation: Operation.invokeContractFunction({
+      contract: USDC_SAC,
+      function: "transfer",
+      args: withdrawalArgs(account, withdrawal),
+      auth: [entry],
+    }),
+    authorization: Option.some<OwnerAuthorization>({
+      nonce,
+      lastLedger,
+      signatureLedgers: WITHDRAWAL_LEDGERS,
+    }),
+  } satisfies SponsoredOperation;
+});
+
+const ownerCall = Effect.fn("ownerCall")(function* (
+  release: AccountRelease,
+  creation: CreationClaim,
+  authorization: string,
+  call: xdr.SorobanAuthorizedInvocation,
+  ruleIds: ReadonlyArray<number>,
+) {
+  const { account, signer } = deriveAccount(release, creation);
+  const unauthorized = new SubmissionRejected({ reason: "authorization" });
+
+  const entry = yield* Effect.try({
+    try: () => xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
+    catch: () => unauthorized,
+  });
+
+  if (
+    entry.credentials.type !== "sorobanCredentialsAddressV2" ||
+    !isOwnerCall(entry, account, call)
+  ) {
+    return yield* unauthorized;
+  }
+
+  const { nonce, signature, signatureExpirationLedger } =
+    entry.credentials.addressV2;
+
+  const assertion = ownerSignature(signature, signerToScVal(signer), ruleIds);
+
+  if (Option.isNone(assertion)) return yield* unauthorized;
+
+  if (!isOwnerAssertion(release, creation, entry, ruleIds, assertion.value)) {
+    return yield* new SubmissionRejected({ reason: "assertion" });
+  }
+
+  return { entry, nonce, lastLedger: signatureExpirationLedger };
 });
 
 function isQuoted(quote: QuoteRecord, account: string, intent: TradeIntent) {

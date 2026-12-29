@@ -43,7 +43,12 @@ export type Setup =
   | "unrecognized"
   | "cancelled";
 
-type PostRoute = "registration" | "sign-in" | "quote" | "trade";
+export type PostRoute =
+  | "registration"
+  | "sign-in"
+  | "quote"
+  | "trade"
+  | "withdrawal";
 
 export async function post(route: PostRoute, body: string) {
   const options = {

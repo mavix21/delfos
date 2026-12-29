@@ -5,6 +5,7 @@ import {
 } from "@delfos/account/credential";
 import { AccountRelease, ContractId } from "@delfos/account/release";
 import { TradeIntent, TradeOrder } from "@delfos/account/trade";
+import { Withdrawal } from "@delfos/account/withdrawal";
 import { Schema, SchemaTransformation } from "effect";
 
 const RegistrationId = Schema.String.check(Schema.isUUID());
@@ -43,6 +44,13 @@ export const QuoteBody = Schema.Struct({
 export const TradeBody = Schema.Struct({
   record: Schema.String,
   intent: TradeIntent,
+  authorization: Schema.String,
+});
+
+export const WithdrawalBody = Schema.Struct({
+  requestId: RequestId,
+  creation: CreationClaim,
+  withdrawal: Withdrawal,
   authorization: Schema.String,
 });
 

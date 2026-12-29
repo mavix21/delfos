@@ -7,6 +7,7 @@ import { Card } from "@delfos/ui/components/surface";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import { CashActions } from "../cash/cash-actions";
 import { Activity } from "../components/activity";
 import { PageSection } from "../components/layout";
 import { symbols } from "../components/market";
@@ -236,7 +237,7 @@ function Holding({ position }: { position: Position }) {
 }
 
 export function Portfolio() {
-  const { account, view, through, isPending, unread, openPending } =
+  const { account, view, through, isPending, unread, refresh, openPending } =
     useProduct();
 
   const isBusy = isPending || Boolean(view?.unsettled);
@@ -273,10 +274,20 @@ export function Portfolio() {
               </p>
             )}
             {unread && <p role="status">{failures[unread]()}</p>}
+            {!guest && (
+              <CashActions
+                account={account ?? null}
+                cash={owner && view ? view.balances.cash : undefined}
+                onMoved={refresh}
+              />
+            )}
             {account === undefined ? (
               <SkeletonBlock className="h-12 rounded-full" />
             ) : (
-              <Button tone="orange" onClick={() => void start()}>
+              <Button
+                tone={guest ? "orange" : "ghost"}
+                onClick={() => void start()}
+              >
                 {isBusy
                   ? m.view_trade()
                   : guest

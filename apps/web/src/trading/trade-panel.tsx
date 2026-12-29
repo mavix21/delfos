@@ -547,6 +547,7 @@ export function useTrading(
     account,
     view,
     unread,
+    refresh,
     outcome: ended?.result,
     through: settled?.ledger ?? 0,
     isPending,

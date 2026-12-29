@@ -1,10 +1,10 @@
 import { Ledger } from "@delfos/account/ledger";
-import { type LandedTrade, landedTrade } from "@delfos/account/trade";
+import { landedTrade } from "@delfos/account/trade";
 import { SponsorshipAnswer, TradeBody } from "@delfos/relayer/answer";
 import { Effect, Match, Option, Schedule, Schema } from "effect";
 
 import type { Problem } from "./failures";
-import { post } from "./passkey";
+import { post, type PostRoute } from "./passkey";
 
 export type SignedTrade = typeof TradeBody.Type;
 
@@ -16,14 +16,18 @@ const maybeSent = SponsorshipAnswer.cases.Pending.make({});
 
 const isSent = SponsorshipAnswer.isAnyOf(["Pending", "Settled", "Failed"]);
 
-const submit = (body: string) =>
-  Effect.tryPromise(() => post("trade", body)).pipe(
+type OwnerRoute = Extract<PostRoute, "trade" | "withdrawal">;
+
+const submit = (route: OwnerRoute, body: string) =>
+  Effect.tryPromise(() => post(route, body)).pipe(
     Effect.orElseSucceed(() => maybeSent),
   );
 
-const landing = (hash: string, signed: SignedTrade) =>
-  landedTrade(hash, signed).pipe(
-    Effect.orElseSucceed(() => Option.none<LandedTrade>()),
+const landing = <A, E>(
+  read: Effect.Effect<Option.Option<A>, E, Ledger>,
+): Effect.Effect<Option.Option<A>, never, Ledger> =>
+  read.pipe(
+    Effect.orElseSucceed(() => Option.none<A>()),
     Effect.repeat({
       until: Option.isSome,
       schedule: Schedule.spaced("1 second"),
@@ -43,16 +47,24 @@ const unsent = (answer: SponsorshipAnswer): Problem => ({
 
 const isLapsed = SponsorshipAnswer.isAnyOf(["Expired", "Refused"]);
 
-const settle = Effect.fn("settle")(function* (
-  signed: SignedTrade,
-  onSent: () => void,
-) {
-  const body = encode(signed);
-  let maybeSubmitted = false;
+export const followSubmission = Effect.fn("followSubmission")(function* <A, E>({
+  route,
+  body,
+  read,
+  onSent = () => {},
+  wasSubmitted = false,
+}: {
+  route: OwnerRoute;
+  body: string;
+  read: (hash: string) => Effect.Effect<Option.Option<A>, E, Ledger>;
+  onSent?: () => void;
+  wasSubmitted?: boolean;
+}) {
+  let maybeSubmitted = wasSubmitted;
   let hash: string | undefined;
 
   while (true) {
-    const answer = yield* submit(body);
+    const answer = yield* submit(route, body);
 
     if (isSent(answer)) {
       maybeSubmitted = true;
@@ -65,16 +77,31 @@ const settle = Effect.fn("settle")(function* (
     }
 
     onSent();
-    const landed = yield* landing(hash, signed);
+    const landed = yield* landing(read(hash));
 
-    if (Option.isNone(landed)) continue;
-
-    const { ledger, output } = landed.value;
-
-    return output === null
-      ? ({ error: "failed" } satisfies Problem)
-      : ({ hash, ledger, output } satisfies Settled);
+    if (Option.isSome(landed)) return { hash, landed: landed.value };
   }
+});
+
+const settle = Effect.fn("settle")(function* (
+  signed: SignedTrade,
+  onSent: () => void,
+) {
+  const followed = yield* followSubmission({
+    route: "trade",
+    body: encode(signed),
+    read: (hash) => landedTrade(hash, signed),
+    onSent,
+  });
+
+  if ("error" in followed) return followed;
+
+  const { hash, landed } = followed;
+  const { ledger, output } = landed;
+
+  return output === null
+    ? ({ error: "failed" } satisfies Problem)
+    : ({ hash, ledger, output } satisfies Settled);
 });
 
 export const settleTrade = (

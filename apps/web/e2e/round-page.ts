@@ -69,12 +69,18 @@ export async function storedAccounts(page: Page) {
   return origins.find((entry) => entry.origin === origin);
 }
 
-export async function rememberInAnotherTab(page: Page, account: string) {
+export const rememberInAnotherTab = (page: Page, account: string) =>
+  storeInAnotherTab(page, [[accountKey, account]]);
+
+export async function storeInAnotherTab(
+  page: Page,
+  entries: Array<[string, string | object]>,
+) {
   const tab = await page.context().newPage();
   await tab.route(origin + "/**", (route) => route.fulfill({ body: "" }));
   await tab.goto(origin);
   await tab.evaluate(
-    ([key, value]) =>
+    (entries) =>
       new Promise<void>((resolve, reject) => {
         const opening = indexedDB.open("keyval-store");
 
@@ -82,12 +88,13 @@ export async function rememberInAnotherTab(page: Page, account: string) {
         opening.onsuccess = () => {
           const writing = opening.result.transaction("keyval", "readwrite");
 
-          writing.objectStore("keyval").put(value, key);
+          for (const [key, value] of entries)
+            writing.objectStore("keyval").put(value, key);
           writing.onerror = () => reject(writing.error);
           writing.oncomplete = () => resolve();
         };
       }),
-    [accountKey, account],
+    entries,
   );
   await tab.close();
 }
@@ -122,11 +129,16 @@ export async function openRound(page: Page, guest = false) {
 
   const credentialId = crypto.getRandomValues(new Uint8Array(32));
 
-  const { evidence, finish, isAuthorized, land, payWinner, round, rpc } =
-    browserTrader({
-      credentialId,
-      publicKey,
-    });
+  const {
+    evidence,
+    finish,
+    isAuthorized,
+    land,
+    landWithdrawal,
+    payWinner,
+    round,
+    rpc,
+  } = browserTrader({ credentialId, publicKey });
 
   if (!guest)
     await page.context().setStorageState(remembering(evidence.account));
@@ -252,10 +264,12 @@ export async function openRound(page: Page, guest = false) {
   const owner = { credentialId, publicKey };
 
   return {
+    account: evidence.account,
     attempts,
     answers,
     finish,
     land,
+    landWithdrawal,
     listNext: (market: string | null) => {
       listed = { ...round, market, end: round.end + 300n };
     },

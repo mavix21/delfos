@@ -12,6 +12,12 @@ import { Effect, Fiber, Option, Schema } from "effect";
 import eventPlan from "../../../contracts/event-plan.json" with { type: "json" };
 import { TradeRejected } from "./errors.ts";
 import { Ledger } from "./ledger.ts";
+import {
+  i128,
+  invocation,
+  isOwnerCall,
+  isUnsignedOwnerCall,
+} from "./owner-call.ts";
 import { type AccountRelease, ContractId } from "./release.ts";
 
 export { eventPlan };
@@ -39,7 +45,7 @@ const SECONDS_RANGE = Schema.isBetweenBigInt({
   maximum: (1n << 64n) - 1n,
 });
 
-const Units = Schema.BigIntFromString.check(UNITS_RANGE);
+export const Units = Schema.BigIntFromString.check(UNITS_RANGE);
 
 export const TradeOrder = Schema.Struct({
   market: ContractId,
@@ -273,7 +279,7 @@ function carries(envelope: string, { intent, authorization }: SignedTerms) {
   );
 }
 
-function invocationIn(envelope: string) {
+export function invocationIn(envelope: string) {
   const transaction = TransactionBuilder.fromXdr(envelope, Networks.TESTNET);
 
   if (transaction instanceof FeeBumpTransaction) return Option.none();
@@ -333,58 +339,18 @@ export function contextRuleIds(action: TradeOrder["action"]) {
   return action === "buy" ? [0, 0] : [0];
 }
 
-export function isUnsignedOwnerTrade(
+export const isUnsignedOwnerTrade = (
   recorded: ReadonlyArray<xdr.SorobanAuthorizationEntry>,
   owner: string,
   intent: TradeIntent,
-) {
-  const [entry, ...others] = recorded;
+) => isUnsignedOwnerCall(recorded, owner, tradeAuthorization(owner, intent));
 
-  return (
-    others.length === 0 &&
-    entry?.credentials.type === "sorobanCredentialsAddressV2" &&
-    entry.credentials.addressV2.signature.type === "scvVoid" &&
-    isOwnerTrade(entry, owner, intent)
-  );
-}
-
-export function isOwnerTrade(
+export const isOwnerTrade = (
   entry: xdr.SorobanAuthorizationEntry,
   owner: string,
   intent: TradeIntent,
-) {
-  return (
-    entry.credentials.type === "sorobanCredentialsAddressV2" &&
-    Address.fromScAddress(entry.credentials.addressV2.address).toString() ===
-      owner &&
-    entry.rootInvocation.toXdr("base64") ===
-      tradeAuthorization(owner, intent).toXdr("base64")
-  );
-}
-
-export function invocation(
-  contract: string,
-  method: string,
-  args: Array<xdr.ScVal>,
-  calls: Array<xdr.SorobanAuthorizedInvocation> = [],
-) {
-  return new xdr.SorobanAuthorizedInvocation({
-    function:
-      xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-        new xdr.InvokeContractArgs({
-          contractAddress: Address.fromString(contract).toScAddress(),
-          functionName: method,
-          args,
-        }),
-      ),
-    subInvocations: calls,
-  });
-}
+) => isOwnerCall(entry, owner, tradeAuthorization(owner, intent));
 
 function outcomeArg(outcome: TradeOrder["outcome"]) {
   return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(outcome)]);
-}
-
-function i128(value: bigint) {
-  return nativeToScVal(value, { type: "i128" });
 }
