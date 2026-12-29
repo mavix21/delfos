@@ -59,7 +59,7 @@ test("a withdrawal interrupted while sending finishes without a second confirmat
         direction: "withdraw",
         id: "started",
         page: "https://testanchor.stellar.org/form",
-        pageOpensUntil: 0,
+        startedAt: 0,
       },
     ],
   ]);

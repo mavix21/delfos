@@ -1,10 +1,12 @@
 import type { Direction } from "@delfos/account/anchor";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Account, TransferRecord } from "./record";
 import type { Sighting, TransferFailure, TransferProblem } from "./transfer";
 
 const LOOK_AGAIN = 3000;
+
+const PAGE_LIFETIME = 540_000;
 
 const load = () => import("./transfer");
 
@@ -29,19 +31,25 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
   const [record, setRecord] = useState<TransferRecord | null>();
   const [sighting, setSighting] = useState<Sighting>();
   const [failure, setFailure] = useState<TransferFailure>();
+  const [isSignedOut, setSignedOut] = useState(false);
   const [isWorking, setWorking] = useState(false);
   const page = useRef<Window | null>(null);
 
   const id = record?.id;
   const signed = record?.hash ? undefined : record?.signed;
   const isOver = Boolean(record && sighting && isFinished(record, sighting));
-  const isSignedOut = failure === "signed-out";
   const hasMoved = Boolean(record?.hash) || Boolean(sighting?.arrived);
+
+  const report = useCallback((problem: TransferFailure) => {
+    if (problem === "signed-out") setSignedOut(true);
+    else setFailure(problem);
+  }, []);
 
   useEffect(() => {
     setRecord(undefined);
     setSighting(undefined);
     setFailure(undefined);
+    setSignedOut(false);
 
     if (!account) return;
     let current = true;
@@ -76,7 +84,7 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
 
       if (!current) return;
 
-      if ("problem" in seen) setFailure(seen.problem);
+      if ("problem" in seen) report(seen.problem);
       else {
         setSighting(seen);
         setFailure((last) => (last === "unreachable" ? undefined : last));
@@ -103,7 +111,7 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [account, id, isOver, isSignedOut]);
+  }, [account, id, isOver, isSignedOut, report]);
 
   useEffect(() => {
     if (!account || !id || !signed) return;
@@ -141,7 +149,7 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
       const result = await task();
 
       if (result !== null && "problem" in result) {
-        setFailure(result.problem);
+        report(result.problem);
 
         return undefined;
       }
@@ -158,10 +166,15 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
     }
   }
 
-  async function begin(owner: Account, direction: Direction) {
+  async function open(
+    owner: Account,
+    direction: Direction,
+    how: "beginTransfer" | "renewTransfer",
+  ) {
     return work(async () => {
-      const { beginTransfer, lookUpTransfer } = await load();
-      const opened = await beginTransfer(owner, direction);
+      const cash = await load();
+      const { lookUpTransfer } = cash;
+      const opened = await cash[how](owner, direction);
 
       if ("problem" in opened) return opened;
       const seen = await lookUpTransfer(owner, opened);
@@ -178,8 +191,9 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
     failure,
     isWorking,
     isOver,
+    isSignedOut,
     begin: async (direction: Direction) => {
-      if (account) await begin(account, direction);
+      if (account) await open(account, direction, "beginTransfer");
     },
     openPage: async () => {
       if (!account || !record) return;
@@ -188,9 +202,9 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
       page.current = opened;
 
       const ready =
-        Date.now() < record.pageOpensUntil
+        Date.now() < record.startedAt + PAGE_LIFETIME
           ? record
-          : await begin(account, record.direction);
+          : await open(account, record.direction, "renewTransfer");
 
       if (!ready) return opened?.close();
 
@@ -199,10 +213,12 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
     },
     signInAgain: async () => {
       if (!account) return;
-      const { signInAgain } = await load();
-      const signedIn = await signInAgain(account);
 
-      if (signedIn === null) setFailure(undefined);
+      const signedIn = await work(async () =>
+        (await load()).signInAgain(account),
+      );
+
+      if (signedIn !== undefined) setSignedOut(false);
     },
     withdraw: async () => {
       const withdrawal = sighting?.withdrawal;
@@ -223,6 +239,7 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
       setRecord(null);
       setSighting(undefined);
       setFailure(undefined);
+      setSignedOut(false);
     },
   };
 }

@@ -1,6 +1,10 @@
 import { Ledger } from "@delfos/account/ledger";
 import { landedTrade } from "@delfos/account/trade";
-import { SponsorshipAnswer, TradeBody } from "@delfos/relayer/answer";
+import {
+  type Rejection,
+  SponsorshipAnswer,
+  TradeBody,
+} from "@delfos/relayer/answer";
 import { Effect, Match, Option, Schedule, Schema } from "effect";
 
 import type { Problem } from "./failures";
@@ -47,6 +51,18 @@ const unsent = (answer: SponsorshipAnswer): Problem => ({
 
 const isLapsed = SponsorshipAnswer.isAnyOf(["Expired", "Refused"]);
 
+const lasting = new Set<Rejection>([
+  "account",
+  "assertion",
+  "authorization",
+  "schema",
+  "terms",
+]);
+
+const isOver = (answer: SponsorshipAnswer) =>
+  isLapsed(answer) ||
+  (SponsorshipAnswer.guards.Rejected(answer) && lasting.has(answer.reason));
+
 export const followSubmission = Effect.fn("followSubmission")(function* <A, E>({
   route,
   body,
@@ -69,7 +85,7 @@ export const followSubmission = Effect.fn("followSubmission")(function* <A, E>({
     if (isSent(answer)) {
       maybeSubmitted = true;
       hash = answer.hash ?? hash;
-    } else if (!maybeSubmitted || isLapsed(answer)) return unsent(answer);
+    } else if (!maybeSubmitted || isOver(answer)) return unsent(answer);
 
     if (hash === undefined) {
       yield* Effect.sleep("5 seconds");

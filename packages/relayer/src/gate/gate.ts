@@ -395,12 +395,9 @@ export class SponsorshipGate {
     },
   );
 
-  #submit(
-    { request, account, expiresAt }: OwnerRequest,
-    settings: GateSettings,
-  ) {
+  #submit({ request, account, submit }: OwnerRequest, settings: GateSettings) {
     const work = Sponsorship.pipe(
-      Effect.flatMap(({ submit }) => submit(request, expiresAt)),
+      Effect.flatMap(submit),
       Effect.provide(this.#sponsorship(settings)),
       Effect.catch(({ _tag }) => Effect.as(unavailable(_tag), maybeSent)),
       this.#trades.withPermitsIfAvailable(1),

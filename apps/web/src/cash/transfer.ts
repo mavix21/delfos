@@ -1,4 +1,5 @@
 import {
+  AnchorSignedOut,
   type AnchorTransfer,
   type Direction,
   openSession,
@@ -14,7 +15,7 @@ import {
   type Withdrawal,
 } from "@delfos/account/withdrawal";
 import { WithdrawalBody } from "@delfos/relayer/answer";
-import { Data, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { getLocale } from "../paraglide/runtime.js";
 import { connectAhead } from "../trading/offer";
@@ -23,15 +24,16 @@ import {
   type Account,
   clearSession,
   dropSigned,
+  keepFormSent,
   keepHash,
   keepSigned,
   storedSession,
   storeSession,
   storeTransfer,
+  storedTransfer,
   type TransferRecord,
+  whileSending,
 } from "./record";
-
-const PAGE_LIFETIME = 540_000;
 
 export type TransferFailure =
   | "cancelled"
@@ -44,17 +46,13 @@ export type TransferProblem = { problem: TransferFailure };
 
 export type Sighting = AnchorTransfer & { arrived: bigint | null };
 
-class NoSession extends Data.TaggedError("NoSession")<{}> {}
-
 const WithdrawalText = Schema.fromJsonString(WithdrawalBody);
 
 const encodeWithdrawal = Schema.encodeEffect(WithdrawalText);
 
 const decodeWithdrawal = Schema.decodeEffect(WithdrawalText);
 
-const signedLocally = new Set<string>();
-
-const sending = new Map<string, ReturnType<typeof deliver>>();
+const sending = new Map<string, ReturnType<typeof deliverStored>>();
 
 const reasons = new Map<string | undefined, TransferFailure>([
   ["cancelled", "cancelled"],
@@ -64,8 +62,10 @@ const reasons = new Map<string | undefined, TransferFailure>([
 
 type Fault = { readonly _tag: string; readonly reason?: string };
 
-const failureOf = ({ reason }: Fault): TransferFailure =>
-  reasons.get(reason) ?? "unreachable";
+const failureOf = ({ _tag, reason }: Fault): TransferFailure =>
+  _tag === "AnchorSignedOut"
+    ? "signed-out"
+    : (reasons.get(reason) ?? "unreachable");
 
 const run = <A, E extends Fault>(
   work: Effect.Effect<A, E, Ledger>,
@@ -99,42 +99,58 @@ const openAnchorSession = Effect.fn("openAnchorSession")(function* (
   return token;
 });
 
+const withSession = <A, E, R>(
+  account: Account,
+  use: (token: string) => Effect.Effect<A, E | AnchorSignedOut, R>,
+) =>
+  Effect.gen(function* () {
+    const token = yield* session(account);
+
+    return token ? yield* use(token) : yield* new AnchorSignedOut();
+  }).pipe(
+    Effect.tapErrorTag("AnchorSignedOut", () =>
+      Effect.promise(() => clearSession(account)),
+    ),
+  );
+
 export const signInAgain = (account: Account) =>
   run(Effect.as(openAnchorSession(account), null));
 
 export const limitsOf = (direction: Direction) => run(readLimits(direction));
 
+const start = Effect.fn("start")(function* (
+  account: Account,
+  direction: Direction,
+  token: string,
+) {
+  const { id, url } = yield* startTransfer(
+    token,
+    account,
+    direction,
+    getLocale(),
+  );
+
+  const record: TransferRecord = {
+    direction,
+    id,
+    page: url,
+    startedAt: Date.now(),
+  };
+
+  yield* Effect.promise(() => storeTransfer(account, record));
+
+  return record;
+});
+
 export const beginTransfer = (account: Account, direction: Direction) =>
   run(
-    Effect.gen(function* () {
-      const start = (token: string) =>
-        startTransfer(token, account, direction, getLocale());
-
-      const known = yield* session(account);
-
-      const resumed: Effect.Effect<
-        Effect.Success<ReturnType<typeof start>>,
-        Effect.Error<ReturnType<typeof start>> | NoSession
-      > = known ? start(known) : Effect.fail(new NoSession());
-
-      const { id, url } = yield* resumed.pipe(
-        Effect.catchTag(["AnchorSignedOut", "NoSession"], () =>
-          Effect.flatMap(openAnchorSession(account), start),
-        ),
-      );
-
-      const record: TransferRecord = {
-        direction,
-        id,
-        page: url,
-        pageOpensUntil: Date.now() + PAGE_LIFETIME,
-      };
-
-      yield* Effect.promise(() => storeTransfer(account, record));
-
-      return record;
-    }),
+    Effect.flatMap(openAnchorSession(account), (token) =>
+      start(account, direction, token),
+    ),
   );
+
+export const renewTransfer = (account: Account, direction: Direction) =>
+  run(withSession(account, (token) => start(account, direction, token)));
 
 const arrival = (account: Account, hash: string) =>
   landedDeposit(hash, account).pipe(
@@ -144,29 +160,24 @@ const arrival = (account: Account, hash: string) =>
 
 export const lookUpTransfer = (
   account: Account,
-  { direction, id }: TransferRecord,
+  { direction, id, formSentAt }: TransferRecord,
 ): Promise<Sighting | TransferProblem> =>
   run(
-    Effect.gen(function* () {
-      const token = yield* session(account);
+    withSession(account, (token) =>
+      Effect.gen(function* () {
+        const transfer = yield* readTransfer(token, id);
+        const { progress, hash } = transfer;
 
-      if (!token) return { problem: "signed-out" } as const;
+        if (progress !== "form" && formSentAt === undefined)
+          yield* Effect.promise(() => keepFormSent(account, id));
 
-      const transfer = yield* readTransfer(token, id);
-      const { progress, hash } = transfer;
+        const arrived =
+          direction === "deposit" && progress === "completed" && hash
+            ? yield* arrival(account, hash)
+            : null;
 
-      const arrived =
-        direction === "deposit" && progress === "completed" && hash
-          ? yield* arrival(account, hash)
-          : null;
-
-      return { ...transfer, arrived };
-    }).pipe(
-      Effect.catchTag("AnchorSignedOut", () =>
-        Effect.promise(() => clearSession(account)).pipe(
-          Effect.as({ problem: "signed-out" } as const),
-        ),
-      ),
+        return { ...transfer, arrived };
+      }),
     ),
   );
 
@@ -185,11 +196,17 @@ export const signWithdrawal = (
         ...signed,
       });
 
-      signedLocally.add(body);
-
       return yield* Effect.promise(() => keepSigned(account, id, body));
     }),
   );
+
+const deliverStored = async (account: Account, id: string, body: string) => {
+  const stored = await storedTransfer(account);
+
+  return stored?.id === id && stored.signed === body && !stored.hash
+    ? deliver(account, id, body)
+    : stored;
+};
 
 const deliver = (account: Account, id: string, body: string) =>
   run(
@@ -200,7 +217,7 @@ const deliver = (account: Account, id: string, body: string) =>
         route: "withdrawal",
         body,
         read: (hash) => landedWithdrawal(hash, authorization),
-        wasSubmitted: !signedLocally.delete(body),
+        wasSubmitted: true,
       });
 
       if ("error" in followed || !followed.landed.successful) {
@@ -218,7 +235,9 @@ export function sendWithdrawal(account: Account, id: string, body: string) {
 
   if (underway) return underway;
 
-  const sent = deliver(account, id, body).finally(() => sending.delete(body));
+  const sent = whileSending(account, () =>
+    deliverStored(account, id, body),
+  ).finally(() => sending.delete(body));
 
   sending.set(body, sent);
 

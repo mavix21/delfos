@@ -107,6 +107,8 @@ export class Submission extends Context.Service<Submission>()(
       return {
         identify: (submitted: typeof SubmissionRequest.Encoded) =>
           identify(config, submitted),
+        hasLapsed: (submitted: typeof SubmissionRequest.Encoded) =>
+          hasLapsed(config, submitted).pipe(provided),
         assemble: (
           submitted: typeof SubmissionRequest.Encoded,
           sequence: bigint,
@@ -147,6 +149,21 @@ const identify = Effect.fn("identify")(function* (
     nonce: Option.map(authorization, ({ nonce }) => nonce),
     intentHash: xdr.encodeBytes(hash(operation.toXdr()), "hex"),
   } satisfies SubmissionIdentity;
+});
+
+const hasLapsed = Effect.fn("hasLapsed")(function* (
+  config: SubmissionConfig,
+  submitted: typeof SubmissionRequest.Encoded,
+) {
+  const request = yield* Schema.decodeEffect(SubmissionRequest)(submitted);
+  const { authorization } = yield* operationOf(config, request);
+  const ledger = yield* Ledger;
+  const { sequence } = yield* ledger.latest;
+
+  return Option.exists(
+    authorization,
+    ({ lastLedger }) => lastLedger <= sequence,
+  );
 });
 
 const assemble = Effect.fn("assemble")(function* (
@@ -525,8 +542,15 @@ function ceilingOf({ treasury }: SubmissionConfig, transaction: Transaction) {
 
   if (transaction.source === treasury) return FEE_CEILINGS.TreasuryPayment;
 
-  return operation.func.type === "hostFunctionTypeCreateContractV2"
-    ? FEE_CEILINGS.AccountCreation
+  const { func } = operation;
+
+  if (func.type === "hostFunctionTypeCreateContractV2")
+    return FEE_CEILINGS.AccountCreation;
+
+  return func.type === "hostFunctionTypeInvokeContract" &&
+    Address.fromScAddress(func.invokeContract.contractAddress).toString() ===
+      USDC_SAC
+    ? FEE_CEILINGS.Withdrawal
     : FEE_CEILINGS.Trade;
 }
 

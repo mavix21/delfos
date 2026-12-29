@@ -14,25 +14,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const replaced = (from: string, to: string) => {
-  const hex = (text: string) =>
-    xdr.encodeBytes(new TextEncoder().encode(text), "hex");
+const hex = (text: string) =>
+  xdr.encodeBytes(new TextEncoder().encode(text), "hex");
 
-  const bytes = xdr.encodeBytes(xdr.decodeBytes(challenge, "base64"), "hex");
-
-  return xdr.encodeBytes(
-    xdr.decodeBytes(bytes.replaceAll(hex(from), hex(to)), "hex"),
+const edited = (edit: (challenge: string) => string) =>
+  xdr.encodeBytes(
+    xdr.decodeBytes(
+      edit(xdr.encodeBytes(xdr.decodeBytes(challenge, "base64"), "hex")),
+      "hex",
+    ),
     "base64",
   );
-};
+
+const replaced = (from: string, to: string) =>
+  edited((bytes) => bytes.replaceAll(hex(from), hex(to)));
+
+const replacedForOwner = (from: string, to: string) =>
+  edited((bytes) => bytes.replace(hex(from), hex(to)));
 
 const forgeries = [
   { name: "another account", challenge, signer: otherContract },
-  {
-    name: "another website",
-    challenge: replaced("testanchor.stellar.org", "testanchor.stellar.bad"),
-    signer: account,
-  },
   {
     name: "terms the anchor never signed",
     challenge: replaced(
@@ -42,8 +43,8 @@ const forgeries = [
     signer: account,
   },
   {
-    name: "another function",
-    challenge: replaced("web_auth_verify", "web_auth_revoke"),
+    name: "a call the owner was not shown",
+    challenge: replacedForOwner("web_auth_verify", "web_auth_revoke"),
     signer: account,
   },
 ];

@@ -26,6 +26,8 @@ type StepProps = {
   onDone: () => void;
 };
 
+const LATE = 300_000;
+
 const icon = { size: 40, "aria-hidden": true } as const;
 
 const toneOf = ({ direction }: TransferRecord) =>
@@ -204,7 +206,7 @@ function ConfirmStep({ record, transfer, cash }: StepProps) {
 
 function MovingStep({ record, transfer }: StepProps) {
   const { failure, sighting } = transfer;
-  const isLate = Date.now() > record.pageOpensUntil;
+  const isLate = Date.now() > (record.formSentAt ?? record.startedAt) + LATE;
 
   return (
     <Step
@@ -223,15 +225,22 @@ function MovingStep({ record, transfer }: StepProps) {
         </Title>
       }
       note={failure && m.partner_waiting()}
-      actions={<DetailsLink href={sighting?.details} label={m.see_details()} />}
+      actions={
+        <>
+          <DetailsLink href={sighting?.details} label={m.see_details()} />
+          {isLate && !isUnsent(record) && (
+            <Cancel transfer={transfer} label={m.stop_waiting()} />
+          )}
+        </>
+      }
     >
-      {m.moving_note()}
+      {isLate ? m.moving_late() : m.moving_note()}
     </Step>
   );
 }
 
 function SignInStep({ record, transfer }: StepProps) {
-  const { signInAgain } = transfer;
+  const { failure, signInAgain } = transfer;
 
   return (
     <Step
@@ -241,6 +250,7 @@ function SignInStep({ record, transfer }: StepProps) {
         </Orbit>
       }
       title={<Title>{m.confirm_you()}</Title>}
+      note={failure && problems[failure]()}
       actions={
         <>
           <Button
@@ -367,9 +377,9 @@ const steps = {
 
 function stepOf(
   { direction, signed }: TransferRecord,
-  { failure, isOver, sighting }: Transfer,
+  { isOver, isSignedOut, sighting }: Transfer,
 ): keyof typeof steps {
-  if (failure === "signed-out") return "sign-in";
+  if (isSignedOut) return "sign-in";
 
   if (!sighting) return "moving";
 
