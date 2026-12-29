@@ -17,6 +17,7 @@ import { connectTrader, type QuotedTrade } from "../signing.ts";
 import { type Assertion, softwarePasskey } from "../software-passkey.ts";
 import { type SubmissionRequest, TEST_CREDIT } from "../sponsored-operation.ts";
 import { Submission } from "../submission.ts";
+import type { Withdrawal } from "../withdrawal.ts";
 import {
   RP_ID,
   RP_ORIGIN,
@@ -172,6 +173,21 @@ export const ownerSigned = ({
         quote: { ...purchase.quote, ...signed.intent },
       };
     }),
+    Effect.provide(Ledger.testnet),
+  );
+
+export const withdrawalSigned = (withdrawal: Withdrawal) =>
+  connectTrader(release, evidence, RP_ORIGIN, passkey.passkeys()).pipe(
+    Effect.flatMap(({ signWithdrawal }) => signWithdrawal(withdrawal)),
+    Effect.map(({ authorization }) => ({
+      _tag: "Withdrawal" as const,
+      creation,
+      withdrawal: {
+        memo: String(withdrawal.memo),
+        amount: String(withdrawal.amount),
+      },
+      authorization,
+    })),
     Effect.provide(Ledger.testnet),
   );
 

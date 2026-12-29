@@ -50,3 +50,49 @@ export function Detail({ label, children }: Content & { label: string }) {
     </div>
   );
 }
+
+export function Step({
+  visual,
+  title,
+  children,
+  details,
+  note,
+  actions,
+}: {
+  visual: ReactNode;
+  title: ReactNode;
+  children?: ReactNode;
+  details?: ReactNode;
+  note?: ReactNode;
+  actions: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 tabular-nums">
+      <div className="grid min-h-88 content-start gap-5 pt-2 transition-opacity duration-move ease-out-quint starting:opacity-0 motion-reduce:transition-none">
+        <div className="grid justify-items-center gap-3 text-center">
+          {visual}
+          <div className="grid gap-1">
+            {title}
+            {children && (
+              <p className="text-balance text-secondary">{children}</p>
+            )}
+          </div>
+        </div>
+        {details && (
+          <dl className="grid content-start gap-2 border-t border-dashed border-hairline pt-4">
+            {details}
+          </dl>
+        )}
+      </div>
+      <p
+        role="status"
+        className="flex min-h-10 items-center justify-center text-center text-caption"
+      >
+        {note}
+      </p>
+      <div className="grid min-h-27 grid-cols-1 content-start gap-1">
+        {actions}
+      </div>
+    </div>
+  );
+}

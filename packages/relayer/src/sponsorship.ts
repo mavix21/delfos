@@ -258,8 +258,10 @@ export class Sponsorship extends Context.Service<Sponsorship>()(
               ),
             ),
 
-        trade: (request: SponsorshipRequest, expiresAt: bigint) =>
-          inLine(request, "trade", Option.some(expiresAt)),
+        submit: (
+          request: SponsorshipRequest,
+          expiresAt: Option.Option<bigint>,
+        ) => inLine(request, "trade", expiresAt),
 
         create: Effect.fn("create")(function* (registrationId: string) {
           const passkey = yield* onboarding.registration(registrationId);

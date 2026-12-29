@@ -60,13 +60,15 @@ The Worker serves read-only JSON under `/api/index/`. Successful responses inclu
 - `GET history/<owner>` returns the latest 50 owner events. Pass the returned `before` as `?before=...` for older entries.
 - `GET receipt/<market>` returns the listing, result and price fixings or football proposal and dispute evidence. A market past cutoff stays pending until finalization.
 
-The `@delfos/relayer` package sponsors account creations, trades and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
+The `@delfos/relayer` package sponsors account creations, trades, withdrawals and treasury payments on testnet. It journals each envelope in Postgres before sending it, keeps one open per payer and recovers it after a crash, and stops at a daily fee budget.
 
 The Worker's `/api/sponsorship/` routes quote a trade, then submit it once its owner has signed. They reject cross-site, oversized, malformed and unsigned requests before touching Postgres or the network, slow down an address that keeps sending them, and hold verified trades in a short shared queue. Registration creates one passkey and sponsors the owner account. After checking the confirmed deployment and live owner rule, the Worker admits the account for quotes, queues one funding job and pays it $10 in test money from the treasury. The job keeps one request, so a retry resumes the same payment. Later registrations also pay jobs whose customer left. Payments stop when the day’s 100 credits are paid, the treasury holds under $10 or funding is paused, and the account stays valid meanwhile. Treasury payments have no public route.
 
 On a browser that remembers no account, one passkey confirmation finds the original account. The Worker checks it against a single-use challenge, the confirmed registration and the live owner rule. Signing in only restores the view: it never creates, funds or trades. A remembered browser reads Cash and its position in the open round from the ledger, and any unsettled trade from the Worker, without a prompt.
 
-On `/`, a customer buys or cashes out in the open BTC round. The Worker seals a quote, the browser checks it against the live Market, and each trade takes its own confirmation and one passkey assertion over those exact terms. The browser resends that one signed trade until the ledger carries it, then shows the receipt. If the price lapses or the sponsor is busy, the order stays for a new decision. Once the round ends, the page shows its result, and a customer who held a position sees what they won, or got back if the round was void, and when it reaches their Cash. Between rounds, a countdown to the next one replaces the trade form, and the form returns by itself when that round opens. A line there keeps the result of their last round from about the last three days. Both the result and the payment need the keeper running.
+On `/`, a customer buys or cashes out in the open BTC round. The Worker seals a quote, the browser checks it against the live Market, and each trade takes its own confirmation and one passkey assertion over those exact terms. The browser resends that one signed trade until the ledger carries it, then shows the receipt. If the price lapses or the sponsor is busy, the order stays for a new decision. Once the round ends, the page shows its result, and a customer who held a position sees what they won, or got back if the round was void, and when it reaches their Cash. Between rounds, a countdown and their last result replace the trade form until the next one opens. Both the result and the payment need the keeper running.
+
+In `/portfolio`, **Add cash** and **Withdraw** move test money through SDF's [test anchor](https://testanchor.stellar.org), $1 to $10 at a time. One passkey confirmation signs in to it (SEP-45), then its form opens in another tab (SEP-24). A withdrawal takes a second confirmation over the exact amount and memo, and `/api/sponsorship/withdrawal` sends it with its fee paid. The browser keeps the signed payment and resends it after a reload, so it never asks twice. A deposit counts only once the ledger shows it. No real bank is involved.
 
 Everything is designed to run on Stellar testnet with test USDC first. A production launch would require licenses in each country.
 
@@ -127,7 +129,7 @@ The event Resolver exposes `receipt(market)`, `propose(market, proposer, result)
 
 Hosted registration needs two exclusive HTTPS hosts: `RELYING_PARTY_ID` for signing and `TURNSTILE_HOST`, outside its scope, for the widget. `bun run rehearse --host <signing hostname>` probes the first for anything that would share its passkeys.
 
-Open `/preview` on the local Vite URL. Choose **Styles** for the component and token gallery. Use the sun or moon to switch themes. The avatar opens language and appearance settings.
+Open `/preview` for sample screens, and **Styles** there for the component and token gallery.
 
 | Command                 | What it does                                                              |
 | ----------------------- | ------------------------------------------------------------------------- |
@@ -143,9 +145,6 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | `bun run test`          | Build, then run the package, contract and script tests                    |
 | `bun run check`         | Format check, lint and typecheck                                          |
 | `bun run format`        | Format with `oxfmt`                                                       |
-| `bun run format:check`  | Verify formatting                                                         |
-| `bun run lint`          | Check comments, Tailwind utilities and run Oxlint                         |
-| `bun run typecheck`     | `tsc` on the root project, then `turbo typecheck`                         |
 
 Run the browser checks against a fresh build. Install the Chromium shell once.
 

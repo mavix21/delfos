@@ -4,7 +4,12 @@ import { SponsorshipAnswer } from "../answer.ts";
 
 const Answer = Schema.fromJsonString(SponsorshipAnswer);
 
-export type PostRoute = "quote" | "trade" | "registration" | "sign-in";
+export type PostRoute =
+  | "quote"
+  | "trade"
+  | "withdrawal"
+  | "registration"
+  | "sign-in";
 
 export const readAnswer = (response: Response) =>
   Effect.promise(() => response.text()).pipe(

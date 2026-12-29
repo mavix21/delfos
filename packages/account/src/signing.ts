@@ -15,6 +15,7 @@ import {
 import { CreationClaim } from "./credential.ts";
 import { LedgerUnavailable, TradeRejected } from "./errors.ts";
 import { Ledger, RPC_URL } from "./ledger.ts";
+import { isUnsignedOwnerCall } from "./owner-call.ts";
 import {
   type AccountRelease,
   isRelyingPartyOrigin,
@@ -22,13 +23,27 @@ import {
 } from "./release.ts";
 import {
   contextRuleIds,
-  isUnsignedOwnerTrade,
   offerTrade,
   SIGNATURE_LEDGERS,
   tradeArgs,
+  tradeAuthorization,
   TradeIntent,
   TradeOrder,
+  USDC_SAC,
 } from "./trade.ts";
+import {
+  CHALLENGE_LEDGERS,
+  CHALLENGE_RULES,
+  encodeEntries,
+  readChallenge,
+} from "./web-auth.ts";
+import {
+  type Withdrawal,
+  WITHDRAWAL_LEDGERS,
+  WITHDRAWAL_RULES,
+  withdrawalArgs,
+  withdrawalAuthorization,
+} from "./withdrawal.ts";
 
 export type Passkeys = NonNullable<SmartAccountConfig["webAuthn"]>;
 
@@ -72,6 +87,27 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
 
   const ledger = yield* Ledger;
   const latestOffer = yield* Ref.make(0);
+
+  const sign = (
+    entry: xdr.SorobanAuthorizationEntry,
+    ruleIds: ReadonlyArray<number>,
+    expiration: number,
+  ) =>
+    Effect.tryPromise({
+      try: () =>
+        kit.signAuthEntry(entry, {
+          credentialId: claim.credentialId,
+          contextRuleIds: [...ruleIds],
+          expiration,
+        }),
+      catch: (cause) =>
+        new TradeRejected({
+          reason:
+            cause instanceof Error && cause.name === "NotAllowedError"
+              ? "cancelled"
+              : "signing",
+        }),
+    });
 
   const requireUnexpired = Effect.fn("requireUnexpired")(function* (
     intent: TradeIntent,
@@ -134,7 +170,11 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
       return yield* new TradeRejected({ reason: "refused" });
     }
 
-    const unsigned = yield* exactEntry(owner.account, intent, recorded.value);
+    const unsigned = yield* exactEntry(
+      recorded.value,
+      owner.account,
+      tradeAuthorization(owner.account, intent),
+    );
 
     const confirm = Effect.gen(function* () {
       const claimed = yield* Ref.modify(latestOffer, (count) =>
@@ -147,21 +187,11 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
 
       const sequence = yield* requireUnexpired(intent);
 
-      const signed = yield* Effect.tryPromise({
-        try: () =>
-          kit.signAuthEntry(unsigned, {
-            credentialId: claim.credentialId,
-            contextRuleIds: contextRuleIds(intent.action),
-            expiration: sequence + SIGNATURE_LEDGERS[intent.action],
-          }),
-        catch: (cause) =>
-          new TradeRejected({
-            reason:
-              cause instanceof Error && cause.name === "NotAllowedError"
-                ? "cancelled"
-                : "signing",
-          }),
-      });
+      const signed = yield* sign(
+        unsigned,
+        contextRuleIds(intent.action),
+        sequence + SIGNATURE_LEDGERS[intent.action],
+      );
 
       if ((yield* Ref.get(latestOffer)) !== offer + 1) {
         return yield* new TradeRejected({ reason: "superseded" });
@@ -178,7 +208,64 @@ export const connectTrader = Effect.fn("connectTrader")(function* (
     return { intent, fee, cutoff, confirm };
   }, Effect.scoped);
 
-  return { account: owner.account, prepare };
+  const answerChallenge = Effect.fn("answerChallenge")(function* (
+    challenge: string,
+  ) {
+    const { server, unsigned } = yield* readChallenge(challenge, owner.account);
+    const { sequence } = yield* ledger.latest;
+
+    const signed = yield* sign(
+      unsigned,
+      CHALLENGE_RULES,
+      sequence + CHALLENGE_LEDGERS,
+    );
+
+    return encodeEntries([server, signed]);
+  });
+
+  const signWithdrawal = Effect.fn("signWithdrawal")(function* (
+    withdrawal: Withdrawal,
+  ) {
+    const { recorded } = yield* Effect.all(
+      {
+        release: verifyRelease(release),
+        rule: verifyOwnerRule(release, deriveAccount(release, owner)),
+        recorded: ledger.record(
+          release.sponsor,
+          USDC_SAC,
+          "transfer",
+          withdrawalArgs(owner.account, withdrawal),
+        ),
+      },
+      { concurrency: "unbounded" },
+    );
+
+    if (Option.isNone(recorded)) {
+      return yield* new TradeRejected({ reason: "refused" });
+    }
+
+    const unsigned = yield* exactEntry(
+      recorded.value,
+      owner.account,
+      withdrawalAuthorization(owner.account, withdrawal),
+    );
+
+    const { sequence } = yield* ledger.latest;
+
+    const signed = yield* sign(
+      unsigned,
+      WITHDRAWAL_RULES,
+      sequence + WITHDRAWAL_LEDGERS,
+    );
+
+    return {
+      creation: claimed,
+      withdrawal,
+      authorization: signed.toXdr("base64"),
+    };
+  });
+
+  return { account: owner.account, prepare, answerChallenge, signWithdrawal };
 });
 
 const connectKit = Effect.fn("connectKit")(function* (
@@ -239,13 +326,13 @@ const connectKit = Effect.fn("connectKit")(function* (
 });
 
 const exactEntry = Effect.fn("exactEntry")(function* (
-  owner: string,
-  intent: TradeIntent,
   recorded: ReadonlyArray<xdr.SorobanAuthorizationEntry>,
+  owner: string,
+  call: xdr.SorobanAuthorizedInvocation,
 ) {
   const [entry] = recorded;
 
-  if (!entry || !isUnsignedOwnerTrade(recorded, owner, intent)) {
+  if (!entry || !isUnsignedOwnerCall(recorded, owner, call)) {
     return yield* new TradeRejected({ reason: "authorization" });
   }
 

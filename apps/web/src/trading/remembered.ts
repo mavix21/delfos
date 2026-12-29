@@ -1,6 +1,8 @@
 import { ContractId } from "@delfos/account/release";
 import { Schema } from "effect";
-import { del, get, set } from "idb-keyval";
+import { delMany, get, set } from "idb-keyval";
+
+import { transferKeys } from "../cash/record";
 
 const network = "stellar-testnet";
 
@@ -15,4 +17,8 @@ export async function rememberedAccount() {
 export const remember = (account: typeof ContractId.Type) =>
   set(network, account);
 
-export const forget = () => del(network);
+export async function forget() {
+  const account = await rememberedAccount();
+
+  return delMany([network, ...(account ? transferKeys(account) : [])]);
+}

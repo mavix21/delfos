@@ -1,6 +1,5 @@
 import type { Ledger } from "@delfos/account/ledger";
 import { ContractId, isRelyingPartyOrigin } from "@delfos/account/release";
-import { SubmissionRequest } from "@delfos/account/sponsored-operation";
 import { Submission } from "@delfos/account/submission";
 import { Effect, Layer, Option, Schema, Semaphore, Struct } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
@@ -10,19 +9,17 @@ import {
   RegistrationRequest,
   SignInRequest,
   SponsorshipAnswer,
-  TradeBody,
 } from "../answer.ts";
 import { answerFailure, busy, unavailable } from "../answering.ts";
 import { databaseLayer } from "../database.ts";
 import { RequestRejected } from "../errors.ts";
 import { Journal } from "../journal.ts";
 import { Onboarding } from "../onboarding.ts";
-import { openQuote } from "../quote-record.ts";
-import { Relayer, type SponsorshipRequest } from "../relayer.ts";
+import { Relayer } from "../relayer.ts";
 import { RequestSeal } from "../request-seal.ts";
 import { sharedCapacity } from "../shared-capacity.ts";
 import { SponsorQueue } from "../sponsor-queue.ts";
-import { requestFor, Sponsorship } from "../sponsorship.ts";
+import { Sponsorship } from "../sponsorship.ts";
 import { readBody } from "./body.ts";
 import { answerWithin } from "./deadline.ts";
 import {
@@ -35,6 +32,11 @@ import {
   recognizeBrowser,
   standingCookie,
 } from "./browser.ts";
+import {
+  type OwnerRequest,
+  verifyTrade,
+  verifyWithdrawal,
+} from "./owner-request.ts";
 import { register } from "./registration.ts";
 import { type GateReply, respond } from "./respond.ts";
 import { type GateSettings, readSettings, type WorkerEnv } from "./settings.ts";
@@ -58,6 +60,7 @@ const ROUTE_METHODS = {
   browser: "GET",
   quote: "POST",
   trade: "POST",
+  withdrawal: "POST",
   registration: "POST",
   "sign-in": "POST",
   owner: "GET",
@@ -69,12 +72,6 @@ const Route = Schema.Literals(Struct.keys(ROUTE_METHODS));
 const { Pending, Rejected, Unavailable } = SponsorshipAnswer.cases;
 
 const maybeSent = Pending.make({});
-
-interface VerifiedTrade {
-  readonly request: SponsorshipRequest;
-  readonly account: string;
-  readonly expiresAt: bigint;
-}
 
 export interface GateServices {
   readonly ledger: Layer.Layer<Ledger>;
@@ -266,13 +263,21 @@ export class SponsorshipGate {
               )
               .pipe(this.#unlessThrottled("source", busy))
           : this.#traffic
-              .within(source, Effect.andThen(caller, verifyTrade(request)))
+              .within(
+                source,
+                Effect.andThen(
+                  caller,
+                  route === "trade"
+                    ? verifyTrade(request)
+                    : verifyWithdrawal(request),
+                ),
+              )
               .pipe(
                 Effect.flatMap(
                   Option.match({
                     onNone: () => Effect.succeedNone,
-                    onSome: (trade) =>
-                      Effect.asSome(this.#submit(trade, settings)),
+                    onSome: (owned) =>
+                      Effect.asSome(this.#submit(owned, settings)),
                   }),
                 ),
                 this.#unlessThrottled("source", maybeSent),
@@ -391,11 +396,11 @@ export class SponsorshipGate {
   );
 
   #submit(
-    { request, account, expiresAt }: VerifiedTrade,
+    { request, account, expiresAt }: OwnerRequest,
     settings: GateSettings,
   ) {
     const work = Sponsorship.pipe(
-      Effect.flatMap(({ trade }) => trade(request, expiresAt)),
+      Effect.flatMap(({ submit }) => submit(request, expiresAt)),
       Effect.provide(this.#sponsorship(settings)),
       Effect.catch(({ _tag }) => Effect.as(unavailable(_tag), maybeSent)),
       this.#trades.withPermitsIfAvailable(1),
@@ -511,43 +516,4 @@ const verifyCaller = Effect.fn("verifyCaller")(function* (
   }
 
   return browser.value;
-});
-
-const verifyTrade = Effect.fn("verifyTrade")(function* (request: Request) {
-  const { record, intent, authorization } = yield* readBody(request, TradeBody);
-  const issued = yield* openQuote(record);
-
-  if (Option.isNone(issued)) {
-    return yield* new RequestRejected({ reason: "record" });
-  }
-
-  const { requestId, creation, quote } = issued.value;
-
-  const sponsored = yield* requestFor(
-    requestId,
-    SubmissionRequest.cases.Trade.make({
-      creation,
-      quote,
-      intent,
-      authorization,
-    }),
-  );
-
-  const { identify } = yield* Submission;
-
-  const { account } = yield* identify(sponsored.submission).pipe(
-    Effect.catchTag("SubmissionRejected", (rejected) =>
-      Effect.fail(
-        rejected.reason === "authorization"
-          ? new RequestRejected({ reason: "authorization" })
-          : rejected,
-      ),
-    ),
-  );
-
-  return {
-    request: sponsored,
-    account,
-    expiresAt: intent.expiresAt,
-  } satisfies VerifiedTrade;
 });

@@ -26,6 +26,7 @@ import {
   TradeIntent,
   TradeOrder,
 } from "../trade.ts";
+import { type Withdrawal, withdrawalArgs } from "../withdrawal.ts";
 
 const ACCOUNT_CODE =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -336,12 +337,43 @@ export function browserTrader(owner: Passkey) {
     return hash;
   };
 
+  const landWithdrawal = (withdrawal: Withdrawal, authorization: string) => {
+    const transaction = new TransactionBuilder(new Account(sponsor, "1"), {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: USDC,
+          function: "transfer",
+          args: withdrawalArgs(evidence.account, withdrawal),
+          auth: [
+            xdr.SorobanAuthorizationEntry.fromXdr(authorization, "base64"),
+          ],
+        }),
+      )
+      .setTimeout(0)
+      .build();
+
+    const hash = xdr.encodeBytes(transaction.hash(), "hex");
+
+    held.cash -= withdrawal.amount;
+    showHoldings();
+    chain.landed.set(hash, {
+      status: "SUCCESS",
+      envelope: transaction.toXdr(),
+    });
+
+    return hash;
+  };
+
   showHoldings();
   chain.views.set("state", struct([["finality", vec(symbol("Open"))]]));
 
   return {
     rpc: fakeFetch(chain),
     land,
+    landWithdrawal,
     finish,
     payWinner,
     isAuthorized: (authorization: string, intent: TradeIntent) =>

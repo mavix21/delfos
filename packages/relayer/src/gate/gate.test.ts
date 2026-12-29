@@ -1,4 +1,9 @@
-import { derived, read, trade } from "@delfos/account/test/submissions";
+import {
+  derived,
+  read,
+  trade,
+  withdrawalSigned,
+} from "@delfos/account/test/submissions";
 import { TradeIntent } from "@delfos/account/trade";
 import { assert, describe, it } from "@effect/vitest";
 import { xdr } from "@stellar/stellar-sdk";
@@ -238,6 +243,45 @@ describe("gating sponsorship requests", () => {
 
       assert.strictEqual((yield* trader.submit(signed))._tag, "Expired");
       assert.strictEqual((yield* trader.submit(signed))._tag, "Expired");
+    }),
+  );
+
+  it.effect("sends one withdrawal per signature, exactly as signed", () =>
+    Effect.gen(function* () {
+      yield* world.startClock;
+      const owner = yield* world.open().visit();
+
+      const { _tag, ...signed } = yield* withdrawalSigned({
+        memo: 7n,
+        amount: 30_000_000n,
+      });
+
+      const body = { requestId: crypto.randomUUID(), ...signed };
+
+      const altered = {
+        ...body,
+        withdrawal: { ...body.withdrawal, amount: "1" },
+      };
+
+      assert.deepStrictEqual(
+        yield* owner.post("withdrawal", JSON.stringify(altered)),
+        Rejected.make({ reason: "authorization" }),
+      );
+
+      const sent = yield* owner.post("withdrawal", JSON.stringify(body));
+      const pending = Pending.make({ hash: world.lastHash });
+
+      assert.deepStrictEqual(sent, pending);
+      assert.deepStrictEqual(
+        yield* owner.post("withdrawal", JSON.stringify(body)),
+        pending,
+      );
+
+      world.land(world.lastSent);
+
+      const landed = yield* owner.post("withdrawal", JSON.stringify(body));
+
+      assert.strictEqual(landed._tag, "Settled");
     }),
   );
 
