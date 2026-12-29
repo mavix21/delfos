@@ -87,10 +87,13 @@ export function useTransfer(account: Account | null, onMoved: () => void) {
       const isNewlySent =
         "progress" in seen && seen.progress !== "form" && !stored.formSentAt;
 
-      const kept = isNewlySent ? await keepFormSent(owner, stored.id) : stored;
+      const kept = isNewlySent
+        ? await keepFormSent(owner, stored.id)
+        : undefined;
 
       if (!current) return;
-      setRecord(kept);
+
+      if (kept !== undefined) setRecord(kept);
 
       if ("problem" in seen) report(seen.problem);
       else {
