@@ -10,7 +10,7 @@
     "list:round": "bun scripts/list-round.ts",
     "football": "bun scripts/football.ts",
     "restock:house": "bun scripts/restock-house.ts delfos-testnet-house",
-    "dev": "bun scripts/keep.ts --release deployments/testnet-btc.json --journal listings.local --house delfos-testnet-house --payer delfos-testnet-deployer",
+    "keep": "bun scripts/keep.ts --release deployments/testnet-btc.json --journal listings.local --house delfos-testnet-house --payer delfos-testnet-deployer",
     "test": "cargo test --workspace --locked && vitest run",
     "typecheck": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && tsc --noEmit"
   },
