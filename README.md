@@ -84,17 +84,18 @@ bun run dev
 
 On `/`, choose **Try with test money**, then **Save a passkey**. Local development skips Turnstile. Reload the same tab to resume a pending creation or credit. The browser remembers the confirmed address in IndexedDB until you choose **This device**, then **Forget this device**. **Sign in with my passkey** brings the account back. To trade, the house must have listed the current round. `bun run sponsorship restock` buys the treasury another $100 in test money from the testnet exchange, for at most 80 test XLM a purchase and 600 a day.
 
-`bun run dev` starts three jobs, each in its own pane. Pick one with the arrow keys, and stop them all with Ctrl+C. A job that fails leaves the others running.
+`bun run dev` starts two jobs, each in its own pane. Pick one with the arrow keys, and stop them all with Ctrl+C. If one fails, the other keeps running.
 
-| Job                 | What it does                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `@delfos/web`       | Serves the app at `http://localhost:5173`                                                               |
-| `@delfos/indexer`   | Copies new markets, trades and results from testnet into Postgres                                       |
-| `@delfos/contracts` | Keeps the markets: opens and settles BTC rounds, lists and settles matches, pays winners, returns pools |
+| Job               | What it does                                                      |
+| ----------------- | ----------------------------------------------------------------- |
+| `@delfos/web`     | Serves the app at `http://localhost:5173`                         |
+| `@delfos/indexer` | Copies new markets, trades and results from testnet into Postgres |
 
-Add `--filter=@delfos/web`, or another job's name, to run one alone.
+Add `--filter=@delfos/web`, or the other job's name, to run one alone.
 
-The keeper signs with two [Stellar CLI](https://developers.stellar.org/docs/tools/cli) keys. `delfos-testnet-house` must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `delfos-testnet-deployer` pays the fees of captures, resolutions and payouts and needs only test XLM. `bun run restock:house` tops the house up to $500 outside its open pools, or to the amount you add, such as `bun run restock:house 800`. It buys $100 at a time with the house's own test XLM, for at most 80 test XLM a purchase and 800 a day, and prints a link to each one. It can run beside the keeper: it buys only between the opening windows of BTC rounds, so it can wait up to three minutes. If a match report collides with it, run it again. Without both keys the keeper says so and stops, and the app and the indexer follow the markets the house keeps elsewhere.
+The keeper opens and settles BTC rounds, lists and settles matches, pays winners and returns pools. The deployed one serves local work too. `bun run keep` runs one here with the same keys, so first run `modal app stop delfos-keeper`, which also pauses the live app's markets, and [deploy it again](#deployment) afterwards.
+
+The keeper signs with two [Stellar CLI](https://developers.stellar.org/docs/tools/cli) keys. `delfos-testnet-house` must be the release's provider, with a USDC trustline and $500 in test money, because each round holds $250 of it until its pool is paid back. `delfos-testnet-deployer` pays the fees of captures, resolutions and payouts and needs only test XLM. `bun run restock:house` tops the house up to $500 outside its open pools, or to the amount you add, such as `bun run restock:house 800`. It buys $100 at a time with the house's own test XLM, for at most 80 test XLM a purchase and 800 a day, and prints a link to each one. It can run beside the keeper: it buys only between the opening windows of BTC rounds, so it can wait up to three minutes. If a match report collides with it, run it again. Without both keys the keeper says so and stops.
 
 The keeper prints one plain line per event. `SIGNED` names the key, the contract call, the test USDC it moves and the most its fee can be; `SENT` gives the fee charged, the fees since the keeper started and a link to the transaction. `MATCH` says what a match waits for and what each score source says. `FEEDS` lists feed problems, upgraded feeds and storage to renew with `bun run release:testnet --mode renew`.
 
@@ -102,13 +103,13 @@ The keeper prints one plain line per event. `SIGNED` names the key, the contract
 
 The public app is the `delfos` Worker at [delfos.mavix.workers.dev](https://delfos.mavix.workers.dev). One Durable Object answers, as free Workers stop at 10 ms of CPU. The build also runs as `delfos-verify` for the Turnstile check. Production data is on Neon's `main` branch: migrate it first with `DATABASE_URL=<main> bun packages/relayer/scripts/migrate.ts`, then run `bun run build` and `bun run --cwd apps/web deploy`.
 
-The keeper and the indexer run in one Modal container with the `delfos-keeper` secret. `modal deploy deploy/keeper/keeper.py --strategy recreate` replaces it. Only one keeper may sign for the house, so while it runs use `bun run dev --filter=@delfos/web --filter=@delfos/indexer`.
+The keeper and the indexer run in one Modal container with the `delfos-keeper` secret. `modal deploy deploy/keeper/keeper.py --strategy recreate` replaces it. Only one keeper may sign for the house.
 
 ### Football on testnet
 
 [`contracts/event-plan.json`](contracts/event-plan.json) contains the planned addresses, salts and code hashes. For release, use its deployer and the BTC release’s provider and Market hash. The event factory takes the reserved event Resolver address and hash, 100 basis points and Marcelo’s separate public account. The event Resolver takes the deployed event factory address. Maintain both instances, their code and the shared Market reference independently of BTC. Migrate the database before listing.
 
-Put `FOOTBALL_DATA_TOKEN` in `contracts/.env`. Every five minutes the keeper lists the nearest match that kicks off within 48 hours, if football-data.org confirms the kickoff and the Premier League shows the same clubs and time. It stops at three unresolved matches. Each takes $250 plus $10 for its proposal, and the house keeps $500 for BTC rounds, counting the open one: `bun run restock:house 1280` covers three. `LIST_MATCHES=off bun run dev` lists none.
+Put `FOOTBALL_DATA_TOKEN` in `contracts/.env`. Every five minutes the keeper lists the nearest match that kicks off within 48 hours, if football-data.org confirms the kickoff and the Premier League shows the same clubs and time. It stops at three unresolved matches. Each takes $250 plus $10 for its proposal, and the house keeps $500 for BTC rounds, counting the open one: `bun run restock:house 1280` covers three. `LIST_MATCHES=off bun run keep` lists none.
 
 The keeper checks each listed match every minute, through finalization and payouts. It must run between 90 minutes and 23 hours after kickoff, or the match voids. It finds matches listed in the last seven days; for an older one, run the last command until it settles. To list a match by hand, use the first two from `contracts`.
 
@@ -136,7 +137,8 @@ Open `/preview` on the local Vite URL. Choose **Styles** for the component and t
 | `bun run sponsorship`   | Show capacity; pause or resume sponsorship or funding; restock test money |
 | `bun run restock:house` | Buy test USDC for the house until it holds $500                           |
 | `bun run rehearse`      | Rehearse accounts, credits and trades on testnet with throwaway keys      |
-| `bun run dev`           | Start the app, the indexer and the keeper                                 |
+| `bun run dev`           | Start the app and the indexer                                             |
+| `bun run keep`          | Run a keeper here, with the deployed one stopped                          |
 | `bun run build`         | Build the UI package, Worker and contract Wasm                            |
 | `bun run test`          | Build, then run the package, contract and script tests                    |
 | `bun run check`         | Format check, lint and typecheck                                          |

@@ -12,5 +12,5 @@ keep_running() {
 }
 
 keep_running packages/indexer bun src/run.ts &
-keep_running contracts bun run dev --exclusive &
+keep_running contracts bun run keep --exclusive &
 wait
