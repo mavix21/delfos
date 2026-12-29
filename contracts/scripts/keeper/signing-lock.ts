@@ -1,27 +1,55 @@
 import { databaseLayer } from "@delfos/relayer/database";
-import { Config, Console, Effect } from "effect";
+import { Config, Console, Effect, Fiber, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 
 const LOCK_NAME = "delfos-keeper";
 const CHECK_EVERY = "5 seconds";
 const LONGEST_CHECK = "5 seconds";
-const LOST_HOLDER_STOPS_WITHIN = "10 seconds";
+const LONGEST_CLEANUP_MS = 2000;
+const LOST_HOLDER_STOPS_WITHIN = "20 seconds";
 
-const holdLock = Effect.gen(function* () {
-  const sql = yield* SqlClient;
+export class SigningLockLost extends Schema.TaggedError<SigningLockLost>()(
+  "SigningLockLost",
+  {},
+) {
+  override get message() {
+    return "The signing lock was lost, so this keeper stops.";
+  }
+}
 
-  return yield* Effect.forever(
-    sql`select 1`.pipe(
-      Effect.timeout(LONGEST_CHECK),
-      Effect.andThen(Effect.sleep(CHECK_EVERY)),
-    ),
-  ).pipe(
-    Effect.catch(() =>
-      Console.error("The signing lock was lost, so this keeper stops.").pipe(
-        Effect.andThen(Effect.sync(() => process.exit(1))),
-      ),
-    ),
+interface HeldLock<E, R> {
+  readonly check: Effect.Effect<unknown, E, R>;
+  readonly onLost: Effect.Effect<void>;
+}
+
+export const whileLockHeld = Effect.fn("whileLockHeld")(function* <
+  A,
+  E,
+  R,
+  CheckError,
+  CheckServices,
+>(
+  { check, onLost }: HeldLock<CheckError, CheckServices>,
+  work: Effect.Effect<A, E, R>,
+) {
+  const watch = check.pipe(
+    Effect.forkDetach,
+    Effect.flatMap(Fiber.join),
+    Effect.timeout(LONGEST_CHECK),
+    Effect.mapError(() => new SigningLockLost()),
+    Effect.tapError(() => onLost),
+    Effect.andThen(Effect.sleep(CHECK_EVERY)),
+    Effect.forever,
   );
+
+  return yield* Effect.raceFirst(
+    Effect.sleep(LOST_HOLDER_STOPS_WITHIN).pipe(Effect.andThen(work)),
+    watch,
+  );
+});
+
+const exitAfterCleanup = Effect.sync(() => {
+  setTimeout(() => process.exit(1), LONGEST_CLEANUP_MS);
 });
 
 export const withSigningLock = Effect.fn("withSigningLock")(function* <A, E, R>(
@@ -37,9 +65,9 @@ export const withSigningLock = Effect.fn("withSigningLock")(function* <A, E, R>(
     return yield* sql.withTransaction(
       sql`select pg_advisory_xact_lock(hashtext(${LOCK_NAME}))`.pipe(
         Effect.andThen(
-          Effect.raceFirst(
-            Effect.sleep(LOST_HOLDER_STOPS_WITHIN).pipe(Effect.andThen(work)),
-            holdLock,
+          whileLockHeld(
+            { check: sql`select 1`, onLost: exitAfterCleanup },
+            work,
           ),
         ),
       ),
