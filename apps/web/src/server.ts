@@ -16,6 +16,17 @@ interface RequestLifetime {
   waitUntil(work: Promise<Response | void>): void;
 }
 
+interface AppNamespace {
+  getByName(
+    name: string,
+    options: { readonly locationHint: "enam" },
+  ): { fetch(request: Request): Promise<Response> };
+}
+
+interface AppEnv extends WorkerEnv {
+  readonly APP: AppNamespace;
+}
+
 const relyingParty = Schema.decodeUnknownOption(
   AccountRelease.fields.relyingPartyId,
 );
@@ -26,8 +37,8 @@ const gate = new SponsorshipGate({
 });
 
 export default {
-  fetch(request: Request, env: WorkerEnv, lifetime: RequestLifetime) {
-    const { pathname, origin } = new URL(request.url);
+  fetch(request: Request, env: AppEnv) {
+    const { origin } = new URL(request.url);
     const widget = turnstile(env);
 
     if (Option.isSome(widget) && origin === "https://" + widget.value.host) {
@@ -43,31 +54,44 @@ export default {
       return new Response(null, { status: 404 });
     }
 
+    return env.APP.getByName("app", { locationHint: "enam" }).fetch(request);
+  },
+};
+
+export class App {
+  constructor(
+    private readonly lifetime: RequestLifetime,
+    private readonly env: WorkerEnv,
+  ) {}
+
+  fetch(request: Request) {
+    const { pathname } = new URL(request.url);
+
     if (pathname.startsWith(INDEX_PATH)) {
       return Effect.runPromise(
-        indexResponse(request, env.DATABASE_URL).pipe(
+        indexResponse(request, this.env.DATABASE_URL).pipe(
           Effect.provide(Ledger.testnet),
         ),
       );
     }
 
     if (pathname.startsWith(SPONSORSHIP_PATH)) {
-      const answered = Effect.runPromise(gate.fetch(request, env));
+      const answered = Effect.runPromise(gate.fetch(request, this.env));
 
-      lifetime.waitUntil(answered);
-      lifetime.waitUntil(
-        answered.then(() => Effect.runPromise(gate.report(env))),
+      this.lifetime.waitUntil(answered);
+      this.lifetime.waitUntil(
+        answered.then(() => Effect.runPromise(gate.report(this.env))),
       );
-      lifetime.waitUntil(
-        answered.then(() => Effect.runPromise(gate.fundUnpaid(env))),
+      this.lifetime.waitUntil(
+        answered.then(() => Effect.runPromise(gate.fundUnpaid(this.env))),
       );
 
       return answered;
     }
 
     return signingPage(request);
-  },
-};
+  }
+}
 
 async function signingPage(request: Request) {
   const nonce = crypto.randomUUID();
