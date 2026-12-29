@@ -100,9 +100,9 @@ The keeper prints one plain line per event. `SIGNED` names the key, the contract
 
 ### Deployment
 
-The public app is the `delfos-web` Worker at [delfos-web.getorchid.workers.dev](https://delfos-web.getorchid.workers.dev). The same build runs as `delfos-verify` for the Turnstile check. Production data is on Neon's `main` branch: migrate it first with `DATABASE_URL=<main> bun packages/relayer/scripts/migrate.ts`, then run `bun run build` and `bun run --cwd apps/web deploy`.
+The public app is the `delfos` Worker at [delfos.mavix.workers.dev](https://delfos.mavix.workers.dev). The same build runs as `delfos-verify` for the Turnstile check. Production data is on Neon's `main` branch: migrate it first with `DATABASE_URL=<main> bun packages/relayer/scripts/migrate.ts`, then run `bun run build` and `bun run --cwd apps/web deploy`.
 
-`apps/keeper` runs the keeper and the indexer in one container, and its Worker restarts it within a minute if it stops. `bun run --cwd apps/keeper deploy` needs Docker and Workers Paid. Only one keeper may sign for the house, so while it runs use `bun run dev --filter=@delfos/web --filter=@delfos/indexer`.
+The keeper and the indexer run in one Modal container with the `delfos-keeper` secret. `modal deploy deploy/keeper/keeper.py --strategy recreate` replaces it. Only one keeper may sign for the house, so while it runs use `bun run dev --filter=@delfos/web --filter=@delfos/indexer`.
 
 ### Football on testnet
 

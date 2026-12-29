@@ -14,4 +14,3 @@ WORKDIR /delfos
 COPY . .
 RUN bun install --frozen-lockfile --production --ignore-scripts \
   --filter @delfos/contracts --filter @delfos/indexer
-CMD ["bash", "apps/keeper/container/start.sh"]

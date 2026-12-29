@@ -19,3 +19,4 @@ target
 .soroban
 .stellar
 test_snapshots
+__pycache__

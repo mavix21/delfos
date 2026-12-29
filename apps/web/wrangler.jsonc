@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "delfos-web",
+  "name": "delfos",
   "main": "./src/server.ts",
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
@@ -8,8 +8,8 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "vars": {
-    "RELYING_PARTY_ID": "delfos-web.getorchid.workers.dev",
-    "TURNSTILE_HOST": "delfos-verify.getorchid.workers.dev",
+    "RELYING_PARTY_ID": "delfos.mavix.workers.dev",
+    "TURNSTILE_HOST": "delfos-verify.mavix.workers.dev",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAHGmd2kym0z2i3_Q",
   },
 }

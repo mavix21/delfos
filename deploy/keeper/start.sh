@@ -5,17 +5,16 @@ STELLAR_SECRET_KEY="$HOUSE_SECRET" stellar keys add --overwrite delfos-testnet-h
 STELLAR_SECRET_KEY="$PAYER_SECRET" stellar keys add --overwrite delfos-testnet-deployer
 unset HOUSE_SECRET PAYER_SECRET
 
-stop_both() {
-  trap - TERM INT
-  kill $(jobs -p) 2>/dev/null || true
-  wait || true
+keep_running() {
+  cd "$1"
+  shift
+
+  while true; do
+    "$@" || true
+    sleep 5
+  done
 }
 
-trap 'stop_both; exit 0' TERM INT
-
-(cd packages/indexer && exec bun src/run.ts) &
-(cd contracts && exec bun run dev) &
-
-wait -n || true
-stop_both
-exit 1
+keep_running packages/indexer bun src/run.ts &
+keep_running contracts bun run dev &
+wait

@@ -6,10 +6,9 @@ apps/*
 !apps/web
 apps/web/*
 !apps/web/package.json
-!apps/keeper
-apps/keeper/*
-!apps/keeper/package.json
-!apps/keeper/container
+!deploy
+deploy/*
+!deploy/keeper
 !contracts
 contracts/*
 !contracts/package.json
@@ -20,5 +19,6 @@ contracts/*
 **/node_modules
 **/dist
 **/.turbo
+**/__pycache__
 **/.env*
 **/.dev.vars*
