@@ -1,3 +1,4 @@
+import { Button } from "@delfos/ui/components/button";
 import { Page } from "@delfos/ui/components/layout";
 import { NavigationLink } from "@delfos/ui/components/navigation";
 import { Badge } from "@delfos/ui/components/surface";
@@ -23,13 +24,14 @@ export const Route = createFileRoute("/_product")({
 function Links({ pathname }: { pathname: string }) {
   const isLive = pathname === "/";
   const isPortfolio = pathname === "/portfolio";
+  const isStellar = pathname === "/stellar";
 
   return (
     <>
       <NavigationLink
         link={<Link to="/markets" />}
         icon={<LayoutGrid />}
-        isCurrent={!isLive && !isPortfolio}
+        isCurrent={!isLive && !isPortfolio && !isStellar}
       >
         {m.markets()}
       </NavigationLink>
@@ -52,6 +54,23 @@ function Links({ pathname }: { pathname: string }) {
   );
 }
 
+function Footer() {
+  return (
+    <footer className="px-4 pb-4 mobile:px-8">
+      <div className="mx-auto max-w-page">
+        <Button
+          tone="plain"
+          size="text"
+          className="text-caption text-secondary"
+          render={<Link to="/stellar" />}
+        >
+          {m.on_stellar()}
+        </Button>
+      </div>
+    </footer>
+  );
+}
+
 function Product() {
   const pathname = useLocation({ select: (location) => location.pathname });
 
@@ -61,6 +80,7 @@ function Product() {
         label={m.sections()}
         links={<Links pathname={pathname} />}
         balance={<Badge tone="warm">{m.test_money()}</Badge>}
+        footer={pathname !== "/stellar" && <Footer />}
       >
         <Page key={pathname}>
           <Outlet />

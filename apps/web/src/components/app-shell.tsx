@@ -83,25 +83,27 @@ export function AppShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-dvh bg-canvas font-body text-body text-primary antialiased transition-colors duration-move ease-out-quint motion-reduce:transition-none max-nav:pb-navigation">
-      <header className="px-4 mobile:px-8">
-        <div className="mx-auto flex h-20 max-w-page items-center justify-between gap-1 nav:h-22 nav:gap-8 desktop:gap-24">
-          <Link to="/" className="min-w-0 rounded-sm">
-            <img
-              className="w-20 min-w-0 compact:w-32 dark:brightness-0 dark:invert nav:w-36"
-              src="/logo.svg"
-              alt="Delfos"
-              width="150"
-              height="37"
-            />
-          </Link>
-          <div className="h-11">
-            <Navigation label={label}>{links}</Navigation>
+    <div className="bg-canvas font-body text-body text-primary antialiased transition-colors duration-move ease-out-quint motion-reduce:transition-none max-nav:pb-navigation">
+      <div className="min-h-dvh">
+        <header className="px-4 mobile:px-8">
+          <div className="mx-auto flex h-20 max-w-page items-center justify-between gap-1 nav:h-22 nav:gap-8 desktop:gap-24">
+            <Link to="/" className="min-w-0 rounded-sm">
+              <img
+                className="w-20 min-w-0 compact:w-32 dark:brightness-0 dark:invert nav:w-36"
+                src="/logo.svg"
+                alt="Delfos"
+                width="150"
+                height="37"
+              />
+            </Link>
+            <div className="h-11">
+              <Navigation label={label}>{links}</Navigation>
+            </div>
+            <Account balance={balance} />
           </div>
-          <Account balance={balance} />
-        </div>
-      </header>
-      <main id="content">{children}</main>
+        </header>
+        <main id="content">{children}</main>
+      </div>
       {footer}
     </div>
   );

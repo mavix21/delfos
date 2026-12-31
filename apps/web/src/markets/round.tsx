@@ -10,6 +10,7 @@ import {
   Check,
   Crosshair,
   FileCheck,
+  FileCode,
   FilePlus,
   Minus,
   X,
@@ -20,7 +21,7 @@ import bitcoin from "../assets/bitcoin.svg";
 import { EmptyState } from "../components/layout";
 import { m } from "../paraglide/messages.js";
 import { useProduct } from "../product";
-import { transactionUrl } from "../trading/explorer";
+import { contractUrl, transactionUrl } from "../trading/explorer";
 import { ResultDial, resultLabels } from "../trading/round-result";
 import { countdown } from "../trading/round-wait";
 import { dollarPrice, moment } from "./format";
@@ -280,9 +281,15 @@ export function RoundPage({ market }: { market: MarketId }) {
             </div>
           </Card>
           <Card title={m.public_record()}>
-            <div className="grid min-h-28 content-start">
+            <div className="grid min-h-42 content-start">
               {round ? (
                 <RecordList>
+                  <RecordLink
+                    icon={<FileCode size={18} />}
+                    href={contractUrl(market)}
+                  >
+                    {m.record_contract()}
+                  </RecordLink>
                   <RecordLink
                     icon={<FilePlus size={18} />}
                     href={transactionUrl(round.listedBy)}
@@ -299,7 +306,7 @@ export function RoundPage({ market }: { market: MarketId }) {
                   )}
                 </RecordList>
               ) : (
-                <SkeletonBlock className="h-28 rounded-md" />
+                <SkeletonBlock className="h-42 rounded-md" />
               )}
             </div>
           </Card>
