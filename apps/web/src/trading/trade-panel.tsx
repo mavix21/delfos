@@ -473,18 +473,18 @@ export function useTrading(
                 isPricing={isPricing}
                 isExpired={isExpired}
               />
-              <div className="flex min-h-9 grow justify-between gap-3">
+              <div className="grid min-h-9 grow content-start">
                 {showsForm && (
                   <p
                     role="status"
                     data-testid="note"
-                    className={note ? "grow" : "grow text-secondary"}
+                    className={note ? undefined : "text-secondary"}
                   >
                     {note ?? (offer ? null : idle)}
                   </p>
                 )}
                 {offer && !isExpired && !work && (
-                  <span role="timer" className="shrink-0 text-secondary">
+                  <span role="timer" className="text-right text-secondary">
                     {m.price_good({ time: String(secondsLeft) })}
                   </span>
                 )}
