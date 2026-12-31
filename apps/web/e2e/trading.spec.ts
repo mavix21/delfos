@@ -1,5 +1,5 @@
 import { RegistrationRequest, SponsorshipAnswer } from "@delfos/relayer/answer";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import plan from "../../../contracts/event-plan.json" with { type: "json" };
 import {
   NOW,
