@@ -48,8 +48,20 @@ export function VisuallyHidden({ children }: Content) {
   return <span className="sr-only">{children}</span>;
 }
 
+export function PageTitle({ children }: Content) {
+  return (
+    <h1 className="mr-auto font-display text-subtitle tracking-normal compact:text-headline mobile:text-title mobile:font-bold">
+      {children}
+    </h1>
+  );
+}
+
 export function SectionTitle({ children }: Content) {
-  return <h2 className="mt-4 font-display text-title uppercase">{children}</h2>;
+  return (
+    <h2 className="mt-4 font-display text-title font-bold uppercase">
+      {children}
+    </h2>
+  );
 }
 
 export function Caption({ children }: Content) {

@@ -8,10 +8,10 @@
 @custom-variant dark (&:where([data-theme="dark"],[data-theme="dark"] *));
 
 @font-face {
-  font-family: "Anton";
-  src: url("../../node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2")
+  font-family: "Philosopher";
+  src: url("../../node_modules/@fontsource/philosopher/files/philosopher-latin-700-normal.woff2")
     format("woff2");
-  font-weight: 400;
+  font-weight: 700;
   font-style: normal;
   font-display: optional;
 }

@@ -176,11 +176,6 @@ export function useTrading(
   const otherPending =
     trade && !trade.settled && trade.intent.market !== market;
 
-  const order =
-    amount !== null && (offer || isPricing)
-      ? { action: pick.action, outcome: pick.outcome, amount }
-      : undefined;
-
   useEffect(() => {
     const returning = takePick();
 
@@ -392,7 +387,11 @@ export function useTrading(
     m.nothing_held()
   ) : null;
 
-  const idle = lastRound ? <LastRound round={lastRound} /> : null;
+  const idle = lastRound ? (
+    <LastRound round={lastRound} />
+  ) : (
+    m.price_before_confirm()
+  );
 
   const action = matchResult ? (
     <Button className="min-h-14 grow" render={<Link to="/portfolio" />}>
@@ -463,27 +462,25 @@ export function useTrading(
             <div
               ref={summary}
               data-testid="summary"
-              className="mt-4 flex min-h-42 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-44"
+              className="mt-4 flex min-h-42 max-compact:min-h-46 flex-col gap-4 border-t border-hairline pt-4 text-caption tabular-nums max-nav:scroll-mb-44"
             >
-              {order && (
-                <Terms
-                  order={order}
-                  offer={offer}
-                  held={held}
-                  isExpired={isExpired}
-                />
-              )}
-              <div
-                key={order ? "terms" : "idle"}
-                className={`flex min-h-9 grow gap-3 ${order ? "justify-between" : "items-center justify-center text-center"}`}
-              >
+              <Terms
+                action={pick.action}
+                outcome={pick.outcome}
+                amount={amount}
+                offer={offer}
+                held={held}
+                isPricing={isPricing}
+                isExpired={isExpired}
+              />
+              <div className="flex min-h-9 grow justify-between gap-3">
                 {showsForm && (
                   <p
                     role="status"
                     data-testid="note"
                     className={note ? "grow" : "grow text-secondary"}
                   >
-                    {note ?? (order ? null : idle)}
+                    {note ?? (offer ? null : idle)}
                   </p>
                 )}
                 {offer && !isExpired && !work && (

@@ -56,9 +56,9 @@ export function Crest({
       <path d="M14 38h68v30H14Z" className={emblems[tone]} />
       <text
         x="48"
-        y="64"
+        y="62"
         textAnchor="middle"
-        fontSize="28"
+        fontSize="24"
         className="fill-on-color font-display"
       >
         {initials}
