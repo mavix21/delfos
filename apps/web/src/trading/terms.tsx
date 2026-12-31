@@ -9,21 +9,29 @@ import type { Offer } from "./offer";
 
 const HUNDRED_DOLLARS = 10_000n * CENT;
 
+const unknown = <span className="text-secondary">—</span>;
+
 export function Terms({
-  order: { action, outcome, amount },
+  action,
+  outcome,
+  amount,
   offer,
   held,
+  isPricing,
   isExpired,
-}: {
-  order: Pick<TradeIntent, "action" | "outcome" | "amount">;
+}: Pick<TradeIntent, "action" | "outcome"> & {
+  amount: bigint | null;
   offer: Offer | undefined;
   held: bigint;
+  isPricing: boolean;
   isExpired: boolean;
 }) {
   const buy = action === "buy";
   const label = outcomeLabels[outcome]();
   const minOut = offer?.intent.minOut ?? 0n;
-  const gain = buy ? minOut - amount : 0n;
+  const gain = buy && offer ? minOut - offer.intent.amount : 0n;
+  const atStake = amount === null || buy ? amount : held - amount;
+  const unquoted = isPricing ? undefined : unknown;
 
   return (
     <dl
@@ -40,7 +48,11 @@ export function Terms({
             </span>
           )}
           <SkeletonText filler="00.00">
-            {offer && <span data-testid="proceeds">{dollars(minOut)}</span>}
+            {offer ? (
+              <span data-testid="proceeds">{dollars(minOut)}</span>
+            ) : (
+              unquoted
+            )}
           </SkeletonText>
         </dd>
       </div>
@@ -50,13 +62,15 @@ export function Terms({
             ? m.lose_if({ outcome: outcomeLabels[opposite[outcome]]() })
             : m.if_wins_too({ outcome: label })}
         </dt>
-        <dd data-testid="at-stake">{dollars(buy ? amount : held - amount)}</dd>
+        <dd data-testid="at-stake">
+          {atStake === null || atStake < 0n ? unknown : dollars(atStake)}
+        </dd>
       </div>
       <div className="flex justify-between gap-2">
         <dt>{m.included_fee()}</dt>
         <dd className="grow text-right">
           <SkeletonText filler="$0.00">
-            {offer && dollars(offer.fee, "up")}
+            {offer ? dollars(offer.fee, "up") : unquoted}
           </SkeletonText>
         </dd>
       </div>

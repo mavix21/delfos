@@ -39,9 +39,9 @@ const colors = [
 ];
 
 const typography = [
-  ["Hero", "font-display text-hero", "Anton · 64/68"],
-  ["Display", "font-display text-display", "Anton · 48/52"],
-  ["Title", "font-display text-title", "Anton · 32/40"],
+  ["Hero", "font-display text-hero", "Philosopher · 64/68"],
+  ["Display", "font-display text-display", "Philosopher · 48/52"],
+  ["Title", "font-display text-title", "Philosopher · 32/40"],
   ["Body", "font-body text-body", "Geist · 16/20"],
   ["Caption", "font-body text-caption", "Geist · 14/18"],
   ["Mono", "font-mono text-mono", "Geist Mono · 14/18"],

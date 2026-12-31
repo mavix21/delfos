@@ -1,3 +1,4 @@
+import { PageTitle } from "@delfos/ui/components/layout";
 import { Orbit, PolarStar } from "@delfos/ui/components/loading";
 import type { ReactNode } from "react";
 
@@ -16,9 +17,7 @@ export function PageSection({
     <section className="px-4 py-6 mobile:px-8 mobile:py-8">
       <div className="mx-auto grid max-w-page grid-cols-1 gap-4 mobile:gap-6">
         <div className="flex flex-wrap items-center gap-x-0.5 gap-y-3 compact:gap-x-2 mobile:gap-x-3">
-          <h1 className="mr-auto text-subtitle compact:text-headline mobile:text-title">
-            {title}
-          </h1>
+          <PageTitle>{title}</PageTitle>
           {toolbar}
         </div>
         {narrow ? <div className="max-w-dialog">{children}</div> : children}

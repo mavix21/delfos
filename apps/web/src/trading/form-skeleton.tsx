@@ -27,8 +27,20 @@ export function FormSkeleton() {
           ))}
         </div>
       </div>
-      <div className="mt-4 grid min-h-42 place-items-center border-t border-hairline pt-4">
-        <SkeletonBlock className="h-3 w-56 rounded-sm" />
+      <div className="mt-4 grid min-h-42 max-compact:min-h-46 content-start gap-3 border-t border-hairline pt-4">
+        <div className="flex h-9 items-center justify-between">
+          <SkeletonBlock className="h-3 w-32 rounded-sm" />
+          <SkeletonBlock className="h-6 w-16 rounded-sm" />
+        </div>
+        <div className="flex h-4.5 items-center justify-between">
+          <SkeletonBlock className="h-3 w-32 rounded-sm" />
+          <SkeletonBlock className="h-3 w-10 rounded-sm" />
+        </div>
+        <div className="flex h-4.5 items-center justify-between">
+          <SkeletonBlock className="h-3 w-20 rounded-sm" />
+          <SkeletonBlock className="h-3 w-10 rounded-sm" />
+        </div>
+        <SkeletonBlock className="mt-1 h-3 w-56 rounded-sm" />
       </div>
     </div>
   );

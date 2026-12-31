@@ -142,6 +142,7 @@
   "forget_device": "Olvidar este dispositivo",
   "price_changed": "El precio cambió. Revisa el nuevo.",
   "price_expired": "Ese precio venció.",
+  "price_before_confirm": "Verás el precio exacto antes de confirmar.",
   "price_good": "Precio válido por {time} s",
   "late_error": "Tardó demasiado. Este es el nuevo precio.",
   "unpriced_error": "No pudimos obtener el precio. Intenta de nuevo.",
