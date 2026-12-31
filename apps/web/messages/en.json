@@ -286,5 +286,19 @@
   "terms_unclear": "Our partner’s details don’t match. Nothing left your Cash.",
   "withdraw_unsent": "It wasn’t sent. Nothing left your Cash.",
   "moving_late": "It’s taking longer than usual. Our partner can tell you more.",
-  "stop_waiting": "Stop waiting"
+  "stop_waiting": "Stop waiting",
+  "on_stellar": "Delfos on Stellar",
+  "on_stellar_note": "Each link opens a public record anyone can check.",
+  "delfos_contracts": "Delfos contracts",
+  "your_account": "Your account",
+  "account_record": "Everything you’ve done",
+  "also_used": "Also used by Delfos",
+  "contract_rounds": "Opens Bitcoin rounds",
+  "contract_round_results": "Decides Bitcoin results",
+  "contract_matches": "Opens football matches",
+  "contract_match_results": "Decides football results",
+  "contract_dollars": "Test dollars (USDC)",
+  "contract_passkeys": "Checks passkeys",
+  "contract_price": "Bitcoin price: {source}",
+  "record_contract": "Market contract"
 }

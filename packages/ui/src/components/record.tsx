@@ -9,10 +9,12 @@ export function RecordList({ children }: { children: ReactNode }) {
 export function RecordLink({
   icon,
   href,
+  detail,
   children,
 }: {
   icon: ReactNode;
   href: string;
+  detail?: string;
   children: ReactNode;
 }) {
   return (
@@ -29,7 +31,12 @@ export function RecordLink({
         >
           {icon}
         </span>
-        <span className="grow">{children}</span>
+        <span className="min-w-0 grow">{children}</span>
+        {detail && (
+          <span className="shrink-0 font-mono text-mono-small text-secondary">
+            {detail}
+          </span>
+        )}
         <ArrowUpRight
           size={18}
           aria-hidden="true"

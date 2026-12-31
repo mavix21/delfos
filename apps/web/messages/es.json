@@ -286,5 +286,19 @@
   "terms_unclear": "Los datos de nuestro socio no coinciden. No salió nada de Delfos.",
   "withdraw_unsent": "No se envió. No salió nada de Delfos.",
   "moving_late": "Está tardando más de lo normal. Nuestro socio puede decirte más.",
-  "stop_waiting": "Dejar de esperar"
+  "stop_waiting": "Dejar de esperar",
+  "on_stellar": "Delfos en Stellar",
+  "on_stellar_note": "Cada enlace abre un registro público que cualquiera puede revisar.",
+  "delfos_contracts": "Contratos de Delfos",
+  "your_account": "Tu cuenta",
+  "account_record": "Todo lo que has hecho",
+  "also_used": "También usa Delfos",
+  "contract_rounds": "Abre las rondas de Bitcoin",
+  "contract_round_results": "Decide los resultados de Bitcoin",
+  "contract_matches": "Abre los partidos de fútbol",
+  "contract_match_results": "Decide los resultados de fútbol",
+  "contract_dollars": "Dólares de prueba (USDC)",
+  "contract_passkeys": "Comprueba las llaves de acceso",
+  "contract_price": "Precio de Bitcoin: {source}",
+  "record_contract": "Contrato del mercado"
 }

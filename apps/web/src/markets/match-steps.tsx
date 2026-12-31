@@ -9,6 +9,7 @@ import {
 } from "@delfos/ui/components/timeline";
 import {
   FileCheck,
+  FileCode,
   FilePlus,
   Flag,
   Scale,
@@ -20,7 +21,7 @@ import type { ReactNode } from "react";
 import footballIcon from "../assets/football.svg";
 import { m } from "../paraglide/messages.js";
 import { dollars } from "../trading/amounts";
-import { accountUrl, transactionUrl } from "../trading/explorer";
+import { accountUrl, contractUrl, transactionUrl } from "../trading/explorer";
 import { resultLabels } from "../trading/round-result";
 import { moment } from "./format";
 
@@ -144,9 +145,15 @@ export function MatchSteps({
         </Reserved>
       </Card>
       <Card title={m.public_record()}>
-        <Reserved isReady={receipt !== undefined} size="min-h-28">
+        <Reserved isReady={receipt !== undefined} size="min-h-56">
           {receipt && (
             <RecordList>
+              <RecordLink
+                icon={<FileCode size={18} />}
+                href={contractUrl(receipt.market)}
+              >
+                {m.record_contract()}
+              </RecordLink>
               <RecordLink
                 icon={<FilePlus size={18} />}
                 href={transactionUrl(receipt.listedBy)}
