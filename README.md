@@ -14,10 +14,8 @@
 
 <p align="center">
   <a href="https://delfos.mavix.workers.dev"><img src="https://img.shields.io/badge/live_demo-try_it_with_test_money-FF592B?style=for-the-badge" alt="Try the live demo with test money" /></a>
+  <a href="https://youtu.be/MKYep8JcS1E"><img src="https://img.shields.io/badge/watch-demo_video-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo video on YouTube" /></a>
   <a href="https://delfos.mavix.workers.dev/stellar"><img src="https://img.shields.io/badge/on_stellar-see_every_contract-11121B?style=for-the-badge&logo=stellar&logoColor=white" alt="See every contract on Stellar" /></a>
-  <!-- DEMO VIDEO: replace VIDEO_URL, then move this line out of the comment.
-  <a href="VIDEO_URL"><img src="https://img.shields.io/badge/watch-demo_video-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo video" /></a>
-  -->
 </p>
 
 <p align="center">
@@ -97,7 +95,9 @@ sequenceDiagram
     Relayer->>Market: Submit it and pay the fee
     Market-->>App: Settled on the ledger, with a receipt
     opt Before the market closes
-        You->>Market: Cash out, with another passkey confirmation
+        You->>App: Cash out, with another passkey confirmation
+        App->>Relayer: Signed trade
+        Relayer->>Market: Submit it and pay the fee
     end
     Keeper->>Resolver: Ask for the result
     Resolver->>Market: Yes, No or void
@@ -106,8 +106,8 @@ sequenceDiagram
 
 - **Every share is backed.** $1 of USDC becomes one Yes share and one No share. The winning share pays $1, or each pays $0.50 if the market is void. The [`Market`](contracts/market) contract always holds enough to pay everyone ([proof](docs/decisions/0003-complete-sets-and-solvency.md)).
 - **There is always a price.** Each market has its own pool, a Fixed Product Market Maker that quotes every buy and cash-out. One Delfos house account funds the pools, carries their trading losses and receives their 1% fee.
-- **Bitcoin results come from price feeds.** Reflector sets the opening and closing price. RedStone and Chainlink count only when they are fresh, and then either one cancels the round if it differs by more than 1.5%. On testnet they are usually too old to count, so Reflector decides alone, and the round page says so.
-- **Match results can be challenged.** The keeper compares public score sources and reports the result with a $10 deposit. Anyone else can report first, or challenge with $10 during the next hour, by calling the contract; the app has no button for it yet. An unchallenged report stands. If nothing is decided within 24 hours of kickoff, the market is void.
+- **Bitcoin results come from price feeds.** Reflector sets the opening and closing price. RedStone and Chainlink count only when they are fresh, and then either one stops the round from opening, or voids it at the end, if it differs by more than 1.5%. On testnet they are usually too old to count, so Reflector decides alone, and the round page says so.
+- **Match results can be challenged.** The keeper compares public score sources and reports the result with a $10 deposit. Once the house confirms that the match ended, anyone can report first, or challenge with $10 during the next hour, by calling the contract; the app has no button for it yet. An unchallenged report stands. If nothing is decided within 24 hours of kickoff, the market is void.
 - **Delfos cannot move your money.** The relayer, keeper and indexer submit, watch and display. Only your passkey can authorize a trade or a withdrawal from your account.
 
 **What you still have to trust.** Reflector's price. The house account, which confirms that a match has finished before anyone can report it. And, for a challenged match, **Marcelo, who is the demo arbiter**: only the account named when the market opened can settle it. These rules live in the [`Resolver`](contracts/resolver) and [`EventResolver`](contracts/event-resolver) contracts, and the reasons are in [`docs/decisions`](docs/decisions/).
@@ -148,7 +148,7 @@ Example transactions:
 - **Solvency by design.** Property tests run random sequences of buys, cash-outs and payouts against the contract, and it has to cover every possible result after each one.
 - **Real passkey signatures on-chain.** Contract tests check trades against the real OpenZeppelin account and passkey verifier, which refuse a changed amount and a trade sent twice.
 - **Results without an admin button.** A Bitcoin round cannot be decided by hand. A missing closing price, or a fresh feed that disagrees, voids the round and pays $0.50 a share.
-- **One signature, one trade.** A signed trade survives a lost connection, a reload or a crash without being charged twice. The app shows a trade as settled only once it is on the ledger.
+- **One signature, one trade.** Once the relayer has a signed trade, a lost connection, a reload or a crash cannot charge it twice. The app shows a trade as settled only once it is on the ledger.
 - **Rounds that run all day.** The keeper reads its work from the ledger, so after a restart it picks up the rounds that ended while it was away and pays their winners.
 
 ## What's Next
@@ -211,7 +211,7 @@ Open `/preview` for sample screens, and **Styles** there for the component and t
 
 **Matches.** The keeper lists the nearest ones by itself, up to three unresolved, and reports a score only when football-data.org has it, or the Premier League feed and TheSportsDB agree, and no source contradicts it. It needs `FOOTBALL_DATA_TOKEN` in `contracts/.env`. It must run between 90 minutes and 23 hours after kickoff, or the match voids. `LIST_MATCHES=off bun run keep` lists none.
 
-**Deploying.** Migrate production with `DATABASE_URL=<main> bun packages/relayer/scripts/migrate.ts`, then run `bun run build` and `bun run --cwd apps/web deploy`. `modal deploy deploy/keeper/keeper.py --strategy recreate` replaces the keeper and indexer. In `contracts`, `bun run release:testnet` deploys the Bitcoin contracts; `--mode renew` extends their storage.
+**Deploying.** Migrate production with `DATABASE_URL=<main> bun packages/relayer/scripts/migrate.ts`, then run `bun run build` and `bun run --cwd apps/web deploy`. `modal deploy deploy/keeper/keeper.py --strategy recreate` replaces the keeper and indexer. In `contracts`, `bun run release:testnet --mode renew --source <alias>` extends the Bitcoin contracts' storage, and `--mode create` deploys a new pair; run it without flags to see the ones it needs.
 
 **Reading the index.** `/api/index/` serves `rounds`, `football`, `chart/<market>`, `portfolio/<owner>`, `history/<owner>` and `receipt/<market>` as JSON, with amounts in stroops.
 
